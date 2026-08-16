@@ -1,0 +1,223 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:panels="using:HyperLauncher.Views.Panels"
+             xmlns:video="clr-namespace:Avalonia.FFmpegVideoPlayer;assembly=Avalonia.FFmpegVideoPlayer"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1168" d:DesignHeight="736"
+             x:Class="HyperLauncher.Views.Pages.GameHomeView"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:GameHomeViewModel />
+  </Design.DataContext>
+
+  <UserControl.Styles>
+
+    <Style Selector="Panel#WallpaperHotZone Border#WallpaperSwitch">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="0.4,0,0.2,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Panel#WallpaperHotZone:pointerover Border#WallpaperSwitch">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <Style Selector="Button.wallpaper-tab">
+      <Setter Property="Width" Value="52" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.wallpaper-tab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+    </Style>
+    <Style Selector="Button.wallpaper-tab.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay80Brush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel Name="Root"
+         x:DataType="vm:GameHomeViewModel"
+         ClipToBounds="True">
+
+    <Border Background="{DynamicResource HlSurfaceBrush}" />
+
+    <controls:BackgroundArt Source="{Binding Background}"
+                            IsMotionReduced="{Binding IsMotionReduced}" />
+
+    <video:VideoPlayerControl Name="BackgroundVideo"
+                              Source="{Binding BackgroundVideoSource}"
+                              AutoPlay="True"
+                              Volume="0"
+                              ShowControls="False"
+                              ShowOpenButton="False"
+                              ShowFullscreenButton="False"
+                              EnableKeyboardShortcuts="False"
+                              VideoStretch="UniformToFill"
+                              VideoBackground="Transparent"
+                              IsHitTestVisible="False"
+                              IsVisible="{Binding ShowDynamicWallpaper}"
+                              MediaEnded="OnBackgroundVideoEnded" />
+
+    <Border Height="96"
+            VerticalAlignment="Top"
+            Opacity="0.6"
+            IsHitTestVisible="False"
+            Background="{StaticResource HlTopScrimGradient}" />
+    <Border Height="300"
+            VerticalAlignment="Bottom"
+            IsHitTestVisible="False"
+            Background="{StaticResource HlBottomScrimGradient}" />
+
+    <Panel Name="WallpaperHotZone"
+           Width="180"
+           Height="80"
+           Margin="0,16,0,0"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Top"
+           Background="Transparent"
+           IsVisible="{Binding HasVideo}">
+      <Border Name="WallpaperSwitch"
+              Width="108"
+              Height="32"
+              VerticalAlignment="Top"
+              CornerRadius="{StaticResource HlCornerRadiusPillSmall}"
+              Padding="2"
+              Background="{DynamicResource HlSwitchTabsTrackBrush}">
+        <StackPanel Orientation="Horizontal" Spacing="0">
+          <Button Classes="wallpaper-tab"
+                  Classes.active="{Binding IsDynamicWallpaper}"
+                  Command="{Binding UseDynamicWallpaper}">
+            <Image Source="{StaticResource IconArtSwitchtabDynamicVideo}"
+                   Width="{StaticResource HlIconSizeMedium}"
+                   Height="{StaticResource HlIconSizeMedium}"
+                   Stretch="Uniform" />
+          </Button>
+          <Button Classes="wallpaper-tab"
+                  Classes.active="{Binding !IsDynamicWallpaper}"
+                  Command="{Binding UseStaticWallpaper}">
+            <Path Data="{StaticResource IconSwitchtabStaticImage}"
+                  Width="{StaticResource HlIconSizeMedium}"
+                  Height="{StaticResource HlIconSizeMedium}"
+                  Stretch="Uniform"
+                  Fill="{DynamicResource HlTextPrimaryBrush}" />
+          </Button>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <Grid Margin="{StaticResource HlContentPadding}">
+
+      <Grid.RowDefinitions>
+        <RowDefinition Height="1.2*" MinHeight="96" MaxHeight="188" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <Grid Grid.Row="3"
+            Name="FooterArea"
+            ColumnDefinitions="Auto,*,Auto"
+            VerticalAlignment="Bottom"
+            Margin="{Binding FooterMargin}">
+        <Grid.Transitions>
+          <Transitions>
+            <ThicknessTransition Property="Margin"
+                                 Duration="0:0:0.3"
+                                 Easing="0.25,0.1,0.35,1" />
+          </Transitions>
+        </Grid.Transitions>
+
+        <Border Grid.Column="0"
+                Height="{StaticResource HlBannerBlockHeight}"
+                CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                ClipToBounds="True"
+                BorderThickness="{StaticResource HlBorderThicknessThin}"
+                BorderBrush="{DynamicResource HlBorderBrush}"
+                Background="Transparent"
+                BoxShadow="{StaticResource HlShadowLevel2}"
+                IsVisible="{Binding HasFooterContent}">
+          <StackPanel Orientation="Horizontal">
+            <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
+                                     Height="{StaticResource HlBannerBlockHeight}"
+                                     IsVisible="{Binding ShowBanners}" />
+            <Border Width="1"
+                    Background="{DynamicResource HlDividerBrush}"
+                    IsVisible="{Binding ShowBanners}" />
+            <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
+                                  Height="{StaticResource HlAnnouncementPanelHeight}"
+                                  Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
+                                  IsVisible="{Binding HasNotices}" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="0"
+                Width="{StaticResource HlAnnouncementPanelWidth}"
+                Height="{StaticResource HlAnnouncementPanelHeight}"
+                CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                BorderThickness="{StaticResource HlBorderThicknessThin}"
+                BorderBrush="{DynamicResource HlBorderBrush}"
+                Background="{DynamicResource HlPanelBrush}"
+                BoxShadow="{StaticResource HlShadowLevel2}"
+                IsVisible="{Binding ShowEmptyFooterNote}">
+          <StackPanel Orientation="Horizontal"
+                      Spacing="12"
+                      Margin="20"
+                      VerticalAlignment="Center">
+            <Border Width="2"
+                    CornerRadius="{StaticResource HlCornerRadiusXSmall}"
+                    Background="{DynamicResource HlOverlay20Brush}" />
+            <StackPanel Spacing="4" VerticalAlignment="Center" MaxWidth="340">
+              <TextBlock Theme="{StaticResource HlTextLabel}"
+                         Foreground="{DynamicResource HlTextPrimaryBrush}"
+                         Text="{Binding Strings.NoContent}" />
+              <TextBlock Theme="{StaticResource HlTextCaption}"
+                         Foreground="{DynamicResource HlTextSubtleBrush}"
+                         TextWrapping="Wrap"
+                         Text="{Binding Strings.NoContentHint}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <controls:PrimaryActionButton Grid.Column="2"
+                                      VerticalAlignment="Bottom"
+                                      HorizontalAlignment="Right"
+                                      State="{Binding Action.State}"
+                                      Label="{Binding Action.Label}"
+                                      Readout="{Binding Action.Readout}"
+                                      SubLine="{Binding Action.SubLine}"
+                                      Ratio="{Binding Action.Ratio}"
+                                      IsIndeterminate="{Binding Action.IsIndeterminate}"
+                                      Accent="{Binding Action.Accent}"
+                                      MenuItems="{Binding Action.Menu}"
+                                      IsMenuVisible="{Binding Action.IsMenuVisible}"
+                                      MenuTooltip="{Binding Action.MenuTooltip}"
+                                      Command="{Binding Action.Primary}"
+                                      ToolTip.Tip="{Binding Action.Tooltip}" />
+      </Grid>
+    </Grid>
+
+    <Grid Height="100"
+          VerticalAlignment="Bottom"
+          IsVisible="{Binding IsDashboardPanelVisible}">
+      <panels:DashboardPanel DataContext="{Binding Dashboard}" />
+    </Grid>
+
+    <controls:HotspotPanel Margin="0,188,0,0" />
+
+    <controls:MediaRail />
+
+  </Panel>
+</UserControl>

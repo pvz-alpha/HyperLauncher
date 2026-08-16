@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HyperSDK</RootNamespace>
+
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+
+    <PackageReference Include="System.Reactive" Version="6.0.1" />
+
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Localisation">
+
+    <EmbeddedResource Include="Resources\i18n\*.json" LogicalName="HyperSDK.i18n.%(Filename).json" />
+  </ItemGroup>
+
+</Project>

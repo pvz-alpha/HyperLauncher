@@ -1,0 +1,224 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace HyperSDK.Content;
+
+public sealed class Int64StringConverter : JsonConverter<long>
+{
+    public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Number:
+                if (reader.TryGetInt64(out var number)) return number;
+                return reader.TryGetDouble(out var floating) && floating is >= long.MinValue and <= long.MaxValue
+                    ? (long)floating
+                    : 0;
+
+            case JsonTokenType.String:
+                var text = reader.GetString();
+                if (string.IsNullOrWhiteSpace(text)) return 0;
+                return long.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                    ? parsed
+                    : 0;
+
+            case JsonTokenType.True:
+                return 1;
+
+            case JsonTokenType.Null or JsonTokenType.False or JsonTokenType.None:
+                return 0;
+
+            default:
+                reader.Skip();
+                return 0;
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString(CultureInfo.InvariantCulture));
+}
+
+internal sealed record NativeProxyEnvelope
+{
+
+    [JsonPropertyName("seq")] public string Seq { get; init; } = "1";
+
+    [JsonPropertyName("proxy_reqs")] public IReadOnlyList<NativeProxyRequest>? ProxyRequests { get; init; }
+}
+
+internal sealed record NativeProxyRequest
+{
+    [JsonPropertyName("kind")] public string? Kind { get; init; }
+
+    [JsonPropertyName("get_latest_game_req")] public GetLatestGameRequest? GetLatestGame { get; init; }
+}
+
+internal sealed record GetLatestGameRequest
+{
+
+    [JsonPropertyName("appcode")] public string AppCode { get; init; } = "";
+
+    [JsonPropertyName("channel")] public string Channel { get; init; } = "1";
+
+    [JsonPropertyName("sub_channel")] public string SubChannel { get; init; } = "1";
+
+    [JsonPropertyName("version")] public string Version { get; init; } = "";
+
+    [JsonPropertyName("launcher_appcode")] public string LauncherAppCode { get; init; } = "";
+
+    [JsonPropertyName("launcher_sub_channel")] public string LauncherSubChannel { get; init; } = "1";
+
+    [JsonPropertyName("disk_type")] public int DiskType { get; init; } = 1;
+
+    [JsonPropertyName("patch_encrypt")] public bool PatchEncrypt { get; init; } = true;
+}
+
+public sealed record NativeProxyResponseEnvelope
+{
+    [JsonPropertyName("proxy_rsps")] public IReadOnlyList<NativeProxyResponse>? ProxyResponses { get; init; }
+
+    [JsonPropertyName("timestamp")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long TimestampUnixMilliseconds { get; init; }
+
+    [JsonPropertyName("seq")] public string? Seq { get; init; }
+
+    public GetLatestGameResponse? LatestGame
+    {
+        get
+        {
+            foreach (var response in ProxyResponses ?? [])
+            {
+                if (response.GetLatestGame is { } payload) return payload;
+            }
+
+            return null;
+        }
+    }
+}
+
+public sealed record NativeProxyResponse
+{
+    [JsonPropertyName("kind")] public string? Kind { get; init; }
+
+    [JsonPropertyName("get_latest_game_rsp")] public GetLatestGameResponse? GetLatestGame { get; init; }
+}
+
+public sealed record GetLatestGameResponse
+{
+
+    [JsonPropertyName("action")] public int Action { get; init; }
+
+    [JsonPropertyName("version")] public string? Version { get; init; }
+
+    [JsonPropertyName("client_version")] public string? ClientVersion { get; init; }
+
+    [JsonPropertyName("request_version")] public string? RequestVersion { get; init; }
+
+    [JsonPropertyName("launcher_action")] public int LauncherAction { get; init; }
+
+    [JsonPropertyName("state")] public int State { get; init; }
+
+    [JsonPropertyName("pkg")] public GamePackageInfo? Package { get; init; }
+
+    [JsonPropertyName("patch")] public GamePatchInfo? Patch { get; init; }
+
+    [JsonPropertyName("pre_patch")] public GamePrePatchInfo? PrePatch { get; init; }
+}
+
+public sealed record GamePackageInfo
+{
+
+    [JsonPropertyName("packs")] public IReadOnlyList<PackInfo>? Packs { get; init; }
+
+    [JsonPropertyName("total_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long TotalSize { get; init; }
+
+    [JsonPropertyName("file_path")] public string? FilePath { get; init; }
+
+    [JsonPropertyName("game_files_md5")] public string? GameFilesMd5 { get; init; }
+
+    [JsonPropertyName("url")] public string? Url { get; init; }
+
+    [JsonPropertyName("md5")] public string? Md5 { get; init; }
+
+    [JsonPropertyName("package_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long PackageSize { get; init; }
+
+    [JsonPropertyName("file_id")] public string? FileId { get; init; }
+
+    [JsonPropertyName("sub_channel")] public string? SubChannel { get; init; }
+}
+
+public sealed record GamePatchInfo
+{
+
+    [JsonPropertyName("url")] public string? Url { get; init; }
+
+    [JsonPropertyName("md5")] public string? Md5 { get; init; }
+
+    [JsonPropertyName("package_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long PackageSize { get; init; }
+
+    [JsonPropertyName("total_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long TotalSize { get; init; }
+
+    [JsonPropertyName("patches")] public IReadOnlyList<PackInfo>? Patches { get; init; }
+
+    [JsonPropertyName("file_id")] public string? FileId { get; init; }
+
+    [JsonPropertyName("v2_verify_files_url")] public string? VerifyFilesUrl { get; init; }
+
+    [JsonPropertyName("v2_verify_files_md5")] public string? VerifyFilesMd5 { get; init; }
+
+    [JsonPropertyName("v2_verify_files_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long VerifyFilesSize { get; init; }
+
+    [JsonPropertyName("v2_patch_info_url")] public string? PatchInfoUrl { get; init; }
+
+    [JsonPropertyName("v2_patch_info_md5")] public string? PatchInfoMd5 { get; init; }
+
+    [JsonPropertyName("v2_patch_info_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long PatchInfoSize { get; init; }
+
+    [JsonPropertyName("v2_verify_category_list")] public IReadOnlyList<string>? VerifyCategories { get; init; }
+
+    [JsonPropertyName("cd_key")] public string? CdKey { get; init; }
+}
+
+public sealed record GamePrePatchInfo
+{
+
+    [JsonPropertyName("version")] public string? Version { get; init; }
+
+    [JsonPropertyName("package_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long PackageSize { get; init; }
+
+    [JsonPropertyName("total_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long TotalSize { get; init; }
+
+    [JsonPropertyName("patches")] public IReadOnlyList<PackInfo>? Patches { get; init; }
+
+    [JsonPropertyName("file_path")] public string? FilePath { get; init; }
+}
+
+public sealed record PackInfo
+{
+
+    [JsonPropertyName("url")] public string? Url { get; init; }
+
+    [JsonPropertyName("md5")] public string? Md5 { get; init; }
+
+    [JsonPropertyName("package_size")]
+    [JsonConverter(typeof(Int64StringConverter))]
+    public long PackageSize { get; init; }
+}

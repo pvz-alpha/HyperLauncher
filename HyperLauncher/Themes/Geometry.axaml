@@ -1,0 +1,157 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <CornerRadius x:Key="HlCornerRadiusNone">0</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusXSmall">2</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusTooltipArrow">3</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusSmall">4</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusTile">6</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusMedium">8</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusTileInner">10</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusLarge">12</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusCardSelected">15</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusXLarge">16</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusPaneInner">17</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusPane">18</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusWindow">24</CornerRadius>
+
+  <CornerRadius x:Key="HlCornerRadiusPillSmall">16</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusPillMedium">20</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusPillLarge">30</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusProgress">4</CornerRadius>
+  <CornerRadius x:Key="HlCornerRadiusRailLeft">16,0,0,16</CornerRadius>
+
+  <Thickness x:Key="HlBorderThicknessNone">0</Thickness>
+
+  <Thickness x:Key="HlBorderThicknessHairline">0.5</Thickness>
+  <Thickness x:Key="HlBorderThicknessThin">1</Thickness>
+  <Thickness x:Key="HlBorderThicknessRing">2</Thickness>
+  <Thickness x:Key="HlBorderThicknessRingStrong">3</Thickness>
+
+  <Thickness x:Key="HlFocusRingThickness">2</Thickness>
+
+  <x:Double x:Key="HlSpacing2">2</x:Double>
+  <x:Double x:Key="HlSpacing4">4</x:Double>
+  <x:Double x:Key="HlSpacing6">6</x:Double>
+  <x:Double x:Key="HlSpacing8">8</x:Double>
+  <x:Double x:Key="HlSpacing10">10</x:Double>
+  <x:Double x:Key="HlSpacing12">12</x:Double>
+  <x:Double x:Key="HlSpacing16">16</x:Double>
+  <x:Double x:Key="HlSpacing20">20</x:Double>
+  <x:Double x:Key="HlSpacing24">24</x:Double>
+  <x:Double x:Key="HlSpacing30">30</x:Double>
+  <x:Double x:Key="HlSpacing40">40</x:Double>
+  <x:Double x:Key="HlSpacing60">60</x:Double>
+
+  <Thickness x:Key="HlInset2">2</Thickness>
+  <Thickness x:Key="HlInset4">4</Thickness>
+  <Thickness x:Key="HlInset6">6</Thickness>
+  <Thickness x:Key="HlInset8">8</Thickness>
+  <Thickness x:Key="HlInset10">10</Thickness>
+  <Thickness x:Key="HlInset12">12</Thickness>
+  <Thickness x:Key="HlInset16">16</Thickness>
+  <Thickness x:Key="HlInset20">20</Thickness>
+  <Thickness x:Key="HlInset24">24</Thickness>
+
+  <Thickness x:Key="HlWindowPadding">12</Thickness>
+  <Thickness x:Key="HlHeaderPadding">16</Thickness>
+  <Thickness x:Key="HlContentPadding">40,0,60,40</Thickness>
+  <Thickness x:Key="HlSidebarPadding">0,20</Thickness>
+  <Thickness x:Key="HlPopoverPadding">8</Thickness>
+  <Thickness x:Key="HlMenuItemPadding">8,12</Thickness>
+  <Thickness x:Key="HlListRowPadding">10,6</Thickness>
+  <Thickness x:Key="HlTooltipPadding">12</Thickness>
+  <Thickness x:Key="HlModalPadding">24</Thickness>
+  <Thickness x:Key="HlCardHeaderPadding">16,12</Thickness>
+  <Thickness x:Key="HlProgressBarPadding">4,2</Thickness>
+  <Thickness x:Key="HlMainButtonIconPadding">16,0,9,0</Thickness>
+  <Thickness x:Key="HlButtonPadding">16,0</Thickness>
+  <Thickness x:Key="HlButtonPaddingCompact">12,0</Thickness>
+  <Thickness x:Key="HlTextBoxPadding">12,0</Thickness>
+  <Thickness x:Key="HlComboBoxPadding">12,0,36,0</Thickness>
+  <Thickness x:Key="HlTabItemPadding">12,0</Thickness>
+
+  <x:Double x:Key="HlButtonHeight">40</x:Double>
+  <x:Double x:Key="HlButtonHeightCompact">32</x:Double>
+  <x:Double x:Key="HlButtonMinWidth">96</x:Double>
+  <x:Double x:Key="HlMainButtonHeight">60</x:Double>
+
+  <x:Double x:Key="HlMainButtonDefaultWidth">220</x:Double>
+  <x:Double x:Key="HlMainButtonMenuSize">52</x:Double>
+  <x:Double x:Key="HlPreDownloadButtonSize">60</x:Double>
+
+  <x:Double x:Key="HlChromeButtonSize">40</x:Double>
+  <x:Double x:Key="HlIconButtonSize">32</x:Double>
+  <x:Double x:Key="HlRailIconButtonSize">30</x:Double>
+
+  <x:Double x:Key="HlTextBoxHeight">40</x:Double>
+  <x:Double x:Key="HlComboBoxHeight">40</x:Double>
+  <x:Double x:Key="HlComboBoxMinWidth">160</x:Double>
+  <x:Double x:Key="HlListRowHeight">30</x:Double>
+  <x:Double x:Key="HlListItemHeight">36</x:Double>
+  <x:Double x:Key="HlMenuItemHeight">42</x:Double>
+  <x:Double x:Key="HlTabStripHeight">40</x:Double>
+
+  <x:Double x:Key="HlProgressBarHeight">8</x:Double>
+  <x:Double x:Key="HlProgressTickWidth">3</x:Double>
+  <x:Double x:Key="HlProgressTickHeight">10</x:Double>
+  <x:Double x:Key="HlProgressTickGap">3</x:Double>
+  <x:Double x:Key="HlProgressTickAngle">15</x:Double>
+  <x:Double x:Key="HlMiniBarHeight">2</x:Double>
+
+  <x:Double x:Key="HlCheckBoxSize">16</x:Double>
+  <x:Double x:Key="HlRadioSize">16</x:Double>
+  <x:Double x:Key="HlRadioDotSize">8</x:Double>
+
+  <x:Double x:Key="HlSwitchTrackWidth">48</x:Double>
+  <x:Double x:Key="HlSwitchTrackHeight">20</x:Double>
+  <x:Double x:Key="HlSwitchKnobSize">16</x:Double>
+  <x:Double x:Key="HlSwitchKnobTravel">28</x:Double>
+  <CornerRadius x:Key="HlSwitchCornerRadius">10</CornerRadius>
+  <CornerRadius x:Key="HlSwitchKnobCornerRadius">8</CornerRadius>
+
+  <x:Double x:Key="HlSliderTrackHeight">4</x:Double>
+  <x:Double x:Key="HlSliderThumbSize">16</x:Double>
+  <x:Double x:Key="HlSliderHeight">32</x:Double>
+  <CornerRadius x:Key="HlSliderTrackCornerRadius">2</CornerRadius>
+  <CornerRadius x:Key="HlSliderThumbCornerRadius">8</CornerRadius>
+
+  <x:Double x:Key="HlScrollBarWidth">4</x:Double>
+  <x:Double x:Key="HlScrollBarPadding">2</x:Double>
+  <CornerRadius x:Key="HlScrollBarThumbCornerRadius">2</CornerRadius>
+
+  <x:Double x:Key="HlTooltipMaxWidth">297</x:Double>
+  <x:Double x:Key="HlTooltipArrowSize">12</x:Double>
+
+  <x:Double x:Key="HlIconSizeXSmall">12</x:Double>
+  <x:Double x:Key="HlIconSizeSmall">14</x:Double>
+  <x:Double x:Key="HlIconSizeMedium">16</x:Double>
+  <x:Double x:Key="HlIconSizeLarge">20</x:Double>
+  <x:Double x:Key="HlIconSizeXLarge">24</x:Double>
+  <x:Double x:Key="HlIconSizeMainButton">26</x:Double>
+  <x:Double x:Key="HlIconSizeRail">26</x:Double>
+  <x:Double x:Key="HlIconSizeStatus">32</x:Double>
+  <x:Double x:Key="HlIconSizeAvatar">44</x:Double>
+
+  <x:Double x:Key="HlWindowDefaultWidth">1312</x:Double>
+  <x:Double x:Key="HlWindowDefaultHeight">754</x:Double>
+  <x:Double x:Key="HlWindowMinWidth">1312</x:Double>
+  <x:Double x:Key="HlWindowMinHeight">754</x:Double>
+
+  <x:Double x:Key="HlSidebarWidth">88</x:Double>
+  <x:Double x:Key="HlSidebarContentGap">8</x:Double>
+  <x:Double x:Key="HlHeaderBandHeight">84</x:Double>
+  <x:Double x:Key="HlMediaRailWidth">56</x:Double>
+  <x:Double x:Key="HlBannerBlockWidth">260</x:Double>
+  <x:Double x:Key="HlBannerBlockHeight">146</x:Double>
+  <x:Double x:Key="HlAnnouncementPanelWidth">420</x:Double>
+  <x:Double x:Key="HlAnnouncementPanelHeight">146</x:Double>
+  <x:Double x:Key="HlDownloadCardWidth">320</x:Double>
+  <x:Double x:Key="HlGameTileImageSize">48</x:Double>
+  <x:Double x:Key="HlGameTileOuterSize">59</x:Double>
+  <x:Double x:Key="HlAllGamesCardSize">162</x:Double>
+  <x:Double x:Key="HlModalWidth">470</x:Double>
+  <x:Double x:Key="HlPopoverMinWidth">120</x:Double>
+  <x:Double x:Key="HlMediaPopoverWidth">180</x:Double>
+
+</ResourceDictionary>

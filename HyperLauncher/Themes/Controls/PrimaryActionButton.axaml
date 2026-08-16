@@ -1,0 +1,416 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:HyperLauncher.Controls"
+        x:Class="HyperLauncher.Controls.PrimaryActionButtonStyles">
+
+  <Styles.Resources>
+
+    <ControlTheme x:Key="{x:Type ctl:PrimaryActionButton}" TargetType="ctl:PrimaryActionButton">
+      <Setter Property="MainButtonWidth" Value="{DynamicResource HlMainButtonDefaultWidth}" />
+      <Setter Property="MenuSize" Value="{DynamicResource HlMainButtonMenuSize}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="ctl:PrimaryActionButton">
+          <Grid RowDefinitions="Auto,Auto">
+
+            <TextBlock x:Name="PART_SubLine"
+                       Grid.Row="0"
+                       Text="{TemplateBinding SubLine}"
+                       Theme="{DynamicResource HlTextCaption}"
+                       Foreground="{DynamicResource HlTextSecondaryBrush}"
+                       MaxWidth="{TemplateBinding SubLineMaxWidth}"
+                       HorizontalAlignment="Right"
+                       TextAlignment="Right"
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"
+                       Margin="0,0,0,6" />
+
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Right">
+
+              <ctl:ActionPillButton x:Name="PART_Pill"
+                                    Grid.Column="0"
+                                    MinWidth="{TemplateBinding PillMinWidth}"
+                                    State="{TemplateBinding State}"
+                                    Label="{TemplateBinding Label}"
+                                    Readout="{TemplateBinding Readout}"
+                                    Ratio="{TemplateBinding Ratio}"
+                                    IsIndeterminate="{TemplateBinding IsIndeterminate}"
+                                    Command="{TemplateBinding Command}"
+                                    CommandParameter="{TemplateBinding CommandParameter}"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="{TemplateBinding Label}" />
+
+              <ctl:ActionMenuButton x:Name="PART_Menu"
+                                    Grid.Column="1"
+                                    Margin="8,0,0,0"
+                                    Width="{TemplateBinding MenuSize}"
+                                    Height="{TemplateBinding MenuSize}"
+                                    Items="{TemplateBinding MenuItems}"
+                                    IsVisible="{TemplateBinding IsMenuVisible}"
+                                    ToolTip.Tip="{TemplateBinding MenuTooltip}"
+                                    AutomationProperties.Name="{TemplateBinding MenuTooltip}" />
+
+            </Grid>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+
+      <Style Selector="^ /template/ TextBlock#PART_SubLine">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^:subline /template/ TextBlock#PART_SubLine">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+
+      <Style Selector="^:endfield /template/ ctl|ActionPillButton#PART_Pill">
+        <Setter Property="AccentBrush" Value="{DynamicResource HlAccentEndfieldBrush}" />
+      </Style>
+      <Style Selector="^:arknights /template/ ctl|ActionPillButton#PART_Pill">
+        <Setter Property="AccentBrush" Value="{DynamicResource HlAccentArknightsBrush}" />
+      </Style>
+      <Style Selector="^:popucom /template/ ctl|ActionPillButton#PART_Pill">
+        <Setter Property="AccentBrush" Value="{DynamicResource HlAccentPopucomBrush}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type ctl:ActionPillButton}" TargetType="ctl:ActionPillButton">
+      <Setter Property="Height" Value="{DynamicResource HlMainButtonHeight}" />
+      <Setter Property="Padding" Value="{DynamicResource HlMainButtonIconPadding}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillLarge}" />
+      <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+      <Setter Property="FontSize" Value="{DynamicResource HlFontSizeActionLabel}" />
+      <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightSemiBold}" />
+      <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderTransparentBrush}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessRing}" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="ctl:ActionPillButton">
+          <Border x:Name="PART_Root"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  ClipToBounds="True">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15">
+                  <TransformOperationsTransition.Easing>
+                    <SplineEasing X1="0.4" Y1="0" X2="0.2" Y2="1" />
+                  </TransformOperationsTransition.Easing>
+                </TransformOperationsTransition>
+              </Transitions>
+            </Border.Transitions>
+
+            <Panel>
+              <Border x:Name="PART_Accent"
+                      Background="{TemplateBinding AccentBrush}"
+                      CornerRadius="{TemplateBinding CornerRadius}" />
+
+              <ctl:ActionProgressFill x:Name="PART_Fill"
+                                      Ratio="{TemplateBinding Ratio}"
+                                      IsIndeterminate="{TemplateBinding IsIndeterminate}"
+                                      CornerRadius="{TemplateBinding CornerRadius}"
+                                      Fill="{TemplateBinding AccentBrush}" />
+
+              <Border x:Name="PART_Outline"
+                      BorderBrush="{TemplateBinding AccentBrush}"
+                      BorderThickness="{DynamicResource HlBorderThicknessRing}"
+                      CornerRadius="{TemplateBinding CornerRadius}" />
+
+              <Border x:Name="PART_Overlay" CornerRadius="{TemplateBinding CornerRadius}" />
+
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="{TemplateBinding Padding}">
+
+                <Panel x:Name="PART_IconHost"
+                       Grid.Column="0"
+                       Width="{DynamicResource HlIconSizeMainButton}"
+                       Height="{DynamicResource HlIconSizeMainButton}"
+                       Margin="0,0,8,0"
+                       VerticalAlignment="Center">
+                  <Path x:Name="PART_IconRing" StrokeLineCap="Round" Stretch="None" />
+                  <Path x:Name="PART_Icon" Stretch="None" />
+                </Panel>
+
+                <TextBlock x:Name="PART_Label"
+                           Grid.Column="1"
+                           Text="{TemplateBinding Label}"
+                           Foreground="{TemplateBinding Foreground}"
+                           FontSize="{TemplateBinding FontSize}"
+                           FontWeight="{TemplateBinding FontWeight}"
+                           VerticalAlignment="Center"
+                           TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" />
+
+                <TextBlock x:Name="PART_Readout"
+                           Grid.Column="2"
+                           Text="{TemplateBinding Readout}"
+                           Theme="{DynamicResource HlTextNumericSmall}"
+                           Foreground="{TemplateBinding Foreground}"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,0" />
+
+              </Grid>
+            </Panel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+
+      <Style Selector="^ /template/ Border#PART_Accent">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^ /template/ ctl|ActionProgressFill#PART_Fill">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^ /template/ Border#PART_Outline">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^ /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="False" />
+        <Setter Property="Fill" Value="{Binding $parent[ctl:ActionPillButton].Foreground}" />
+      </Style>
+      <Style Selector="^ /template/ Path#PART_IconRing">
+        <Setter Property="IsVisible" Value="False" />
+        <Setter Property="Stroke" Value="{Binding $parent[ctl:ActionPillButton].Foreground}" />
+        <Setter Property="StrokeThickness" Value="2" />
+      </Style>
+      <Style Selector="^ /template/ TextBlock#PART_Readout">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+
+      <Style Selector="^ /template/ TextBlock#PART_Label">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+      </Style>
+
+      <Style Selector="^:kind-accent /template/ Border#PART_Accent">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+
+      <Style Selector="^:kind-progress">
+        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
+      </Style>
+      <Style Selector="^:kind-progress /template/ ctl|ActionProgressFill#PART_Fill">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Transitions">
+          <Transitions>
+
+            <DoubleTransition Property="Ratio" Duration="0:0:0.3" Easing="LinearEasing" />
+          </Transitions>
+        </Setter>
+        <Style.Animations>
+
+          <Animation Duration="0:0:3" IterationCount="Infinite" Easing="LinearEasing">
+            <KeyFrame Cue="0%">
+              <Setter Property="Phase" Value="0" />
+            </KeyFrame>
+            <KeyFrame Cue="100%">
+              <Setter Property="Phase" Value="1" />
+            </KeyFrame>
+          </Animation>
+        </Style.Animations>
+      </Style>
+
+      <Style Selector="^:kind-muted">
+        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
+      </Style>
+
+      <Style Selector="^:kind-warning">
+        <Setter Property="Background" Value="{DynamicResource HlWarningBrush}" />
+      </Style>
+
+      <Style Selector="^:kind-error">
+        <Setter Property="Background" Value="{DynamicResource HlErrorBrush}" />
+      </Style>
+
+      <Style Selector="^:kind-outline-accent">
+        <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      </Style>
+      <Style Selector="^:kind-outline-accent /template/ Border#PART_Outline">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+
+      <Style Selector="^:kind-outline">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      </Style>
+
+      <Style Selector="^:kind-inert">
+        <Setter Property="Background" Value="{DynamicResource HlPanelBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+        <Setter Property="Cursor" Value="Arrow" />
+      </Style>
+
+      <Style Selector="^:readout /template/ TextBlock#PART_Readout">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+
+      <Style Selector="^:readout /template/ TextBlock#PART_Label">
+        <Setter Property="HorizontalAlignment" Value="Left" />
+      </Style>
+
+      <Style Selector="^:icon-none /template/ Panel#PART_IconHost">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^:icon-none">
+        <Setter Property="Padding" Value="{DynamicResource HlButtonPadding}" />
+      </Style>
+
+      <Style Selector="^:icon-download /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnDownloadArrow}" />
+      </Style>
+
+      <Style Selector="^:icon-play /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnPlayTriangle}" />
+      </Style>
+
+      <Style Selector="^:icon-playring /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnPlayTriangle}" />
+      </Style>
+      <Style Selector="^:icon-playring /template/ Path#PART_IconRing">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnRingSolid}" />
+      </Style>
+
+      <Style Selector="^:icon-pause /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnPause}" />
+      </Style>
+
+      <Style Selector="^:icon-alert /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnAlertExclamation}" />
+      </Style>
+      <Style Selector="^:icon-alert /template/ Path#PART_IconRing">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnRingSolid}" />
+      </Style>
+
+      <Style Selector="^:icon-clock /template/ Path#PART_Icon">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnQueueClock}" />
+        <Setter Property="Fill" Value="{x:Null}" />
+        <Setter Property="Stroke" Value="{Binding $parent[ctl:ActionPillButton].Foreground}" />
+        <Setter Property="StrokeThickness" Value="2" />
+        <Setter Property="StrokeLineCap" Value="Round" />
+      </Style>
+      <Style Selector="^:icon-clock /template/ Path#PART_IconRing">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnRingSolid}" />
+      </Style>
+
+      <Style Selector="^:icon-spinner /template/ Path#PART_IconRing">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="Data" Value="{DynamicResource IconMainbtnRingSolid}" />
+        <Setter Property="StrokeDashArray" Value="28,10" />
+        <Style.Animations>
+
+          <Animation Duration="0:0:1" IterationCount="Infinite" Easing="LinearEasing">
+            <KeyFrame Cue="0%">
+              <Setter Property="RotateTransform.Angle" Value="0" />
+            </KeyFrame>
+            <KeyFrame Cue="100%">
+              <Setter Property="RotateTransform.Angle" Value="360" />
+            </KeyFrame>
+          </Animation>
+        </Style.Animations>
+      </Style>
+
+      <Style Selector="^:pointerover:not(:disabled) /template/ Border#PART_Overlay">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+      <Style Selector="^:pressed:not(:disabled) /template/ Border#PART_Overlay">
+        <Setter Property="Background" Value="{DynamicResource HlScrimLightBrush}" />
+      </Style>
+      <Style Selector="^:pressed:not(:disabled) /template/ Border#PART_Root">
+        <Setter Property="RenderTransform" Value="scale(0.97)" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Cursor" Value="Arrow" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type ctl:ActionMenuButton}" TargetType="ctl:ActionMenuButton">
+      <Setter Property="Width" Value="{DynamicResource HlMainButtonMenuSize}" />
+      <Setter Property="Height" Value="{DynamicResource HlMainButtonMenuSize}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource HlPaneBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillLarge}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="ctl:ActionMenuButton">
+          <Border x:Name="PART_Root"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  ClipToBounds="True">
+            <Panel>
+              <Border x:Name="PART_Overlay" CornerRadius="{TemplateBinding CornerRadius}" />
+              <Path Data="{DynamicResource IconMore}"
+                    Fill="{TemplateBinding Foreground}"
+                    Stretch="None"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Panel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+
+      <Style Selector="^:pointerover /template/ Border#PART_Overlay">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#PART_Overlay">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
+      </Style>
+      <Style Selector="^:flyout-open /template/ Border#PART_Overlay">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlActionMenuPresenter" TargetType="MenuFlyoutPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+      <Setter Property="Padding" Value="{DynamicResource HlPopoverPadding}" />
+      <Setter Property="MinWidth" Value="{DynamicResource HlPopoverMinWidth}" />
+      <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="MenuFlyoutPresenter">
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}"
+                  BoxShadow="{DynamicResource HlShadowLevel2}">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+              <ItemsPresenter Name="PART_ItemsPresenter"
+                              ItemsPanel="{TemplateBinding ItemsPanel}" />
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+
+    </ControlTheme>
+
+  </Styles.Resources>
+
+</Styles>

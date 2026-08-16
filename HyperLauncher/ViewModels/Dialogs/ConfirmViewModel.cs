@@ -1,0 +1,77 @@
+using System.Reactive;
+using HyperLauncher.Composition;
+using HyperLauncher.Services;
+using HyperSDK.Abstractions;
+using ReactiveUI;
+
+namespace HyperLauncher.ViewModels.Dialogs;
+
+public sealed class ConfirmViewModel : DialogViewModelBase
+{
+    private readonly string _title;
+    private readonly string? _confirmLabel;
+    private readonly string? _cancelLabel;
+    private readonly Action<bool> _answer;
+    private bool _answered;
+
+    public ConfirmViewModel(
+        IDialogService dialogs,
+        ILocalizationService localization,
+        string title,
+        string message,
+        string? confirmLabel,
+        string? cancelLabel,
+        Action<bool> answer,
+        bool destructive = false)
+        : base(dialogs, localization)
+    {
+        _title = title;
+        Message = message;
+        _confirmLabel = confirmLabel;
+        _cancelLabel = cancelLabel;
+        _answer = answer;
+        IsDestructive = destructive;
+
+        Accept = ReactiveCommand.Create(() => Answer(true));
+        Reject = ReactiveCommand.Create(() => Answer(false));
+    }
+
+    public ConfirmViewModel()
+        : this(
+            AppHost.GetForDesign<IDialogService>(),
+            AppHost.GetForDesign<ILocalizationService>(),
+            "modal.system_prompt",
+            "",
+            null,
+            null,
+            static _ => { })
+    {
+    }
+
+    public override string Title => _title;
+
+    public string Message { get; }
+
+    public bool IsDestructive { get; }
+
+    public string ConfirmLabel => string.IsNullOrEmpty(_confirmLabel) ? S["modal.confirm"] : _confirmLabel;
+
+    public string CancelLabel => string.IsNullOrEmpty(_cancelLabel) ? S["modal.cancel"] : _cancelLabel;
+
+    public override bool AllowLightDismiss => true;
+
+    public override bool ShowClose => false;
+
+    public ReactiveCommand<Unit, Unit> Accept { get; }
+
+    public ReactiveCommand<Unit, Unit> Reject { get; }
+
+    public override void RequestClose() => Answer(false);
+
+    private void Answer(bool result)
+    {
+        if (_answered) return;
+        _answered = true;
+        _answer(result);
+    }
+}

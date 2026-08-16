@@ -1,0 +1,131 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.LoginView"
+             x:DataType="vm:LoginViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:LoginViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="470"
+                   MaxWidth="560">
+
+    <StackPanel Spacing="4">
+
+      <StackPanel Spacing="12" IsVisible="{Binding IsSignedOut}" Margin="0,4,0,0">
+
+        <TabControl SelectedIndex="{Binding SelectedMode, Mode=TwoWay}"
+                    IsEnabled="{Binding IsIdle}">
+          <TabItem Header="{Binding PasswordModeLabel}">
+            <StackPanel Spacing="10" Margin="0,14,0,0">
+              <TextBox Classes="dialog"
+                       Text="{Binding Phone, Mode=TwoWay}"
+                       PlaceholderText="{Binding PhoneLabel}"
+                       MaxLength="14"
+                       AutomationProperties.Name="{Binding PhoneLabel}" />
+              <TextBox Classes="dialog"
+                       Text="{Binding Password, Mode=TwoWay}"
+                       PlaceholderText="{Binding PasswordLabel}"
+                       PasswordChar="*"
+                       AutomationProperties.Name="{Binding PasswordLabel}" />
+              <Button Classes="dialog-primary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Content="{Binding PasswordSignInLabel}"
+                      Command="{Binding SignInWithPassword}"
+                      IsEnabled="{Binding CanSignInWithPassword}" />
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Header="{Binding PhoneCodeModeLabel}">
+            <StackPanel Spacing="10" Margin="0,14,0,0">
+              <TextBox Classes="dialog"
+                       Text="{Binding Phone, Mode=TwoWay}"
+                       PlaceholderText="{Binding PhoneLabel}"
+                       MaxLength="14"
+                       AutomationProperties.Name="{Binding PhoneLabel}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Grid.Column="0"
+                         Classes="dialog"
+                         Text="{Binding PhoneCode, Mode=TwoWay}"
+                         PlaceholderText="{Binding PhoneCodeLabel}"
+                         MaxLength="6"
+                         AutomationProperties.Name="{Binding PhoneCodeLabel}" />
+                <Button Grid.Column="1"
+                        Classes="dialog-secondary"
+                        MinWidth="112"
+                        Content="{Binding RequestCodeLabel}"
+                        Command="{Binding RequestPhoneCode}"
+                        IsEnabled="{Binding CanRequestPhoneCode}" />
+              </Grid>
+              <Button Classes="dialog-primary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Content="{Binding PhoneCodeSignInLabel}"
+                      Command="{Binding SignInWithPhoneCode}"
+                      IsEnabled="{Binding CanSignInWithPhoneCode}" />
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+
+        <TextBlock Classes="dialog-hint"
+                   TextWrapping="Wrap"
+                   Text="{Binding PrivacyNoteText}" />
+
+        <Border Classes="dialog-callout" IsVisible="{Binding IsBusy}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="dialog-label" Text="{Binding ActivityText}" />
+            <ProgressBar Classes="dialog" IsIndeterminate="True" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-callout danger" IsVisible="{Binding HasError}">
+          <TextBlock Classes="dialog-danger-text"
+                     TextWrapping="Wrap"
+                     Text="{Binding Error}" />
+        </Border>
+
+      </StackPanel>
+
+      <StackPanel Spacing="4" IsVisible="{Binding IsSignedIn}">
+
+        <Border Classes="dialog-row">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="dialog-label"
+                       FontWeight="{DynamicResource HlFontWeightSemiBold}"
+                       Text="{Binding SignedInAs}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="dialog-hint" VerticalAlignment="Center" Text="{Binding UidLabel}" />
+              <TextBlock Classes="dialog-mono" Text="{Binding Uid}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-row last">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="dialog-inline"
+                    Content="{Binding PersonalCentreLabel}"
+                    Command="{Binding ShowPersonalCentre}" />
+            <Button Classes="dialog-inline"
+                    Content="{Binding AccountCentreLabel}"
+                    Command="{Binding OpenAccountCentre}" />
+          </StackPanel>
+        </Border>
+
+        <Button Classes="dialog-danger"
+                HorizontalAlignment="Left"
+                Margin="0,12,0,0"
+                Content="{Binding SignOutLabel}"
+                Command="{Binding SignOut}" />
+
+      </StackPanel>
+    </StackPanel>
+  </dlg:DialogFrame>
+</UserControl>

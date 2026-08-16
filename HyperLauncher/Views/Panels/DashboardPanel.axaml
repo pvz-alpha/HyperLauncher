@@ -1,0 +1,343 @@
+<rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
+                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                          xmlns:rxui="using:ReactiveUI.Avalonia"
+                          xmlns:controls="using:HyperLauncher.Controls"
+                          xmlns:panels="using:HyperLauncher.Views.Panels"
+                          xmlns:vm="using:HyperLauncher.ViewModels"
+                          x:TypeArguments="vm:DashboardViewModel"
+                          x:Class="HyperLauncher.Views.Panels.DashboardPanel"
+                          x:DataType="vm:DashboardViewModel"
+                          x:CompileBindings="True"
+                          IsVisible="{Binding IsAvailable}">
+
+  <Design.DataContext>
+    <vm:DashboardViewModel />
+  </Design.DataContext>
+
+  <Panel Name="StripRoot" MinHeight="100">
+
+    <Panel.Resources>
+
+      <ControlTheme x:Key="DashboardPill" TargetType="Button">
+        <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
+        <Setter Property="Padding" Value="{StaticResource HlButtonPaddingCompact}" />
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                Foreground="{TemplateBinding Foreground}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
+        </Style>
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource HlOverlay30Brush}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Background" Value="{DynamicResource HlControlBackgroundDisabledBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="DashboardAccentPill" TargetType="Button"
+                    BasedOn="{StaticResource DashboardPill}">
+        <Setter Property="MinWidth" Value="{StaticResource HlButtonMinWidth}" />
+        <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
+        </Style>
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource HlAccentPressedBrush}" />
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="DashboardGlyphButton" TargetType="Button">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusSmall}" />
+        <Setter Property="Opacity" Value="0.6" />
+        <Setter Property="Template">
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+        </Style>
+      </ControlTheme>
+
+    </Panel.Resources>
+
+    <Image Source="{StaticResource IconArtDashboardPanelBase}" Stretch="Fill" />
+    <Image Source="{StaticResource IconArtDashboardPanelLayer963}" Stretch="Fill" Margin="197,0,0,0" />
+    <Image Source="{StaticResource IconArtDashboardPanelLayer948}" Stretch="Fill" Margin="212,0,0,0" />
+    <Image Source="{StaticResource IconArtDashboardPanelLayer933}" Stretch="Fill" Margin="227,0,0,0" />
+
+    <Panel Margin="24,26,24,12">
+
+      <StackPanel Orientation="Horizontal"
+                  Spacing="{StaticResource HlSpacing12}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding IsSignedOut}">
+        <Path Data="{StaticResource IconHeaderUserAccount}"
+              Width="{StaticResource HlIconSizeXLarge}"
+              Height="{StaticResource HlIconSizeXLarge}"
+              Stretch="Uniform"
+              VerticalAlignment="Center"
+              Fill="{DynamicResource HlTextTertiaryBrush}" />
+        <TextBlock Theme="{StaticResource HlTextBody}"
+                   VerticalAlignment="Center"
+                   Text="{Binding Strings.SignInInvitation}" />
+        <Button Theme="{StaticResource DashboardAccentPill}"
+                VerticalAlignment="Center"
+                Content="{Binding Strings.SignIn}"
+                Command="{Binding SignIn}" />
+      </StackPanel>
+
+      <Button Theme="{StaticResource DashboardPill}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Content="{Binding Strings.BindPrompt}"
+              Command="{Binding OpenPicker}"
+              IsVisible="{Binding IsNoCharacter}" />
+
+      <TextBlock Theme="{StaticResource HlTextBody}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource HlTextTertiaryBrush}"
+                 Text="{Binding Strings.Loading}"
+                 IsVisible="{Binding IsLoading}" />
+
+      <StackPanel Orientation="Horizontal"
+                  Spacing="{StaticResource HlSpacing10}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding IsFailed}">
+        <Path Data="{StaticResource IconStatusAlertExclamation}"
+              Width="{StaticResource HlIconSizeMedium}"
+              Height="{StaticResource HlIconSizeMedium}"
+              Stretch="Uniform"
+              VerticalAlignment="Center"
+              Fill="{DynamicResource HlErrorBrush}" />
+        <TextBlock Theme="{StaticResource HlTextBody}"
+                   VerticalAlignment="Center"
+                   Text="{Binding Strings.LoadFailed}" />
+        <Button Theme="{StaticResource DashboardPill}"
+                VerticalAlignment="Center"
+                Content="{Binding Strings.Retry}"
+                Command="{Binding Refresh}" />
+      </StackPanel>
+
+      <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*"
+            IsVisible="{Binding ShowsReadouts}">
+
+        <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="12" MinWidth="180">
+
+          <Border Grid.Column="0"
+                  Width="{StaticResource HlIconSizeAvatar}"
+                  Height="{StaticResource HlIconSizeAvatar}"
+                  CornerRadius="{StaticResource HlCornerRadiusTile}"
+                  Background="{DynamicResource HlOverlay08Brush}"
+                  VerticalAlignment="Center">
+            <Path Data="{StaticResource IconHeaderUserAccount}"
+                  Width="{StaticResource HlIconSizeXLarge}"
+                  Height="{StaticResource HlIconSizeXLarge}"
+                  Stretch="Uniform"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Fill="{DynamicResource HlTextTertiaryBrush}" />
+          </Border>
+
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Theme="{StaticResource HlTextBodyStrong}"
+                         MaxWidth="140"
+                         VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"
+                         Text="{Binding NicknameText}"
+                         ToolTip.Tip="{Binding NicknameText}" />
+
+              <Border CornerRadius="{StaticResource HlCornerRadiusXSmall}"
+                      Padding="5,0"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource HlOverlay15Brush}"
+                      IsVisible="{Binding HasLevel}">
+                <TextBlock Theme="{StaticResource HlTextNumericSmall}"
+                           Foreground="{DynamicResource HlTextSecondaryBrush}"
+                           Text="{Binding LevelBadgeText}" />
+              </Border>
+
+              <Button Theme="{StaticResource DashboardGlyphButton}"
+                      VerticalAlignment="Center"
+                      Command="{Binding OpenPicker}"
+                      ToolTip.Tip="{Binding Strings.SwitchCharacter}">
+                <Image Source="{StaticResource IconArtEdit}" Width="14" Height="14" />
+              </Button>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Theme="{StaticResource HlTextCaption}"
+                         VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"
+                         Text="{Binding PlayerIdLine}" />
+              <Button Theme="{StaticResource DashboardGlyphButton}"
+                      Width="16" Height="16"
+                      VerticalAlignment="Center"
+                      Command="{Binding CopyUid}"
+                      ToolTip.Tip="{Binding Strings.CopyUid}">
+
+                <Path Data="{StaticResource IconCopyId}"
+                      Width="12" Height="12"
+                      Stretch="None"
+                      Stroke="{DynamicResource HlTextSecondaryBrush}"
+                      StrokeThickness="1.5" />
+              </Button>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+
+        <Rectangle Grid.Column="1"
+                   Width="1"
+                   Margin="20,4"
+                   Fill="{DynamicResource HlDividerBrush}" />
+
+        <StackPanel Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Width="196"
+                    Spacing="3"
+                    IsVisible="{Binding Sanity.IsPresent}">
+
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+            <Path Grid.Column="0"
+                  Data="{Binding SanityIconKey, Converter={x:Static panels:ThemeIcons.Geometry}}"
+                  Width="{StaticResource HlIconSizeLarge}"
+                  Height="{StaticResource HlIconSizeLarge}"
+                  Stretch="Uniform"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,0,2"
+                  Fill="{DynamicResource HlDashboardValueBrush}" />
+
+            <TextBlock Grid.Column="1"
+                       Theme="{StaticResource HlTextCaption}"
+                       VerticalAlignment="Bottom"
+                       Margin="0,0,0,3"
+                       TextTrimming="CharacterEllipsis"
+                       Text="{Binding Strings.Sanity}" />
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+              <TextBlock Theme="{StaticResource HlTextNumeric}"
+                         FontSize="{StaticResource HlFontSizeDisplay}"
+                         LineHeight="{StaticResource HlLineHeightPageTitle}"
+                         Foreground="{DynamicResource HlDashboardValueBrush}"
+                         Text="{Binding Sanity.ValueText}" />
+              <TextBlock Theme="{StaticResource HlTextNumericSmall}"
+                         VerticalAlignment="Bottom"
+                         Margin="1,0,0,4"
+                         Text="{Binding Sanity.MaxText}" />
+            </StackPanel>
+          </Grid>
+
+          <controls:StatGauge BarHeight="4"
+                              Value="{Binding Sanity.Value}"
+                              Maximum="{Binding Sanity.Maximum}"
+                              IsUnknown="{Binding !Sanity.HasRecovery}"
+                              Track="{DynamicResource HlProgressTrackBrush}"
+                              Fill="{DynamicResource HlDashboardValueBrush}" />
+
+          <StackPanel Orientation="Horizontal"
+                      Spacing="4"
+                      IsVisible="{Binding Sanity.HasRecovery}">
+            <Image Source="{StaticResource IconArtStatRemainingTimeClock}"
+                   Width="12" Height="12"
+                   Opacity="0.55"
+                   VerticalAlignment="Center" />
+            <TextBlock Theme="{StaticResource HlTextCaption}"
+                       VerticalAlignment="Center"
+                       Text="{Binding FullAtLine}" />
+            <TextBlock Theme="{StaticResource HlTextNumericSmall}"
+                       VerticalAlignment="Center"
+                       Text="{Binding Sanity.RemainingText}" />
+          </StackPanel>
+        </StackPanel>
+
+        <Rectangle Grid.Column="3"
+                   Width="1"
+                   Margin="20,4"
+                   Fill="{DynamicResource HlDividerBrush}"
+                   IsVisible="{Binding Sanity.IsPresent}" />
+
+        <ItemsControl Grid.Column="4"
+                      VerticalAlignment="Center"
+                      ItemsSource="{Binding Stats}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Rows="2" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+
+            <DataTemplate x:DataType="vm:DashboardStatViewModel">
+              <panels:DashboardStatTile Margin="0,3,16,3" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Grid>
+
+    </Panel>
+
+    <StackPanel Orientation="Horizontal"
+                Spacing="8"
+                Margin="0,4,20,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                IsVisible="{Binding ShowsReadouts}">
+
+      <TextBlock Theme="{StaticResource HlTextCaption}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource HlTextDisabledBrush}"
+                 Text="{Binding AsOfLine}"
+                 IsVisible="{Binding IsStale}" />
+
+      <Path Data="{StaticResource IconHelpQuestionCircle}"
+            Width="{StaticResource HlIconSizeSmall}"
+            Height="{StaticResource HlIconSizeSmall}"
+            Stretch="Uniform"
+            VerticalAlignment="Center"
+            Opacity="0.45"
+            Fill="{DynamicResource HlTextPrimaryBrush}"
+            ToolTip.Tip="{Binding Strings.Disclaimer}"
+            ToolTip.Placement="Left" />
+    </StackPanel>
+
+    <Popup PlacementTarget="{Binding #StripRoot}"
+           Placement="Top"
+           VerticalOffset="-8"
+           IsLightDismissEnabled="True"
+           IsOpen="{Binding IsPickerOpen, Mode=TwoWay}">
+      <controls:CharacterPicker />
+    </Popup>
+
+  </Panel>
+</rxui:ReactiveUserControl>

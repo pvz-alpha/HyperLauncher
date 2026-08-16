@@ -1,0 +1,89 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:imaging="using:Avalonia.Media.Imaging">
+
+  <imaging:Bitmap x:Key="HlBrandAppIcon">avares://HyperLauncher/Assets/Brand/app.ico</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameIconArknights">avares://HyperLauncher/Assets/Games/arknights/icon-official.png</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameIconEndfield">avares://HyperLauncher/Assets/Games/endfield/icon-official.png</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameIconPopucom">avares://HyperLauncher/Assets/Games/popucom/icon-official.png</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameIconArknightsBilibili">avares://HyperLauncher/Assets/Games/arknights/icon-bilibili.png</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameIconEndfieldBilibili">avares://HyperLauncher/Assets/Games/endfield/icon-bilibili.png</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameIconPopucomBilibili">avares://HyperLauncher/Assets/Games/popucom/icon-bilibili.png</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameCoverArknightsZhCn">avares://HyperLauncher/Assets/Games/arknights/cover-zh-cn.webp</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameCoverArknightsEnUs">avares://HyperLauncher/Assets/Games/arknights/cover-en-us.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameCoverEndfieldZhCn">avares://HyperLauncher/Assets/Games/endfield/cover-zh-cn.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameCoverEndfieldEnUs">avares://HyperLauncher/Assets/Games/endfield/cover-en-us.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameCoverPopucomZhCn">avares://HyperLauncher/Assets/Games/popucom/cover-zh-cn.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameCoverPopucomEnUs">avares://HyperLauncher/Assets/Games/popucom/cover-en-us.webp</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameBackgroundArknights">avares://HyperLauncher/Assets/Games/arknights/background.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameBackgroundEndfield">avares://HyperLauncher/Assets/Games/endfield/background.webp</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameBackgroundPopucom">avares://HyperLauncher/Assets/Games/popucom/background.webp</imaging:Bitmap>
+
+  <imaging:Bitmap x:Key="HlGameShortcutIconArknights">avares://HyperLauncher/Assets/Games/arknights/shortcut.ico</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameShortcutIconEndfield">avares://HyperLauncher/Assets/Games/endfield/shortcut.ico</imaging:Bitmap>
+  <imaging:Bitmap x:Key="HlGameShortcutIconPopucom">avares://HyperLauncher/Assets/Games/popucom/shortcut.ico</imaging:Bitmap>
+
+  <DrawingImage x:Key="HlPlaceholderGameIcon">
+    <DrawingGroup>
+      <GeometryDrawing Brush="#FF1E1D21" Geometry="F1 M16,0 L80,0 C88.8366,0 96,7.1634 96,16 L96,80 C96,88.8366 88.8366,96 80,96 L16,96 C7.1634,96 0,88.8366 0,80 L0,16 C0,7.1634 7.1634,0 16,0 Z"/>
+      <GeometryDrawing Geometry="F1 M16,0.5 L80,0.5 C88.5604,0.5 95.5,7.4396 95.5,16 L95.5,80 C95.5,88.5604 88.5604,95.5 80,95.5 L16,95.5 C7.4396,95.5 0.5,88.5604 0.5,80 L0.5,16 C0.5,7.4396 7.4396,0.5 16,0.5 Z">
+        <GeometryDrawing.Pen>
+          <Pen Brush="#1AFFFFFF" Thickness="1"/>
+        </GeometryDrawing.Pen>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#33FFFFFF" Geometry="F1 M30,34 L66,34 L66,62 L30,62 Z M34,38 L34,58 L62,58 L62,38 Z"/>
+      <GeometryDrawing Brush="#33FFFFFF" Geometry="F1 M40,44 A3,3 0 1 1 40,50 A3,3 0 1 1 40,44 Z M36,56 L46,46 L54,54 L58,50 L60,52 L60,56 Z"/>
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="HlPlaceholderCover">
+    <DrawingGroup>
+      <GeometryDrawing Geometry="F1 M0,0 L474,0 L474,474 L0,474 Z">
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Offset="0" Color="#FF232227"/>
+            <GradientStop Offset="1" Color="#FF141317"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      <GeometryDrawing Geometry="F1 M0.5,0.5 L473.5,0.5 L473.5,473.5 L0.5,473.5 Z">
+        <GeometryDrawing.Pen>
+          <Pen Brush="#1AFFFFFF" Thickness="1"/>
+        </GeometryDrawing.Pen>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#26FFFFFF" Geometry="F1 M167,187 L307,187 L307,287 L167,287 Z M177,197 L177,277 L297,277 L297,197 Z"/>
+      <GeometryDrawing Brush="#26FFFFFF" Geometry="F1 M199,213 A9,9 0 1 1 199,231 A9,9 0 1 1 199,213 Z M183,271 L219,235 L247,263 L265,245 L291,271 Z"/>
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="HlPlaceholderBackground">
+    <DrawingGroup>
+      <GeometryDrawing Geometry="F1 M0,0 L1162,0 L1162,696 L0,696 Z">
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="20%,0%" EndPoint="80%,100%">
+            <GradientStop Offset="0" Color="#FF26252B"/>
+            <GradientStop Offset="0.55" Color="#FF1A191D"/>
+            <GradientStop Offset="1" Color="#FF101014"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#0DFFFFFF" Geometry="F1 M0,470 L420,300 L720,430 L1162,236 L1162,696 L0,696 Z"/>
+      <GeometryDrawing Brush="#0AFFFFFF" Geometry="F1 M0,560 L330,452 L735,600 L1162,470 L1162,696 L0,696 Z"/>
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="HlPlaceholderAvatar">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="F1 M0,0 L96,0 L96,96 L0,96 Z"/>
+      <GeometryDrawing Brush="#FF232227" Geometry="F1 M48,0 A48,48 0 1 1 48,96 A48,48 0 1 1 48,0 Z"/>
+      <GeometryDrawing Brush="#40FFFFFF" Geometry="F1 M48,26 A15,15 0 1 1 48,56 A15,15 0 1 1 48,26 Z"/>
+      <GeometryDrawing Brush="#40FFFFFF" Geometry="F1 M48,60 C63.4639,60 76.4053,69.9199 79.4658,83.1445 C71.0117,91.0684 60.0684,96 48,96 C35.9316,96 24.9883,91.0684 16.5342,83.1445 C19.5947,69.9199 32.5361,60 48,60 Z"/>
+    </DrawingGroup>
+  </DrawingImage>
+
+</ResourceDictionary>

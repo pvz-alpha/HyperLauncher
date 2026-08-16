@@ -1,0 +1,180 @@
+using System.Reactive.Linq;
+using System.Reactive.Subjects;
+using HyperSDK.Abstractions;
+using HyperSDK.Models;
+
+namespace HyperSDK.Fakes;
+
+public sealed class FakeGameActionService : IGameActionService, IDisposable
+{
+    private readonly BehaviorSubject<MainButtonPresentation> _presentation;
+    private readonly BehaviorSubject<DownloadState?> _progress = new(null);
+    private readonly Lock _gate = new();
+
+    private CancellationTokenSource? _run;
+    private long _value;
+    private const long Total = 32_212_254_720;
+
+    public FakeGameActionService()
+    {
+        _presentation = new BehaviorSubject<MainButtonPresentation>(new MainButtonPresentation
+        {
+            Uuid = FakeData.EndfieldUuid,
+            State = MainButtonState.DownloadGame,
+            TextNormal = "下载游戏",
+            Tooltip = "下载并安装游戏",
+        });
+    }
+
+    public IObservable<MainButtonPresentation> Presentation => _presentation;
+
+    public IObservable<DownloadState?> Progress => _progress;
+
+    public Task InvokeAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (_run is not null) return Task.CompletedTask;
+            _run = new CancellationTokenSource();
+        }
+
+        Publish(MainButtonState.Downloading, "下载中");
+        _ = PumpAsync(_run.Token);
+        return Task.CompletedTask;
+    }
+
+    public Task PauseAsync(CancellationToken cancellationToken = default)
+    {
+        StopPump();
+        Publish(MainButtonState.DownloadPaused, "已暂停");
+        return Task.CompletedTask;
+    }
+
+    public Task ResumeAsync(CancellationToken cancellationToken = default) => InvokeAsync(cancellationToken);
+
+    public Task CancelAsync(CancellationToken cancellationToken = default)
+    {
+        StopPump();
+        _value = 0;
+        _progress.OnNext(null);
+        Publish(MainButtonState.DownloadGame, "下载游戏");
+        return Task.CompletedTask;
+    }
+
+    public Task UninstallAsync(string uuid, CancellationToken cancellationToken = default) => CancelAsync(cancellationToken);
+
+    private async Task PumpAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested && _value < Total)
+            {
+                await Task.Delay(250, token).ConfigureAwait(false);
+                _value = Math.Min(Total, _value + 1_073_741_824);
+
+                _progress.OnNext(new DownloadState
+                {
+                    Step = DownloadPhase.Download,
+                    Progress = new DownloadProgress
+                    {
+                        To = Total,
+                        Value = _value,
+                        Speed = 4_294_967_296d,
+                        RemainingTime = (Total - _value) / 4_294_967_296d,
+                    },
+                });
+            }
+
+            if (!token.IsCancellationRequested)
+            {
+                _progress.OnNext(null);
+                Publish(MainButtonState.StartGame, "开始游戏");
+                StopPump();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+
+        }
+    }
+
+    private void StopPump()
+    {
+        lock (_gate)
+        {
+            _run?.Cancel();
+            _run?.Dispose();
+            _run = null;
+        }
+    }
+
+    private void Publish(MainButtonState state, string label) =>
+        _presentation.OnNext(new MainButtonPresentation
+        {
+            Uuid = FakeData.EndfieldUuid,
+            State = state,
+            TextNormal = label,
+        });
+
+    public void Dispose() => StopPump();
+}
+
+public sealed class FakePreDownloadService : IPreDownloadService
+{
+    private readonly BehaviorSubject<PreDownloadPresentation> _presentation = new(new PreDownloadPresentation
+    {
+        Uuid = FakeData.EndfieldUuid,
+        State = PreDownloadState.None,
+    });
+
+    public IObservable<PreDownloadPresentation> Presentation => _presentation;
+
+    public IObservable<DownloadState?> Progress { get; } = Observable.Return<DownloadState?>(null);
+
+    public Task InvokeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task PauseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+public sealed class FakeIntegrityService : IIntegrityService
+{
+    public async Task<IntegrityReport> VerifyAsync(
+        string uuid,
+        IProgress<DownloadState>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        const int files = 4_096;
+        for (var i = 0; i <= files; i += 256)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new DownloadState
+            {
+                Step = DownloadPhase.GameCompleteCheck,
+                Progress = new DownloadProgress { To = files, Value = i },
+            });
+            await Task.Delay(60, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new IntegrityReport { Uuid = uuid, FilesChecked = files };
+    }
+
+    public Task RepairAsync(
+        string uuid,
+        IntegrityReport report,
+        IProgress<DownloadState>? progress = null,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+public sealed class FakeDownloadCacheService : IDownloadCacheService
+{
+    private long _size = 3_221_225_472;
+
+    public Task<long> MeasureAsync(CancellationToken cancellationToken = default) => Task.FromResult(_size);
+
+    public Task<long> ClearAsync(CancellationToken cancellationToken = default)
+    {
+        var freed = _size;
+        _size = 0;
+        return Task.FromResult(freed);
+    }
+}

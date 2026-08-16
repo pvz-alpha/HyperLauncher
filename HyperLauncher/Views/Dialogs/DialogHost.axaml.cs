@@ -1,0 +1,588 @@
+using System.Diagnostics;
+using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
+using System.Reactive.Linq;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using HyperLauncher.Composition;
+using HyperLauncher.Services;
+using HyperLauncher.ViewModels.Dialogs;
+using HyperSDK.Abstractions;
+using HyperSDK.Api;
+using ReactiveUI;
+
+namespace HyperLauncher.Views.Dialogs;
+
+public partial class DialogHost : UserControl, IDialogPlatform
+{
+    private readonly IDialogService _dialogs;
+    private readonly ILocalizationService _localization;
+    private readonly CompositeDisposable _overlaySizing = [];
+
+    private CompositeDisposable _subscriptions = [];
+
+    private readonly Panel _root;
+    private readonly Border _scrim;
+    private readonly Panel _modalLayer;
+    private readonly ContentControl _content;
+    private readonly Border _confirmScrim;
+    private readonly Panel _confirmLayer;
+    private readonly ContentControl _confirmContent;
+
+    private IDisposable? _activation;
+    private DialogViewModelBase? _current;
+    private IDisposable? _confirmActivation;
+    private ConfirmViewModel? _confirm;
+
+    private IInputElement? _focusBeforeOpen;
+
+    private IInputElement? _focusBeforeConfirm;
+
+    public DialogHost()
+    {
+        InitializeComponent();
+
+        _root = this.GetControl<Panel>("PART_Root");
+        _scrim = this.GetControl<Border>("PART_Scrim");
+        _modalLayer = this.GetControl<Panel>("PART_ModalLayer");
+        _content = this.GetControl<ContentControl>("PART_Content");
+        _confirmScrim = this.GetControl<Border>("PART_ConfirmScrim");
+        _confirmLayer = this.GetControl<Panel>("PART_ConfirmLayer");
+        _confirmContent = this.GetControl<ContentControl>("PART_Confirm");
+
+        _dialogs = Resolve<IDialogService>();
+        _localization = Resolve<ILocalizationService>();
+    }
+
+    private bool SuppressMotion =>
+        ReducedMotion.IsRequestedByOs || Resolve<ISettingsService>().Launcher.ReduceMotion;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        _subscriptions = [];
+        HoistIntoOverlayLayer();
+
+        _root.AddHandler(KeyDownEvent, OnRootKeyDown, RoutingStrategies.Tunnel);
+        _root.AddHandler(LostFocusEvent, OnRootLostFocus, RoutingStrategies.Bubble);
+        _scrim.AddHandler(PointerPressedEvent, OnScrimPressed, RoutingStrategies.Tunnel);
+        _confirmScrim.AddHandler(PointerPressedEvent, OnConfirmScrimPressed, RoutingStrategies.Tunnel);
+
+        if (_dialogs is DialogService service) service.ConfirmHandler = ConfirmAsync;
+
+        _dialogs.Requests
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .Subscribe(Render)
+            .DisposeWith(_subscriptions);
+
+        _localization.LanguageChanged
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .Subscribe(_ => Constrain())
+            .DisposeWith(_subscriptions);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _root.RemoveHandler(KeyDownEvent, OnRootKeyDown);
+        _root.RemoveHandler(LostFocusEvent, OnRootLostFocus);
+        _scrim.RemoveHandler(PointerPressedEvent, OnScrimPressed);
+        _confirmScrim.RemoveHandler(PointerPressedEvent, OnConfirmScrimPressed);
+
+        if (_dialogs is DialogService service && service.ConfirmHandler == ConfirmAsync)
+            service.ConfirmHandler = null;
+
+        _subscriptions.Dispose();
+        Teardown();
+        DropFromOverlayLayer();
+
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Constrain();
+    }
+
+    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+
+    private void HoistIntoOverlayLayer()
+    {
+        if (_root.Parent is not null && !ReferenceEquals(_root.Parent, this)) return;
+
+        var overlay = OverlayLayer.GetOverlayLayer(this);
+        if (overlay is null) return;
+
+        Content = null;
+        overlay.Children.Add(_root);
+
+        overlay.GetObservable(BoundsProperty)
+            .Subscribe(bounds =>
+            {
+                _root.Width = bounds.Width;
+                _root.Height = bounds.Height;
+                Constrain();
+            })
+            .DisposeWith(_overlaySizing);
+    }
+
+    private void DropFromOverlayLayer()
+    {
+        _overlaySizing.Clear();
+
+        if (_root.Parent is OverlayLayer overlay)
+        {
+            overlay.Children.Remove(_root);
+            _root.Width = double.NaN;
+            _root.Height = double.NaN;
+            Content = _root;
+        }
+    }
+
+    private void Constrain()
+    {
+        var available = TopLevel.GetTopLevel(this)?.Bounds.Height ?? 0;
+        if (available <= 0) available = _root.Bounds.Height;
+        if (available <= 0) return;
+
+        var cap = Math.Max(240, available - 96);
+        _content.MaxHeight = cap;
+        _confirmContent.MaxHeight = cap;
+    }
+
+    private void Render(DialogRequest? request)
+    {
+        if (request is null)
+        {
+            Close();
+            return;
+        }
+
+        var viewModel = CreateViewModel(request.Dialog, request.Parameter);
+        if (viewModel is null)
+        {
+            Close();
+            return;
+        }
+
+        if (_current is null)
+            _focusBeforeOpen = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+
+        Teardown();
+
+        _current = viewModel;
+        _activation = viewModel.Activator.Activate();
+
+        var view = CreateView(viewModel);
+        view.DataContext = viewModel;
+
+        _content.Content = view;
+        _root.IsVisible = true;
+        _scrim.IsVisible = true;
+        _modalLayer.IsVisible = true;
+        Constrain();
+
+        PlayEnter(_content);
+        FocusInto(_modalLayer);
+    }
+
+    private void Close()
+    {
+        Teardown();
+
+        _modalLayer.IsVisible = false;
+        _scrim.IsVisible = false;
+        _root.IsVisible = _confirm is not null;
+
+        var restore = _focusBeforeOpen;
+        _focusBeforeOpen = null;
+        if (restore is { } target && target.Focusable) target.Focus();
+    }
+
+    private void Teardown()
+    {
+        _content.Content = null;
+        _activation?.Dispose();
+        _activation = null;
+        (_current as IDisposable)?.Dispose();
+        _current = null;
+    }
+
+    private Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        string? confirmLabel,
+        string? cancelLabel,
+        bool destructive)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() => ShowConfirm(title, message, confirmLabel, cancelLabel, destructive, answer));
+        return answer.Task;
+    }
+
+    private void ShowConfirm(
+        string title,
+        string message,
+        string? confirmLabel,
+        string? cancelLabel,
+        bool destructive,
+        TaskCompletionSource<bool> answer)
+    {
+
+        if (_confirm is not null)
+        {
+            answer.TrySetResult(false);
+            return;
+        }
+
+        var viewModel = new ConfirmViewModel(
+            _dialogs,
+            _localization,
+            title,
+            message,
+            confirmLabel,
+            cancelLabel,
+            result =>
+            {
+                answer.TrySetResult(result);
+                CloseConfirm();
+            },
+            destructive);
+
+        _confirm = viewModel;
+        _confirmActivation = viewModel.Activator.Activate();
+        _focusBeforeConfirm = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+
+        var view = new ConfirmView { DataContext = viewModel };
+        _confirmContent.Content = view;
+        _root.IsVisible = true;
+        _confirmScrim.IsVisible = true;
+        _confirmLayer.IsVisible = true;
+        Constrain();
+
+        PlayEnter(_confirmContent);
+        FocusInto(_confirmLayer);
+    }
+
+    private void CloseConfirm()
+    {
+        _confirmContent.Content = null;
+        _confirmActivation?.Dispose();
+        _confirmActivation = null;
+        _confirm = null;
+
+        _confirmLayer.IsVisible = false;
+        _confirmScrim.IsVisible = false;
+        _root.IsVisible = _current is not null;
+
+        var restore = _focusBeforeConfirm;
+        _focusBeforeConfirm = null;
+
+        if (restore is { Focusable: true, IsEffectivelyVisible: true })
+            restore.Focus(NavigationMethod.Tab);
+        else if (_current is not null)
+            FocusInto(_modalLayer);
+    }
+
+    private void OnRootKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+
+        if (_confirm is not null)
+        {
+            if (_confirm.AllowLightDismiss) _confirm.RequestClose();
+            e.Handled = true;
+            return;
+        }
+
+        if (_current is { AllowLightDismiss: true } dialog)
+        {
+            dialog.RequestClose();
+            e.Handled = true;
+        }
+    }
+
+    private void OnRootLostFocus(object? sender, RoutedEventArgs e) =>
+        Dispatcher.UIThread.Post(RetrapFocus, DispatcherPriority.Input);
+
+    private void RetrapFocus()
+    {
+        var layer = _confirm is not null ? _confirmLayer
+            : _current is not null ? _modalLayer
+            : null;
+
+        if (layer is null) return;
+
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (ReferenceEquals(focused, layer)) return;
+        if (focused is Visual visual && visual.GetVisualAncestors().Contains(layer)) return;
+
+        FocusInto(layer);
+    }
+
+    private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_confirm is not null) return;
+        if (_current is not { AllowLightDismiss: true } dialog) return;
+
+        dialog.RequestClose();
+        e.Handled = true;
+    }
+
+    private void OnConfirmScrimPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_confirm is not { AllowLightDismiss: true } confirm) return;
+
+        confirm.RequestClose();
+        e.Handled = true;
+    }
+
+    private void PlayEnter(Control target)
+    {
+        var scale = new ScaleTransform(1, 1);
+        target.RenderTransform = scale;
+
+        if (SuppressMotion)
+        {
+            target.Opacity = 1;
+            return;
+        }
+
+        var duration = Resource<TimeSpan>("HlDurationPanel") ?? TimeSpan.FromMilliseconds(250);
+        var easing = FindResource("HlEaseStandard") as Easing ?? new SplineEasing(0.4, 0, 0.2, 1);
+        var from = Resource<double>("HlModalEnterScale") ?? 0.95;
+
+        scale.ScaleX = from;
+        scale.ScaleY = from;
+        scale.Transitions =
+        [
+            new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = duration, Easing = easing },
+            new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = duration, Easing = easing },
+        ];
+
+        target.Opacity = 0;
+
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                target.Opacity = 1;
+                scale.ScaleX = 1;
+                scale.ScaleY = 1;
+            },
+            DispatcherPriority.Render);
+    }
+
+    private object? FindResource(string key) => this.TryFindResource(key, out var value) ? value : null;
+
+    private T? Resource<T>(string key) where T : struct => FindResource(key) is T value ? value : null;
+
+    private static void FocusInto(InputElement layer)
+    {
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                InputElement? closeGlyph = null;
+
+                foreach (var candidate in layer.GetVisualDescendants().OfType<InputElement>())
+                {
+                    if (!candidate.Focusable || !candidate.IsEffectivelyEnabled || !candidate.IsEffectivelyVisible)
+                        continue;
+
+                    if (candidate.Classes.Contains("dialog-close"))
+                    {
+                        closeGlyph ??= candidate;
+                        continue;
+                    }
+
+                    candidate.Focus(NavigationMethod.Tab);
+                    return;
+                }
+
+                (closeGlyph ?? layer).Focus(NavigationMethod.Tab);
+            },
+            DispatcherPriority.Input);
+    }
+
+    private DialogViewModelBase? CreateViewModel(AppDialog dialog, object? parameter) => dialog switch
+    {
+        AppDialog.LauncherSettings => new LauncherSettingsViewModel(
+            _dialogs,
+            _localization,
+            Resolve<ISettingsService>(),
+            Resolve<IDownloadCacheService>(),
+            Resolve<BootstrapContext>(),
+            this),
+
+        AppDialog.GameSettings => new GameSettingsViewModel(
+            _dialogs,
+            _localization,
+            Resolve<ISettingsService>(),
+            Resolve<IGameSelectionService>(),
+            Resolve<IGameRegistry>(),
+            Resolve<IGameActionService>(),
+            Resolve<IShortcutService>(),
+            Resolve<IToastService>(),
+            this,
+            parameter as string),
+
+        AppDialog.PersonalCenter => new PersonalCenterViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IAccountService>(),
+            Resolve<IContentService>(),
+            Resolve<IGameSelectionService>(),
+            Resolve<IToastService>(),
+            this),
+
+        AppDialog.Login or AppDialog.UserCenter => new LoginViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IAccountService>(),
+            Resolve<IToastService>(),
+            this),
+
+        AppDialog.MessageCenter => new MessageCenterViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IContentService>(),
+            Resolve<IGameSelectionService>(),
+            this),
+
+        AppDialog.SingleEnt => new SingleEntViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IContentService>(),
+            Resolve<IAccountService>(),
+            this,
+            parameter as SingleEnt),
+
+        AppDialog.MicrocodeNotice => new MicrocodeNoticeViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IMicrocodeService>(),
+            Resolve<IHardwareInfo>(),
+            Resolve<ISettingsService>(),
+            this),
+
+        AppDialog.IntegrityCheck => new IntegrityCheckViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IIntegrityService>(),
+            Resolve<IGameSelectionService>(),
+            Resolve<IGameRegistry>(),
+            Resolve<IToastService>(),
+            AsIntegrityRequest(parameter)),
+
+        AppDialog.About => new AboutViewModel(
+            _dialogs,
+            _localization,
+            Resolve<BootstrapContext>(),
+            this),
+
+        _ => null,
+    };
+
+    private static IntegrityCheckRequest? AsIntegrityRequest(object? parameter) => parameter switch
+    {
+        IntegrityCheckRequest request => request,
+        string uuid when uuid.Length > 0 => new IntegrityCheckRequest(uuid),
+        _ => null,
+    };
+
+    private static Control CreateView(DialogViewModelBase viewModel) => viewModel switch
+    {
+        LauncherSettingsViewModel => new LauncherSettingsView(),
+        GameSettingsViewModel => new GameSettingsView(),
+        PersonalCenterViewModel => new PersonalCenterView(),
+        LoginViewModel => new LoginView(),
+        MessageCenterViewModel => new MessageCenterView(),
+        SingleEntViewModel => new SingleEntView(),
+        MicrocodeNoticeViewModel => new MicrocodeNoticeView(),
+        IntegrityCheckViewModel => new IntegrityCheckView(),
+        AboutViewModel => new AboutView(),
+        ConfirmViewModel => new ConfirmView(),
+        _ => throw new NotSupportedException($"No view is registered for {viewModel.GetType().Name}."),
+    };
+
+    public async Task<string?> PickFolderAsync(
+        string title,
+        string? startAt = null,
+        CancellationToken cancellationToken = default)
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null || !storage.CanPickFolder) return null;
+
+        IStorageFolder? start = null;
+        if (!string.IsNullOrWhiteSpace(startAt))
+        {
+            try
+            {
+                start = await storage.TryGetFolderFromPathAsync(startAt).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[dialogs] start folder '{startAt}' rejected: {ex.Message}");
+            }
+        }
+
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            SuggestedStartLocation = start,
+        }).ConfigureAwait(true);
+
+        return picked.Count == 0 ? null : picked[0].TryGetLocalPath();
+    }
+
+    public void OpenUrl(Uri uri)
+    {
+        if (uri.Scheme is not ("http" or "https")) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[dialogs] could not open {uri}: {ex.Message}");
+        }
+    }
+
+    public void OpenFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[dialogs] could not reveal {path}: {ex.Message}");
+        }
+    }
+
+    public async Task CopyToClipboardAsync(string text, CancellationToken cancellationToken = default)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return;
+
+        await clipboard.SetTextAsync(text).ConfigureAwait(true);
+    }
+
+    private static T Resolve<T>() where T : notnull =>
+        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+}

@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             x:Class="HyperLauncher.Controls.HotspotPanel"
+             x:DataType="vm:GameHomeViewModel"
+             x:CompileBindings="True"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Top">
+
+  <UserControl.Styles>
+    <Style Selector="Button.hotspot-art">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.hotspot-art /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.hotspot-art Image.hotspot-button-layer">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="0.4,0,0.2,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hotspot-art Image#HotspotButtonHover">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.hotspot-art.has-hover:pointerover Image#HotspotButtonNormal">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.hotspot-art.has-hover:pointerover Image#HotspotButtonHover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <Style Selector="Button.hotspot-text">
+      <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
+      <Setter Property="Padding" Value="{StaticResource HlButtonPadding}" />
+      <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
+      <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource HlBorderThicknessThin}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="FontSize" Value="{StaticResource HlFontSizeLabel}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.hotspot-text:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderSelectedBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel Spacing="16" MaxWidth="580">
+
+    <Image Source="{Binding Hotspot.Art}"
+           IsVisible="{Binding Hotspot.HasArt}"
+           MaxWidth="580"
+           MaxHeight="180"
+           HorizontalAlignment="Left"
+           Stretch="Uniform" />
+
+    <Button Classes="hotspot-art"
+            Classes.has-hover="{Binding Hotspot.HasButtonHover}"
+            Margin="40,0,0,0"
+            HorizontalAlignment="Left"
+            Command="{Binding OpenHotspot}"
+            IsVisible="{Binding Hotspot.HasButtonArt}">
+      <Panel>
+        <Image Name="HotspotButtonNormal"
+               Classes="hotspot-button-layer"
+               Source="{Binding Hotspot.Button}"
+               MaxHeight="40"
+               Stretch="Uniform" />
+        <Image Name="HotspotButtonHover"
+               Classes="hotspot-button-layer"
+               Source="{Binding Hotspot.ButtonHover}"
+               MaxHeight="40"
+               Stretch="Uniform" />
+      </Panel>
+    </Button>
+
+    <Button Classes="hotspot-text"
+            Margin="17,0,0,0"
+            HorizontalAlignment="Left"
+            Command="{Binding OpenHotspot}"
+            Content="{Binding Hotspot.CallToAction}"
+            IsVisible="{Binding Hotspot.HasTextButton}" />
+
+  </StackPanel>
+</UserControl>

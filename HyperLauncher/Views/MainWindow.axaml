@@ -1,0 +1,129 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:HyperLauncher.ViewModels"
+        xmlns:pages="using:HyperLauncher.Views.Pages"
+        xmlns:dialogs="using:HyperLauncher.Views.Dialogs"
+        xmlns:controls="using:HyperLauncher.Controls"
+        xmlns:svc="using:HyperLauncher.Services"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1312" d:DesignHeight="754"
+        x:Class="HyperLauncher.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        x:CompileBindings="True"
+        Title="HyperLauncher"
+        Icon="/Assets/Brand/app.ico"
+        Width="1312" Height="754"
+        MinWidth="1312" MinHeight="754"
+        MaxWidth="1312" MaxHeight="754"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        WindowDecorations="None">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Border Margin="16"
+            Padding="12,13"
+            CornerRadius="{StaticResource HlCornerRadiusWindow}"
+            Background="{DynamicResource HlWindowFrameBrush}"
+            BoxShadow="{StaticResource HlShadowPage}">
+
+        <Grid ColumnDefinitions="88,8,*">
+
+            <controls:GameRail Grid.Column="0"
+                               IsVisible="{Binding !IsImmersion}"/>
+
+            <Border Grid.Column="2"
+                    CornerRadius="{StaticResource HlCornerRadiusPane}"
+                    Background="{DynamicResource HlPaneBrush}"
+                    BorderBrush="{DynamicResource HlBorderBrush}"
+                    BorderThickness="{StaticResource HlBorderThicknessThin}"
+                    BoxShadow="{StaticResource HlShadowPane}"
+                    ClipToBounds="True">
+
+              <Panel>
+
+                <Panel>
+                    <pages:GameHomeView
+                        IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}"/>
+                    <pages:AllGamesView
+                        IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsAllGames}}"/>
+                </Panel>
+
+                <StackPanel Orientation="Horizontal"
+                            Spacing="8"
+                            Margin="0,16,20,0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            IsVisible="{Binding !IsImmersion}">
+                    <Button Classes="caption"
+                            Command="{Binding ShowAccount}"
+                            ToolTip.Tip="{Binding Strings.SignIn}"
+                            Content="&#xE77B;"/>
+                    <Button Classes="caption"
+                            Command="{Binding ShowMessageCenter}"
+                            ToolTip.Tip="{Binding Strings.MessageCenter}"
+                            Content="&#xE7E7;"/>
+                    <Button Classes="caption"
+                            Command="{Binding ShowSettings}"
+                            ToolTip.Tip="{Binding Strings.Settings}"
+                            Content="&#xE713;"/>
+                    <Button Classes="caption"
+                            Command="{Binding ToggleImmersion}"
+                            ToolTip.Tip="{Binding Strings.EnterImmersion}"
+                            Content="&#xE740;"/>
+                    <Button Classes="caption" Name="MinimizeButton"
+                            ToolTip.Tip="{Binding Strings.Minimize}"
+                            Content="&#xE921;"/>
+                    <Button Classes="caption close" Name="CloseButton"
+                            ToolTip.Tip="{Binding Strings.Close}"
+                            Content="&#xE8BB;"/>
+                </StackPanel>
+
+                <Button Classes="caption"
+                        Margin="0,16,20,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Opacity="0.35"
+                        Command="{Binding ToggleImmersion}"
+                        ToolTip.Tip="{Binding Strings.ExitImmersion}"
+                        Content="&#xE73F;"
+                        IsVisible="{Binding IsImmersion}"/>
+
+                <controls:ToastHost VerticalAlignment="Top" HorizontalAlignment="Center"/>
+
+                  <dialogs:DialogHost/>
+              </Panel>
+            </Border>
+        </Grid>
+    </Border>
+
+    <Window.Styles>
+        <Style Selector="Button.caption">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="CornerRadius" Value="20"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{DynamicResource HlPanelSoftBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="Button.caption:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HlPanelBrush}"/>
+        </Style>
+        <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HlErrorBrush}"/>
+        </Style>
+    </Window.Styles>
+
+</Window>

@@ -1,0 +1,592 @@
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Reactive;
+using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
+using System.Reactive.Linq;
+using System.Reactive.Subjects;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using HyperLauncher.Composition;
+using HyperLauncher.Controls;
+using HyperLauncher.Services;
+using HyperSDK.Abstractions;
+using HyperSDK.Api;
+using HyperSDK.Models;
+using ReactiveUI;
+
+namespace HyperLauncher.ViewModels;
+
+public sealed record HomeStrings(
+    string DynamicWallpaper,
+    string StaticWallpaper,
+    string NoContent,
+    string NoContentHint,
+    string OpenHotspot,
+    string OpenDashboard,
+    string CloseDashboard)
+{
+    public static HomeStrings From(ILocalizationService localization) => new(
+        localization["home.wallpaper_dynamic"],  
+        localization["home.wallpaper_static"],   
+        localization["home.no_content"],         
+        localization["home.no_content_hint"],    
+        localization["home.hotspot_open"],
+        localization["dashboard.open_character_dashboard"],
+        localization["dashboard.close_character_dashboard"]);
+}
+
+public sealed class HotspotContent
+{
+    public static readonly HotspotContent Empty = new();
+
+    public string Title { get; init; } = string.Empty;
+
+    public string VersionText { get; init; } = string.Empty;
+
+    public IImage? Art { get; init; }
+
+    public IImage? Button { get; init; }
+
+    public IImage? ButtonHover { get; init; }
+
+    public string? JumpUrl { get; init; }
+
+    public string CallToAction { get; init; } = string.Empty;
+
+    public bool HasTitle => Title.Length > 0;
+
+    public bool HasVersion => VersionText.Length > 0;
+
+    public bool HasArt => Art is not null;
+
+    public bool HasButtonArt => Button is not null;
+
+    public bool HasButtonHover => ButtonHover is not null;
+
+    public bool HasLink => !string.IsNullOrWhiteSpace(JumpUrl);
+
+    public bool HasTextButton => HasLink && !HasButtonArt;
+}
+
+public sealed class GameHomeViewModel : ViewModelBase, IDisposable
+{
+
+    private const double CompactWidth = 1024;
+
+    private static readonly TimeSpan RemoteBackgroundBudget = TimeSpan.FromMilliseconds(200);
+
+    private static readonly Uri EndfieldBackground =
+        new("avares://HyperLauncher/Assets/Games/endfield/background.webp");
+
+    private static readonly Uri ArknightsBackground =
+        new("avares://HyperLauncher/Assets/Games/arknights/background.webp");
+
+    private static readonly Uri PopucomBackground =
+        new("avares://HyperLauncher/Assets/Games/popucom/background.webp");
+
+    private readonly IContentService _content;
+    private readonly IGameRegistry _registry;
+    private readonly ISettingsService _settings;
+    private readonly ILocalizationService _localization;
+    private readonly ITelemetry _telemetry;
+
+    private readonly BehaviorSubject<int> _decodeWidth;
+    private readonly CompositeDisposable _lifetime = new();
+
+    private HomeStrings _strings;
+    private IImage? _background;
+    private HotspotContent _hotspot = HotspotContent.Empty;
+    private bool _hasVideo;
+    private bool _isDynamicWallpaper;
+    private bool _isMotionReduced;
+    private bool _hasBanners;
+    private bool _hasNotices;
+    private bool _hasMediaLinks;
+    private bool _isDashboardOpen;
+    private bool _isCompact;
+    private double _displayWidth = 1168;
+    private double _artworkWidth = 1440;
+    private string _appCode = string.Empty;
+    private string? _availableVideoSource;
+
+    public GameHomeViewModel()
+        : this(
+            Resolve<IContentService>(),
+            Resolve<IGameSelectionService>(),
+            Resolve<IGameRegistry>(),
+            Resolve<ISettingsService>(),
+            Resolve<ILocalizationService>(),
+            Resolve<IAccountService>(),
+            Resolve<IDialogService>(),
+            Resolve<IToastService>(),
+            Resolve<ITelemetry>())
+    {
+    }
+
+    public GameHomeViewModel(
+        IContentService content,
+        IGameSelectionService selection,
+        IGameRegistry registry,
+        ISettingsService settings,
+        ILocalizationService localization,
+        IAccountService account,
+        IDialogService dialogs,
+        IToastService toasts,
+        ITelemetry telemetry)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(localization);
+
+        _content = content;
+        _registry = registry;
+        _settings = settings;
+        _localization = localization;
+        _telemetry = telemetry;
+
+        _strings = HomeStrings.From(localization);
+        _isDynamicWallpaper = settings.Launcher.DynamicWallpaper;
+        _isMotionReduced = settings.Launcher.ReduceMotion;
+        _decodeWidth = new BehaviorSubject<int>(ArtworkCache.Bucket(_artworkWidth));
+
+        Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, dialogs);
+        Action = new PrimaryActionViewModel();
+
+        UseDynamicWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: true));
+        UseStaticWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: false));
+        OpenLink = ReactiveCommand.Create<string?>(url => Open(url, "media"));
+        OpenHotspot = ReactiveCommand.Create(() => Open(Hotspot.JumpUrl, "single_ent"));
+        ToggleDashboard = ReactiveCommand.Create(() =>
+        {
+            if (Dashboard.IsAvailable) IsDashboardOpen = !IsDashboardOpen;
+        });
+
+        Observable.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
+                handler => Dashboard.PropertyChanged += handler,
+                handler => Dashboard.PropertyChanged -= handler)
+            .Where(change => change.EventArgs.PropertyName == nameof(DashboardViewModel.IsAvailable))
+            .Select(_ => Dashboard.IsAvailable)
+            .StartWith(Dashboard.IsAvailable)
+            .DistinctUntilChanged()
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .Subscribe(available =>
+            {
+                if (!available) IsDashboardOpen = false;
+                this.RaisePropertyChanged(nameof(IsMediaRailVisible));
+                this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
+                this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
+            })
+            .DisposeWith(_lifetime);
+
+        Observable.Merge(
+                UseDynamicWallpaper.ThrownExceptions,
+                UseStaticWallpaper.ThrownExceptions,
+                OpenLink.ThrownExceptions,
+                OpenHotspot.ThrownExceptions,
+                ToggleDashboard.ThrownExceptions)
+            .Subscribe(static ex => Trace.WriteLine($"[home] command failed: {ex}"))
+            .DisposeWith(_lifetime);
+
+        this.WhenActivated(disposables =>
+        {
+
+            Action.Activator.Activate();
+            Disposable.Create(() => Action.Activator.Deactivate()).DisposeWith(disposables);
+
+            _localization.LanguageChanged
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Subscribe(_ => Strings = HomeStrings.From(_localization))
+                .DisposeWith(disposables);
+
+            _settings.LauncherChanged
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Subscribe(launcher =>
+                {
+                    IsDynamicWallpaper = launcher.DynamicWallpaper;
+                    IsMotionReduced = launcher.ReduceMotion;
+                })
+                .DisposeWith(disposables);
+
+            selection.Current
+                .Select(game => string.IsNullOrWhiteSpace(game?.AppCode)
+                    ? Observable.Return<MainContent?>(null)
+                    : Observable.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
+                .Switch()
+                .Subscribe(
+                    static _ => { },
+                    static ex => Trace.WriteLine($"[home] content: {ex}"))
+                .DisposeWith(disposables);
+
+            Observable.CombineLatest(
+                    selection.Current,
+                    _content.Content,
+                    _decodeWidth.DistinctUntilChanged(),
+                    static (game, content, width) => (game, content, width))
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Do(context => ApplyContent(context.game, context.content))
+                .Select(context => Observable.FromAsync(token =>
+                    LoadArtworkAsync(context.game, context.content, context.width, token)))
+                .Switch()
+                .Subscribe(static _ => { }, static ex => Trace.WriteLine($"[home] artwork: {ex}"))
+                .DisposeWith(disposables);
+
+            _telemetry.Event(
+                "launcher_page_exposure",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["type"] = "game_mainpage",
+                    ["appcode"] = _appCode,
+                });
+        });
+    }
+
+    public HomeStrings Strings
+    {
+        get => _strings;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _strings, value);
+            this.RaisePropertyChanged(nameof(DashboardToggleLabel));
+        }
+    }
+
+    public IImage? Background
+    {
+        get => _background;
+        private set => this.RaiseAndSetIfChanged(ref _background, value);
+    }
+
+    public HotspotContent Hotspot
+    {
+        get => _hotspot;
+        private set => this.RaiseAndSetIfChanged(ref _hotspot, value);
+    }
+
+    public ObservableCollection<MediaLink> MediaLinks { get; } = [];
+
+    public bool HasMediaLinks
+    {
+        get => _hasMediaLinks;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _hasMediaLinks, value);
+            this.RaisePropertyChanged(nameof(IsMediaRailVisible));
+            this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
+        }
+    }
+
+    public bool IsMediaRailVisible => HasMediaLinks || Dashboard.IsAvailable;
+
+    public bool ShowDashboardSeparator => HasMediaLinks && Dashboard.IsAvailable;
+
+    public bool IsDashboardOpen
+    {
+        get => _isDashboardOpen;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isDashboardOpen, value);
+            this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
+            this.RaisePropertyChanged(nameof(DashboardToggleLabel));
+            this.RaisePropertyChanged(nameof(FooterMargin));
+        }
+    }
+
+    public bool IsDashboardPanelVisible => Dashboard.IsAvailable && IsDashboardOpen;
+
+    public string DashboardToggleLabel =>
+        IsDashboardOpen ? Strings.CloseDashboard : Strings.OpenDashboard;
+
+    public Thickness FooterMargin => new(0, 0, 0, IsDashboardOpen ? 52 : 0);
+
+    public DashboardViewModel Dashboard { get; }
+
+    public PrimaryActionViewModel Action { get; }
+
+    public bool HasVideo
+    {
+        get => _hasVideo;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _hasVideo, value);
+            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
+            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+        }
+    }
+
+    public bool ShowDynamicWallpaper => HasVideo && IsDynamicWallpaper && !IsMotionReduced;
+
+    public string? BackgroundVideoSource => ShowDynamicWallpaper ? _availableVideoSource : null;
+
+    public bool IsDynamicWallpaper
+    {
+        get => _isDynamicWallpaper;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isDynamicWallpaper, value);
+            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
+            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+        }
+    }
+
+    public bool IsMotionReduced
+    {
+        get => _isMotionReduced;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isMotionReduced, value);
+            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
+            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+        }
+    }
+
+    public bool HasBanners
+    {
+        get => _hasBanners;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _hasBanners, value);
+            RaiseFooterChanged();
+        }
+    }
+
+    public bool HasNotices
+    {
+        get => _hasNotices;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _hasNotices, value);
+            RaiseFooterChanged();
+        }
+    }
+
+    public bool ShowBanners => HasBanners && !IsCompact;
+
+    public bool HasFooterContent => HasBanners || HasNotices;
+
+    public bool ShowEmptyFooterNote => !HasFooterContent;
+
+    public bool IsCompact
+    {
+        get => _isCompact;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isCompact, value);
+            this.RaisePropertyChanged(nameof(ShowBanners));
+        }
+    }
+
+    public double DisplayWidth
+    {
+        get => _displayWidth;
+        set
+        {
+            if (double.IsNaN(value) || value <= 0) return;
+
+            this.RaiseAndSetIfChanged(ref _displayWidth, value);
+            IsCompact = value < CompactWidth;
+        }
+    }
+
+    public double ArtworkWidth
+    {
+        get => _artworkWidth;
+        set
+        {
+            if (double.IsNaN(value) || value <= 0) return;
+
+            this.RaiseAndSetIfChanged(ref _artworkWidth, value);
+            _decodeWidth.OnNext(ArtworkCache.Bucket(value));
+        }
+    }
+
+    public ReactiveCommand<Unit, Unit> UseDynamicWallpaper { get; }
+
+    public ReactiveCommand<Unit, Unit> UseStaticWallpaper { get; }
+
+    public ReactiveCommand<string?, Unit> OpenLink { get; }
+
+    public ReactiveCommand<Unit, Unit> OpenHotspot { get; }
+
+    public ReactiveCommand<Unit, Unit> ToggleDashboard { get; }
+
+    public void Dispose()
+    {
+        _lifetime.Dispose();
+        _decodeWidth.Dispose();
+        Dashboard.Dispose();
+
+        UseDynamicWallpaper.Dispose();
+        UseStaticWallpaper.Dispose();
+        OpenLink.Dispose();
+        OpenHotspot.Dispose();
+        ToggleDashboard.Dispose();
+    }
+
+    private void ApplyContent(Game? game, MainContent? content)
+    {
+        _appCode = game?.AppCode ?? string.Empty;
+
+        var images = content?.Images ?? LauncherImageSet.Empty;
+        _availableVideoSource = images.BackgroundVideo?.AbsoluteUri;
+        HasVideo = _availableVideoSource is not null;
+        HasBanners = images.VisibleBanners.Count > 0;
+        HasNotices = HasAnnouncements(content);
+
+        ReplaceMediaLinks(content);
+    }
+
+    private static bool HasAnnouncements(MainContent? content)
+    {
+        if (content is null) return false;
+
+        foreach (var tab in content.AnnouncementTabs)
+        {
+            if (tab.AnnouncementsOrEmpty.Count > 0) return true;
+        }
+
+        return false;
+    }
+
+    private void ReplaceMediaLinks(MainContent? content)
+    {
+        MediaLinks.Clear();
+
+        if (content is not null)
+        {
+            foreach (var item in content.Sidebars)
+            {
+                if (string.IsNullOrWhiteSpace(item.Media)) continue;
+                MediaLinks.Add(MediaLink.From(item));
+            }
+        }
+
+        HasMediaLinks = MediaLinks.Count > 0;
+    }
+
+    private async Task LoadArtworkAsync(
+        Game? game,
+        MainContent? content,
+        int width,
+        CancellationToken cancellationToken)
+    {
+        var images = content?.Images ?? LauncherImageSet.Empty;
+
+        try
+        {
+            var remote = images.Background is { } url
+                ? ArtworkCache.GetRemoteAsync(url, width, cancellationToken)
+                : Task.FromResult<Bitmap?>(null);
+
+            var settled = await Task
+                .WhenAny(remote, Task.Delay(RemoteBackgroundBudget, CancellationToken.None));
+
+            Background = (ReferenceEquals(settled, remote) ? await remote : null)
+                ?? ArtworkCache.GetEmbedded(EmbeddedBackground(game?.Theme), width);
+
+            Hotspot = await BuildHotspotAsync(game, content, width, cancellationToken);
+
+            ArtworkCache.LogDiagnostics($"{game?.AppCode ?? "none"}@{width}");
+
+            if (!ReferenceEquals(settled, remote) && await remote is { } late)
+            {
+                Background = late;
+            }
+
+        }
+        catch (OperationCanceledException)
+        {
+
+        }
+    }
+
+    private async Task<HotspotContent> BuildHotspotAsync(
+        Game? game,
+        MainContent? content,
+        int width,
+        CancellationToken cancellationToken)
+    {
+        var single = content?.SingleEnt?.SingleEnt;
+        var images = content?.Images ?? LauncherImageSet.Empty;
+
+        var art = await ArtworkCache.GetRemoteAsync(images.HeroArt, 580, cancellationToken);
+        var button = await ArtworkCache.GetRemoteAsync(images.HeroButton, 320, cancellationToken);
+        var buttonHover = await ArtworkCache.GetRemoteAsync(images.HeroButtonHover, 320, cancellationToken);
+
+        return new HotspotContent
+        {
+            Title = game?.DisplayName ?? game?.GameName ?? string.Empty,
+            VersionText = InstalledVersion(game),
+            Art = art,
+            Button = button,
+            ButtonHover = buttonHover,
+            JumpUrl = single?.JumpUrl,
+            CallToAction = Strings.OpenHotspot,
+        };
+    }
+
+    private string InstalledVersion(Game? game)
+    {
+        if (game is null || string.IsNullOrEmpty(game.Uuid)) return string.Empty;
+
+        var version = _registry.Find(game.Uuid)?.Version;
+        return string.IsNullOrWhiteSpace(version) ? string.Empty : "v" + version;
+    }
+
+    private static Uri? EmbeddedBackground(GameTheme? theme) => theme switch
+    {
+        GameTheme.Endfield => EndfieldBackground,
+        GameTheme.Arknights => ArknightsBackground,
+        GameTheme.Popucom => PopucomBackground,
+        _ => null,
+    };
+
+    private async Task SetWallpaperAsync(bool isDynamic)
+    {
+        IsDynamicWallpaper = isDynamic;
+
+        _telemetry.Event(
+            "launcher_image_switch_click",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["appcode"] = _appCode,
+                ["switch_to"] = isDynamic ? "dynamic" : "static",
+            });
+
+        await _settings
+            .UpdateLauncherAsync(settings => settings with { DynamicWallpaper = isDynamic })
+            .ConfigureAwait(false);
+    }
+
+    private void RaiseFooterChanged()
+    {
+        this.RaisePropertyChanged(nameof(ShowBanners));
+        this.RaisePropertyChanged(nameof(HasFooterContent));
+        this.RaisePropertyChanged(nameof(ShowEmptyFooterNote));
+    }
+
+    private void Open(string? url, string target)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme is not ("http" or "https")) return;
+
+        _telemetry.Event(
+            "launcher_hotspot_jump_event",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["appcode"] = _appCode,
+                ["target"] = target,
+                ["jump_url"] = uri.AbsoluteUri,
+            });
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+    }
+
+    private static T Resolve<T>() where T : notnull =>
+        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+}

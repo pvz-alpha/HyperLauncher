@@ -1,0 +1,446 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:HyperLauncher.Views.Dialogs">
+
+  <Styles.Resources>
+
+    <ControlTheme x:Key="{x:Type dlg:DialogFrame}" TargetType="dlg:DialogFrame">
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPane}" />
+      <Setter Property="MinWidth" Value="{DynamicResource HlModalWidth}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="dlg:DialogFrame">
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  BoxShadow="{DynamicResource HlShadowPage}">
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+              <Grid Grid.Row="0"
+                    ColumnDefinitions="*,Auto"
+                    Margin="24,20,16,0">
+                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="{TemplateBinding Title}"
+                             Theme="{DynamicResource HlTextSectionHeader}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{TemplateBinding Subtitle}"
+                             Theme="{DynamicResource HlTextCaption}"
+                             Foreground="{DynamicResource HlTextMutedBrush}"
+                             TextWrapping="Wrap"
+                             IsVisible="{TemplateBinding HasSubtitle}" />
+                </StackPanel>
+
+                <Button Grid.Column="1"
+                        Classes="dialog-close"
+                        Command="{TemplateBinding CloseCommand}"
+                        IsVisible="{TemplateBinding ShowClose}"
+                        VerticalAlignment="Top"
+                        ToolTip.Tip="{TemplateBinding CloseTooltip}"
+                        AutomationProperties.Name="{TemplateBinding CloseTooltip}" />
+              </Grid>
+
+              <Separator Grid.Row="1"
+                         Height="1"
+                         Margin="24,16,24,0"
+                         Background="{DynamicResource HlDividerBrush}" />
+
+              <ScrollViewer Grid.Row="2"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                <ContentPresenter Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Margin="24,16,24,16" />
+              </ScrollViewer>
+
+              <Border Grid.Row="3"
+                      IsVisible="{TemplateBinding HasFooter}"
+                      Padding="24,12,24,20"
+                      BorderBrush="{DynamicResource HlDividerBrush}"
+                      BorderThickness="0,1,0,0">
+                <ContentPresenter Content="{TemplateBinding Footer}" />
+              </Border>
+
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+  </Styles.Resources>
+
+  <Style Selector=":is(Control):focus-visible">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border BorderBrush="{DynamicResource HlFocusRingBrush}"
+                BorderThickness="{DynamicResource HlFocusRingThickness}"
+                CornerRadius="{DynamicResource HlCornerRadiusMedium}"
+                AdornerLayer.IsClipEnabled="False"
+                Margin="-3" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.dialog-primary, Button.dialog-secondary, Button.dialog-danger">
+    <Setter Property="Height" Value="{DynamicResource HlButtonHeight}" />
+    <Setter Property="MinWidth" Value="{DynamicResource HlButtonMinWidth}" />
+    <Setter Property="Padding" Value="{DynamicResource HlButtonPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillMedium}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightMedium}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.dialog-primary">
+    <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderTransparentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-primary:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlAccentPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-primary.destructive">
+    <Setter Property="Background" Value="{DynamicResource HlErrorBrush}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.dialog-primary.destructive:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlErrorBrush}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button.dialog-primary.destructive:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlErrorBrush}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Opacity" Value="0.76" />
+  </Style>
+
+  <Style Selector="Button.dialog-primary:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundDisabledBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-secondary">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-secondary:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundPressedBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-secondary:disabled /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-danger">
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlErrorBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-danger:disabled /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-inline">
+    <Setter Property="Height" Value="{DynamicResource HlButtonHeightCompact}" />
+    <Setter Property="Padding" Value="{DynamicResource HlButtonPaddingCompact}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillSmall}" />
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeLabel}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.dialog-inline:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-inline:disabled /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-link">
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessNone}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+
+    <Setter Property="Padding" Value="2,4" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.dialog-link /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+  </Style>
+  <Style Selector="Button.dialog-link:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlAccentHoverBrush}" />
+    <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+  </Style>
+
+  <Style Selector="Button.dialog-close">
+    <Setter Property="Width" Value="{DynamicResource HlIconButtonSize}" />
+    <Setter Property="Height" Value="{DynamicResource HlIconButtonSize}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillSmall}" />
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessNone}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Content">
+      <Template>
+        <Path Data="{DynamicResource IconDialogCloseX}"
+              Stroke="{DynamicResource HlTextSecondaryBrush}"
+              StrokeThickness="1.5"
+              StrokeLineCap="Round"
+              Width="16" Height="16"
+              Stretch="None" />
+      </Template>
+    </Setter>
+  </Style>
+  <Style Selector="Button.dialog-close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource HlIconButtonHoverBrush}" />
+  </Style>
+
+  <Style Selector="Button.dialog-close:focus-visible">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border BorderBrush="{DynamicResource HlFocusRingBrush}"
+                BorderThickness="{DynamicResource HlFocusRingThickness}"
+                CornerRadius="{DynamicResource HlCornerRadiusPillSmall}"
+                AdornerLayer.IsClipEnabled="False"
+                Margin="1" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="TextBlock.dialog-section">
+    <Setter Property="Theme" Value="{DynamicResource HlTextLabel}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+    <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightSemiBold}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,8,0,0" />
+  </Style>
+
+  <Style Selector="TextBlock.dialog-label">
+    <Setter Property="Theme" Value="{DynamicResource HlTextBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="TextBlock.dialog-hint">
+    <Setter Property="Theme" Value="{DynamicResource HlTextCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style Selector="TextBlock.dialog-value">
+    <Setter Property="Theme" Value="{DynamicResource HlTextBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style Selector="TextBlock.dialog-danger-text">
+    <Setter Property="Theme" Value="{DynamicResource HlTextBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style Selector="Border.dialog-row">
+    <Setter Property="Padding" Value="0,10" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlDividerBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="MinHeight" Value="52" />
+  </Style>
+
+  <Style Selector="Border.dialog-row.last">
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
+  <Style Selector="Border.dialog-card">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+    <Setter Property="Padding" Value="{DynamicResource HlInset12}" />
+  </Style>
+
+  <Style Selector="TextBox.dialog">
+    <Setter Property="MinHeight" Value="{DynamicResource HlTextBoxHeight}" />
+    <Setter Property="Padding" Value="{DynamicResource HlTextBoxPadding}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource HlAccentSubtleBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </Style>
+  <Style Selector="TextBox.dialog:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+  </Style>
+  <Style Selector="TextBox.dialog:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+  </Style>
+
+  <Style Selector="ComboBox.dialog">
+    <Setter Property="MinHeight" Value="{DynamicResource HlComboBoxHeight}" />
+    <Setter Property="MinWidth" Value="{DynamicResource HlComboBoxMinWidth}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="ToggleSwitch.dialog">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="OnContent" Value="{x:Null}" />
+    <Setter Property="OffContent" Value="{x:Null}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="CheckBox.dialog">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+
+  <Style Selector="RadioButton.dialog">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+
+  <Style Selector="Slider.dialog">
+    <Setter Property="MinWidth" Value="160" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+  </Style>
+
+  <Style Selector="ListBox.dialog">
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessNone}" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
+  <Style Selector="ListBox.dialog ListBoxItem">
+    <Setter Property="Padding" Value="{DynamicResource HlInset8}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
+    <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+
+  <Style Selector="Ellipse.unread-dot">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="Fill" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="ProgressBar.dialog">
+    <Setter Property="Height" Value="{DynamicResource HlProgressBarHeight}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusProgress}" />
+    <Setter Property="Background" Value="{DynamicResource HlProgressTrackBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlProgressFillBrush}" />
+    <Setter Property="Minimum" Value="0" />
+    <Setter Property="Maximum" Value="1" />
+  </Style>
+
+  <Style Selector="Border.dialog-avatar">
+    <Setter Property="Width" Value="{DynamicResource HlIconSizeAvatar}" />
+    <Setter Property="Height" Value="{DynamicResource HlIconSizeAvatar}" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Background" Value="{DynamicResource HlAccentSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.dialog-avatar > TextBlock">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeSectionHeader}" />
+    <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightSemiBold}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="Border.dialog-chip">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillSmall}" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.dialog-chip > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+  </Style>
+
+  <Style Selector="Border.dialog-callout">
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+    <Setter Property="Padding" Value="{DynamicResource HlInset12}" />
+  </Style>
+
+  <Style Selector="Border.dialog-callout.warning">
+    <Setter Property="BorderBrush" Value="{DynamicResource HlWarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.dialog-callout.danger">
+    <Setter Property="BorderBrush" Value="{DynamicResource HlErrorBrush}" />
+  </Style>
+
+  <Style Selector="Border.dialog-callout.success">
+    <Setter Property="BorderBrush" Value="{DynamicResource HlSuccessBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.dialog-mono">
+    <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+</Styles>

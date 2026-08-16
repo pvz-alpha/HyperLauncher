@@ -1,0 +1,165 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="88" d:DesignHeight="700"
+             x:Class="HyperLauncher.Controls.GameRail"
+             Width="{StaticResource HlSidebarWidth}">
+
+  <Border Name="Root"
+          x:DataType="vm:GameRailViewModel"
+          x:CompileBindings="True"
+          Background="{DynamicResource HlPaneBrush}"
+          BorderBrush="{DynamicResource HlBorderBrush}"
+          BorderThickness="{StaticResource HlBorderThicknessThin}"
+          CornerRadius="{StaticResource HlCornerRadiusPane}"
+          BoxShadow="{StaticResource HlShadowPane}"
+          ClipToBounds="True">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+      <StackPanel Grid.Row="0" Margin="{StaticResource HlSidebarPadding}" Spacing="{StaticResource HlSpacing16}">
+        <Image Source="{StaticResource IconArtHypergryphLogo}"
+               Width="34"
+               Stretch="Uniform"
+               HorizontalAlignment="Center" />
+        <Rectangle Height="1"
+                   Width="40"
+                   HorizontalAlignment="Center"
+                   Fill="{DynamicResource HlDividerBrush}" />
+      </StackPanel>
+
+      <Panel Grid.Row="1" Name="TileSurface" ClipToBounds="True">
+
+        <ScrollViewer Name="TileScroll"
+                      VerticalScrollBarVisibility="Hidden"
+                      HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl Name="Tiles" ItemsSource="{Binding Games}" Padding="0,4">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:GameTileViewModel">
+
+                <Panel Height="66" ToolTip.Tip="{Binding DisplayName}">
+
+                  <Border Width="3" Height="26"
+                          HorizontalAlignment="Left"
+                          VerticalAlignment="Center"
+                          CornerRadius="0,2,2,0"
+                          Background="{Binding Accent}"
+                          IsVisible="{Binding IsSelected}" />
+
+                  <Border Name="Tile"
+                          Width="59" Height="59"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Background="Transparent"
+                          BorderThickness="{StaticResource HlBorderThicknessThin}"
+                          BorderBrush="Transparent"
+                          CornerRadius="{StaticResource HlCornerRadiusLarge}">
+
+                    <Panel>
+                      <Border IsVisible="{Binding IsSelected}"
+                              CornerRadius="{StaticResource HlCornerRadiusLarge}"
+                              Background="{DynamicResource HlOverlay10Brush}"
+                              BorderThickness="{StaticResource HlBorderThicknessThin}"
+                              BorderBrush="{Binding Accent}" />
+
+                      <Border Width="48" Height="48"
+                              CornerRadius="{StaticResource HlCornerRadiusMedium}"
+                              ClipToBounds="True"
+                              Background="{DynamicResource HlControlBackgroundBrush}">
+                        <Panel>
+                          <TextBlock Text="{Binding Monogram}"
+                                     IsVisible="{Binding !HasIcon}"
+                                     Theme="{StaticResource HlTextSectionHeader}"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource HlTextTertiaryBrush}" />
+                          <Image Source="{Binding Icon}"
+                                 IsVisible="{Binding HasIcon}"
+                                 Stretch="UniformToFill" />
+                        </Panel>
+                      </Border>
+
+                      <controls:GameStateBadge Compact="True"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Bottom"
+                                               Margin="0,0,-2,-2" />
+                    </Panel>
+                  </Border>
+                </Panel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <Canvas IsHitTestVisible="False">
+          <Border Name="DropIndicator"
+                  IsVisible="False"
+                  CornerRadius="2"
+                  Background="{DynamicResource HlBorderEmphasisBrush}" />
+        </Canvas>
+      </Panel>
+
+      <StackPanel Grid.Row="2" Margin="{StaticResource HlSidebarPadding}" Spacing="{StaticResource HlSpacing12}">
+
+        <Rectangle Height="1"
+                   Width="40"
+                   HorizontalAlignment="Center"
+                   Fill="{DynamicResource HlDividerBrush}" />
+
+        <Button Name="AllGamesButton"
+                Classes="rail"
+                Classes.active="{Binding IsAllGamesOpen}"
+                Command="{Binding ToggleAllGames}"
+                ToolTip.Tip="{Binding Strings.AllGames}">
+
+          <Grid RowDefinitions="*,*" ColumnDefinitions="*,*" Width="18" Height="18" RowSpacing="4" ColumnSpacing="4">
+            <Rectangle Grid.Row="0" Grid.Column="0" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
+            <Rectangle Grid.Row="0" Grid.Column="1" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
+            <Rectangle Grid.Row="1" Grid.Column="0" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
+            <Rectangle Grid.Row="1" Grid.Column="1" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
+          </Grid>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+
+  <UserControl.Styles>
+
+    <Style Selector="Border#Tile:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
+    </Style>
+
+    <Style Selector="Button.rail">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusLarge}" />
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rail:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.rail:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    </Style>
+    <Style Selector="Button.rail:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundPressedBrush}" />
+    </Style>
+
+    <Style Selector="Button.rail.active">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextOnLightBrush}" />
+    </Style>
+    <Style Selector="Button.rail.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay80Brush}" />
+    </Style>
+
+  </UserControl.Styles>
+</UserControl>

@@ -1,0 +1,161 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="260" d:DesignHeight="146"
+             x:Class="HyperLauncher.Controls.BannerCarousel"
+             x:DataType="vm:BannerCarouselViewModel"
+             x:CompileBindings="True"
+             Width="{StaticResource HlBannerBlockWidth}"
+             Height="{StaticResource HlBannerBlockHeight}">
+
+  <UserControl.Styles>
+    <Style Selector="Border.hl-carousel-dot">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Background" Value="{DynamicResource HlOverlay55Brush}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.hl-carousel-dot.current">
+      <Setter Property="Background" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="Button.hl-carousel-arrow">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource HlScrimBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+      <Setter Property="FontSize" Value="{DynamicResource HlFontSizeCaption}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+
+    <Style Selector="Border.hl-carousel:pointerover Button.hl-carousel-arrow">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Name="Frame"
+          Classes="hl-carousel"
+          Background="{DynamicResource HlPanelBrush}"
+          ClipToBounds="True"
+          PointerEntered="OnPointerEntered"
+          PointerExited="OnPointerExited">
+
+    <Panel>
+
+      <StackPanel IsVisible="{Binding IsEmpty}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="{StaticResource HlSpacing8}">
+        <Border Width="34" Height="24"
+                HorizontalAlignment="Center"
+                CornerRadius="{StaticResource HlCornerRadiusSmall}"
+                BorderThickness="{StaticResource HlBorderThicknessThin}"
+                BorderBrush="{DynamicResource HlBorderStrongBrush}" />
+        <TextBlock Theme="{StaticResource HlTextCaption}"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource HlTextTertiaryBrush}"
+                   Text="{Binding Strings.Empty}" />
+      </StackPanel>
+
+      <TransitioningContentControl Name="Stage"
+                                   Content="{Binding Current}"
+                                   IsVisible="{Binding HasSlides}"
+                                   Cursor="Hand"
+                                   PointerPressed="OnSlidePressed">
+        <TransitioningContentControl.ContentTemplate>
+          <DataTemplate x:DataType="vm:BannerSlide">
+            <Panel>
+              <Image Source="{Binding Image}"
+                     Stretch="UniformToFill"
+                     IsVisible="{Binding HasImage}" />
+
+              <TextBlock IsVisible="{Binding !HasImage}"
+                         Theme="{StaticResource HlTextCaption}"
+                         Margin="{StaticResource HlInset16}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         TextWrapping="Wrap"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="3"
+                         Foreground="{DynamicResource HlTextTertiaryBrush}"
+                         Text="{Binding JumpUrl}" />
+            </Panel>
+          </DataTemplate>
+        </TransitioningContentControl.ContentTemplate>
+      </TransitioningContentControl>
+
+      <Border Height="34"
+              VerticalAlignment="Bottom"
+              IsHitTestVisible="False"
+              IsVisible="{Binding CanCycle}"
+              Background="{StaticResource HlBottomScrimGradient}" />
+
+      <Button Classes="hl-carousel-arrow"
+              HorizontalAlignment="Left"
+              VerticalAlignment="Center"
+              Margin="8,0,0,0"
+              IsVisible="{Binding CanCycle}"
+              Command="{Binding Previous}"
+              ToolTip.Tip="{Binding Strings.Previous}"
+              Content="&#xE76B;" />
+
+      <Button Classes="hl-carousel-arrow"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Center"
+              Margin="0,0,8,0"
+              IsVisible="{Binding CanCycle}"
+              Command="{Binding Next}"
+              ToolTip.Tip="{Binding Strings.Next}"
+              Content="&#xE76C;" />
+
+      <ItemsControl ItemsSource="{Binding Slides}"
+                    IsVisible="{Binding CanCycle}"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,10,9">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BannerSlide">
+
+            <Button Width="14" Height="14"
+                    MinWidth="0" MinHeight="0"
+                    Padding="0"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    CommandParameter="{Binding}"
+                    Command="{Binding $parent[ItemsControl].((vm:BannerCarouselViewModel)DataContext).Select}">
+              <Border Classes="hl-carousel-dot" Classes.current="{Binding IsCurrent}" />
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+    </Panel>
+  </Border>
+</UserControl>

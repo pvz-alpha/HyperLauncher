@@ -1,0 +1,89 @@
+<Project>
+
+  <PropertyGroup Label="Platform">
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+
+    <!-- 始终按指定 RID 还原，确保 AOT 构建拥有运行时图。 -->
+    <SelfContained Condition="'$(OutputType)' == 'WinExe' or '$(OutputType)' == 'Exe'">true</SelfContained>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Language">
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+
+    <!-- LibraryImport 源生成器需要不安全代码。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Label="AOT analyzers">
+
+    <!-- 所有构建都检查 AOT、裁剪和单文件兼容性。 -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+
+    <HyperAotDiagnostics>IL2001;IL2002;IL2003;IL2004;IL2005;IL2006;IL2007;IL2008;IL2009;IL2010;IL2011;IL2012;IL2013;IL2014;IL2015;IL2016;IL2017;IL2018;IL2019;IL2020;IL2021;IL2022;IL2023;IL2024;IL2025;IL2026;IL2027;IL2028;IL2029;IL2030;IL2031;IL2032;IL2033;IL2034;IL2035;IL2036;IL2037;IL2038;IL2039;IL2040;IL2041;IL2042;IL2043;IL2044;IL2045;IL2046;IL2047;IL2048;IL2049;IL2050;IL2051;IL2052;IL2053;IL2054;IL2055;IL2056;IL2057;IL2058;IL2059;IL2060;IL2061;IL2062;IL2063;IL2064;IL2065;IL2066;IL2067;IL2068;IL2069;IL2070;IL2071;IL2072;IL2073;IL2074;IL2075;IL2076;IL2077;IL2078;IL2079;IL2080;IL2081;IL2082;IL2083;IL2084;IL2085;IL2086;IL2087;IL2088;IL2089;IL2090;IL2091;IL2092;IL2093;IL2094;IL2095;IL2096;IL2097;IL2098;IL2099;IL2100;IL2101;IL2102;IL2103;IL2104;IL2105;IL2106;IL2107;IL2108;IL2109;IL2110;IL2111;IL2112;IL2113;IL2114;IL2115;IL2116;IL2117;IL2118;IL2119;IL2120;IL2121;IL2122;IL2123;IL2124;IL2125;IL2126;IL2127;IL2128;IL2129;IL2130;IL2131;IL2132;IL2133;IL2134;IL2135;IL2136;IL2137;IL2138;IL2139;IL2140;IL2141;IL2142;IL2143;IL2144;IL2145;IL2146;IL2147;IL2148;IL2149;IL3000;IL3001;IL3002;IL3003;IL3004;IL3005;IL3006;IL3007;IL3008;IL3009;IL3010;IL3011;IL3012;IL3013;IL3014;IL3015;IL3016;IL3017;IL3018;IL3019;IL3020;IL3021;IL3022;IL3023;IL3024;IL3025;IL3026;IL3027;IL3028;IL3029;IL3030;IL3031;IL3032;IL3033;IL3034;IL3035;IL3036;IL3037;IL3038;IL3039;IL3040;IL3041;IL3042;IL3043;IL3044;IL3045;IL3046;IL3047;IL3048;IL3049;IL3050;IL3051;IL3052;IL3053;IL3054;IL3055;IL3056;IL3057;IL3058;IL3059</HyperAotDiagnostics>
+
+    <!-- 普通构建严格检查自身代码；发布时保留第三方 ILC 警告。 -->
+    <WarningsAsErrors Condition="'$(_IsPublishing)' != 'true'">$(WarningsAsErrors);$(HyperAotDiagnostics)</WarningsAsErrors>
+
+    <!-- 展开每个 ILC 调用点，便于定位。 -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Trimming and AOT codegen">
+    <TrimMode>full</TrimMode>
+
+    <!-- Windows Native AOT 会在旁边生成独立 PDB。 -->
+    <StripSymbols>true</StripSymbols>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+
+    <!-- Native AOT 下的 COM 互操作统一使用源生成方案。 -->
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Globalization">
+
+    <!-- 保留中文排序、大小写和本地日期数字格式。 -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+
+    <!-- 维护时间与公告时间必须按本地时区显示。 -->
+    <InvariantTimezone>false</InvariantTimezone>
+
+    <!-- 保留可读的框架异常消息，便于诊断。 -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+
+    <!-- 仅保留项目需要的附属资源语言。 -->
+    <SatelliteResourceLanguages>en;zh-Hans;zh-Hant</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Feature switches (guardrails, not just size)">
+
+    <!-- 禁用反射序列化，强制使用 JSON 源生成。 -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <NullabilityInfoContextSupport>false</NullabilityInfoContextSupport>
+    <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+    <CustomResourceTypesSupport>false</CustomResourceTypesSupport>
+
+    <!-- 下载器使用可控范围请求、代理和 HTTP/2 的托管处理器。 -->
+    <UseNativeHttpHandler>false</UseNativeHttpHandler>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,119 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.AboutView"
+             x:DataType="vm:AboutViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:AboutViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MaxWidth="560">
+
+    <StackPanel Spacing="4">
+
+      <Border Classes="dialog-row">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel Grid.Column="0" Spacing="2">
+            <TextBlock Classes="dialog-label" Text="{Binding VersionLabel}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding VersionValue}" />
+          </StackPanel>
+          <TextBlock Grid.Column="1"
+                     Classes="dialog-hint"
+                     VerticalAlignment="Center"
+                     Text="{Binding UpToDateText}" />
+        </Grid>
+      </Border>
+
+      <TextBlock Classes="dialog-section" Text="{Binding AgreementHeader}" />
+      <Border Classes="dialog-row">
+
+        <StackPanel Spacing="10" HorizontalAlignment="Left">
+          <Button Classes="dialog-link"
+                  Content="{Binding PrivacyPolicyText}"
+                  Command="{Binding OpenPrivacyPolicy}" />
+          <Button Classes="dialog-link"
+                  Content="{Binding TermsOfServiceText}"
+                  Command="{Binding OpenTermsOfService}" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="dialog-section" Text="{Binding LauncherInfoHeader}" />
+      <Border Classes="dialog-row">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+              ColumnSpacing="16" RowSpacing="6">
+          <TextBlock Grid.Row="0" Grid.Column="0" Classes="dialog-hint" Text="{Binding LauncherVersionLabel}" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Classes="dialog-value" Text="{Binding LauncherVersionValue}" />
+          <TextBlock Grid.Row="1" Grid.Column="0" Classes="dialog-hint" Text="{Binding ChannelLabel}" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding ChannelValue}" />
+          <TextBlock Grid.Row="2" Grid.Column="0" Classes="dialog-hint" Text="{Binding SubChannelLabel}" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Classes="dialog-value" Text="{Binding SubChannelValue}" />
+          <TextBlock Grid.Row="3" Grid.Column="0" Classes="dialog-hint" Text="{Binding DeviceIdLabel}" />
+          <TextBlock Grid.Row="3" Grid.Column="1"
+                     Classes="dialog-value"
+                     TextWrapping="Wrap"
+                     Text="{Binding DeviceIdValue}" />
+        </Grid>
+      </Border>
+
+      <Button Classes="dialog-inline"
+              HorizontalAlignment="Left"
+              Command="{Binding CopyDeviceInfo}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Path Data="{DynamicResource IconCopyId}"
+                Stroke="{DynamicResource HlTextPrimaryBrush}"
+                StrokeThickness="1.5"
+                Width="12" Height="12"
+                Stretch="None"
+                VerticalAlignment="Center" />
+          <TextBlock Text="{Binding CopyInfoText}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+
+      <TextBlock Classes="dialog-section" Text="{Binding LogHeader}" />
+      <Border Classes="dialog-row">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <TextBlock Grid.Column="0"
+                     Classes="dialog-hint"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding LogDirectory}"
+                     Text="{Binding LogDirectory}" />
+          <Button Grid.Column="1"
+                  Classes="dialog-inline"
+                  Content="{Binding ViewLogText}"
+                  Command="{Binding OpenLogFolder}" />
+        </Grid>
+      </Border>
+
+      <TextBlock Classes="dialog-section" Text="{Binding LicencesHeader}" />
+      <ItemsControl ItemsSource="{Binding Licences}" Margin="0,4,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:LicenceEntry">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,6">
+              <StackPanel Grid.Column="0" Spacing="1">
+                <TextBlock Classes="dialog-label" Text="{Binding Component}" />
+                <TextBlock Classes="dialog-hint" Text="{Binding Licence}" />
+              </StackPanel>
+
+              <Button Grid.Column="1"
+                      Classes="dialog-link"
+                      VerticalAlignment="Center"
+                      ToolTip.Tip="{Binding Url}"
+                      Content="{Binding $parent[UserControl].((vm:AboutViewModel)DataContext).ViewLicenceText}"
+                      CommandParameter="{Binding Url}"
+                      Command="{Binding $parent[UserControl].((vm:AboutViewModel)DataContext).OpenLicence}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+    </StackPanel>
+  </dlg:DialogFrame>
+</UserControl>

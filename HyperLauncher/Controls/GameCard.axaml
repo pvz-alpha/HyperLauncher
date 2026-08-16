@@ -1,0 +1,129 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="220" d:DesignHeight="252"
+             x:Class="HyperLauncher.Controls.GameCard"
+             x:DataType="vm:GameTileViewModel"
+             x:CompileBindings="True"
+             Height="252">
+
+  <Panel>
+
+  <Border Background="{DynamicResource HlSurfaceBrush}"
+          CornerRadius="{StaticResource HlCornerRadiusLarge}" />
+
+  <Border Name="Card"
+          Background="{DynamicResource HlPanelBrush}"
+          BorderThickness="{StaticResource HlBorderThicknessThin}"
+          BorderBrush="{DynamicResource HlBorderBrush}"
+          CornerRadius="{StaticResource HlCornerRadiusLarge}"
+          ClipToBounds="True">
+
+    <Grid RowDefinitions="150,*">
+
+      <Panel Grid.Row="0">
+        <Border Background="{DynamicResource HlControlBackgroundBrush}" />
+
+        <TextBlock Text="{Binding Monogram}"
+                   IsVisible="{Binding !HasCover}"
+                   Theme="{StaticResource HlTextPageTitle}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource HlTextDisabledBrush}" />
+
+        <Image Source="{Binding Cover}"
+               IsVisible="{Binding HasCover}"
+               Stretch="UniformToFill"
+               VerticalAlignment="Center" />
+
+        <Border Background="{DynamicResource HlBottomScrimGradient}" Height="72" VerticalAlignment="Bottom" />
+
+        <controls:GameStateBadge HorizontalAlignment="Left"
+                                 VerticalAlignment="Bottom"
+                                 Margin="10,0,0,10" />
+
+        <ProgressBar Minimum="0" Maximum="1"
+                     Value="{Binding Progress}"
+                     IsVisible="{Binding HasProgress}"
+                     Height="3" MinHeight="3"
+                     VerticalAlignment="Bottom"
+                     CornerRadius="0"
+                     Background="{DynamicResource HlProgressTrackBrush}"
+                     Foreground="{Binding Accent}" />
+      </Panel>
+
+      <Grid Grid.Row="1" Margin="12,10,12,12" RowDefinitions="Auto,Auto,*">
+
+        <TextBlock Grid.Row="0"
+                   Theme="{StaticResource HlTextBodyStrong}"
+                   Text="{Binding DisplayName}"
+                   TextTrimming="CharacterEllipsis"
+                   MaxLines="1" />
+
+        <TextBlock Grid.Row="1"
+                   Theme="{StaticResource HlTextCaption}"
+                   Margin="0,2,0,0"
+                   Foreground="{DynamicResource HlTextMutedBrush}"
+                   Text="{Binding SizeText}" />
+
+        <Button Grid.Row="2"
+                Name="QuickAction"
+                Classes="quick"
+                VerticalAlignment="Bottom"
+                HorizontalAlignment="Stretch"
+                Content="{Binding ActionLabel}"
+                IsEnabled="{Binding CanQuickAction}"
+                Command="{Binding $parent[controls:GameCard].QuickActionCommand}"
+                CommandParameter="{Binding}" />
+      </Grid>
+    </Grid>
+  </Border>
+
+    <Border IsVisible="{Binding IsSelected}"
+            IsHitTestVisible="False"
+            BorderThickness="{StaticResource HlBorderThicknessRing}"
+            BorderBrush="{Binding Accent}"
+            CornerRadius="{StaticResource HlCornerRadiusLarge}" />
+  </Panel>
+
+  <UserControl.Styles>
+
+    <Style Selector="Border#Card">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#Card:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderHoverBrush}" />
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
+    </Style>
+
+    <Style Selector="Button.quick">
+      <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
+      <Setter Property="Padding" Value="{StaticResource HlButtonPaddingCompact}" />
+      <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="{StaticResource HlFontSizeLabel}" />
+    </Style>
+    <Style Selector="Button.quick:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    </Style>
+    <Style Selector="Button.quick:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundPressedBrush}" />
+    </Style>
+    <Style Selector="Button.quick:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundDisabledBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+    </Style>
+
+  </UserControl.Styles>
+</UserControl>

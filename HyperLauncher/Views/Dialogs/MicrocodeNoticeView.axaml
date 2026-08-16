@@ -1,0 +1,83 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.MicrocodeNoticeView"
+             x:DataType="vm:MicrocodeNoticeViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:MicrocodeNoticeViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="520"
+                   MaxWidth="640">
+
+    <StackPanel Spacing="4">
+
+      <TextBlock Classes="dialog-hint" MinHeight="24" IsVisible="{Binding IsLoading}" Text="…" />
+
+      <Border Classes="dialog-callout success" IsVisible="{Binding IsUnaffected}" Margin="0,0,0,8">
+        <TextBlock Classes="dialog-label" Text="{Binding UnaffectedText}" />
+      </Border>
+
+      <StackPanel Spacing="12" IsVisible="{Binding IsAffected}">
+        <Border Classes="dialog-callout warning">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="dialog-label" Text="{Binding WarningText}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding SuggestionText}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <Border Classes="dialog-row" Margin="0,8,0,0">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+              ColumnSpacing="16" RowSpacing="8">
+          <TextBlock Grid.Row="0" Grid.Column="0" Classes="dialog-hint" Text="{Binding CpuLabel}" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Classes="dialog-value" Text="{Binding CpuName}" />
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Classes="dialog-hint" Text="{Binding BaseboardLabel}" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding BaseboardName}" />
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Classes="dialog-hint" Text="{Binding MicrocodeLabel}" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Classes="dialog-mono" Text="{Binding MicrocodeVersion}" />
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Classes="dialog-hint" Text="{Binding BiosDateLabel}" />
+          <TextBlock Grid.Row="3" Grid.Column="1" Classes="dialog-value" Text="{Binding BiosReleaseDate}" />
+        </Grid>
+      </Border>
+
+      <Border Classes="dialog-row last">
+
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-hint" Text="{Binding AdvisoryLeadIn}" />
+
+          <Button Classes="dialog-link"
+                  HorizontalAlignment="Left"
+                  Command="{Binding OpenAdvisory}">
+            <TextBlock Text="{Binding AdvisoryLinkText}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource HlAccentBrush}" />
+          </Button>
+          <TextBlock Classes="dialog-hint" Text="{Binding AdvisoryTrailer}" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+
+    <dlg:DialogFrame.Footer>
+      <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+        <Button Classes="dialog-secondary"
+                Content="{Binding LaterLabel}"
+                Command="{Binding CloseCommand}" />
+        <Button Classes="dialog-primary"
+                Content="{Binding AcknowledgeLabel}"
+                Command="{Binding Acknowledge}" />
+      </StackPanel>
+    </dlg:DialogFrame.Footer>
+  </dlg:DialogFrame>
+</UserControl>

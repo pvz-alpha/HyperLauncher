@@ -1,0 +1,640 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using HyperSDK.Abstractions;
+using HyperSDK.Api;
+using HyperSDK.Download;
+using HyperSDK.Install;
+using HyperSDK.Orchestration;
+
+namespace HyperSDK.Content;
+
+public sealed record GameBuild
+{
+    public required string Uuid { get; init; }
+
+    public required string AppCode { get; init; }
+
+    public required GetLatestGameResponse Response { get; init; }
+
+    public required DateTimeOffset FetchedAt { get; init; }
+
+    public DateTimeOffset? SignedUrlsIssuedAt { get; init; }
+
+    public required DateTimeOffset StaleAt { get; init; }
+
+    public bool IsStale(DateTimeOffset now) => now >= StaleAt;
+}
+
+public sealed class LiveGameContentResolver : IGameContentResolver
+{
+
+    public const string BatchProxyPath = "/api/proxy/batch_proxy";
+
+    public const string GetLatestGameKind = "get_latest_game";
+
+    public const string GameFilesName = "game_files";
+
+    private static readonly TimeSpan MaxBuildLifetime = TimeSpan.FromMinutes(10);
+
+    private static readonly TimeSpan MinBuildLifetime = TimeSpan.FromSeconds(30);
+
+    public static readonly TimeSpan AssumedSignatureLifetime = TimeSpan.FromMinutes(15);
+
+    private static readonly TimeSpan SignatureSafetyMargin = TimeSpan.FromMinutes(2);
+
+    private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(90);
+
+    private static readonly MediaTypeHeaderValue JsonContentType = new("application/json");
+
+    private readonly HttpClient _http;
+    private readonly IGameCatalogService? _catalog;
+    private readonly IGameRegistry? _registry;
+    private readonly LauncherApiOptions _options;
+    private readonly BootstrapContext? _bootstrap;
+    private readonly ITelemetry? _telemetry;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, string> _appCodes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, GameBuild> _builds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<GameBuild?>> _inFlight = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, GameManifest> _manifests = new(StringComparer.Ordinal);
+
+    private long _seq;
+
+    public LiveGameContentResolver(
+        HttpClient httpClient,
+        IGameCatalogService? catalog = null,
+        IGameRegistry? registry = null,
+        LauncherApiOptions? options = null,
+        BootstrapContext? bootstrap = null,
+        ITelemetry? telemetry = null)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+
+        _http = httpClient;
+        _catalog = catalog;
+        _registry = registry;
+        _options = options ?? LauncherApiOptions.Default;
+        _bootstrap = bootstrap;
+        _telemetry = telemetry;
+    }
+
+    public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
+
+    public void MapAppCode(string uuid, string appCode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+
+        lock (_gate) _appCodes[uuid] = appCode.Trim();
+    }
+
+    public void Invalidate(string uuid)
+    {
+        lock (_gate) _builds.Remove(uuid);
+    }
+
+    public async Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(uuid)) return null;
+
+        var build = await GetBuildAsync(uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+        return build is null ? null : ToVersionInfo(build);
+    }
+
+    public async Task<GameVersionInfo?> GetPreDownloadAsync(string uuid, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(uuid)) return null;
+
+        var build = await GetBuildAsync(uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+        if (build?.Response.PrePatch is not { } pre) return null;
+
+        var version = Trimmed(pre.Version);
+        if (version is null) return null;
+
+        if (!TryFileUrlPrefix(pre.FilePath, out var prefix))
+        {
+            _telemetry?.Log(
+                TelemetryLevel.Info,
+                $"[{uuid}] a pre-load of {version} is offered but carries no file tree; " +
+                "only signed archives, which this installer cannot consume. Skipping it.");
+            return null;
+        }
+
+        return new GameVersionInfo
+        {
+            Uuid = uuid,
+            Version = version,
+            FileUrlPrefix = prefix,
+            TotalBytes = pre.TotalSize,
+            IsPreDownload = true,
+        };
+    }
+
+    public async Task<GameManifest?> GetManifestAsync(
+        GameVersionInfo version, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+
+        var url = CdnUrlBuilder.Combine(version.FileUrlPrefix, GameFilesName);
+        var cacheKey = url.AbsoluteUri;
+
+        lock (_gate)
+        {
+            if (_manifests.TryGetValue(cacheKey, out var remembered)) return remembered;
+        }
+
+        var expectedMd5 = await ExpectedManifestMd5Async(version, cancellationToken).ConfigureAwait(false);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var payload = await GetCdnBytesAsync(url, cancellationToken).ConfigureAwait(false);
+            if (payload is null) return null;
+
+            if (!ManifestCrypto.Md5Matches(payload.Value.Span, expectedMd5))
+            {
+                _telemetry?.Log(
+                    TelemetryLevel.Warning,
+                    $"[{version.Uuid}] {GameFilesName} hashed to {ManifestCrypto.Md5Hex(payload.Value.Span)}, " +
+                    $"expected {expectedMd5} ({payload.Value.Length} B from {url})");
+                continue;
+            }
+
+            var manifest = ManifestCrypto.TryReadManifest(payload.Value);
+            if (manifest is null)
+            {
+                _telemetry?.Log(
+                    TelemetryLevel.Error,
+                    $"[{version.Uuid}] {GameFilesName} decrypted to something that is not a manifest.");
+                return null;
+            }
+
+            if (manifest.Rejected.Count > 0)
+            {
+                _telemetry?.Log(
+                    TelemetryLevel.Warning,
+                    $"[{version.Uuid}] {manifest.Rejected.Count} manifest entries were refused as unsafe paths.");
+            }
+
+            Remember(cacheKey, manifest);
+            return manifest;
+        }
+
+        return null;
+    }
+
+    public Task<GameBuild?> GetBuildAsync(string uuid, CancellationToken cancellationToken = default) =>
+        GetBuildAsync(uuid, forceRefresh: false, cancellationToken);
+
+    public async Task<GameVersionInfo?> RefreshAsync(
+        GameVersionInfo stale, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stale);
+
+        var build = await GetBuildAsync(stale.Uuid, forceRefresh: true, cancellationToken).ConfigureAwait(false);
+        if (build is null) return null;
+
+        var fresh = ToVersionInfo(build);
+        if (fresh is null) return null;
+
+        return string.Equals(fresh.Version, stale.Version, StringComparison.Ordinal) ? fresh : null;
+    }
+
+    public string? AppCodeFor(string uuid)
+    {
+        lock (_gate)
+        {
+            if (_appCodes.TryGetValue(uuid, out var pinned)) return pinned;
+        }
+
+        return Trimmed(_catalog?.Find(uuid)?.AppCode);
+    }
+
+    private Task<GameBuild?> GetBuildAsync(string uuid, bool forceRefresh, CancellationToken cancellationToken)
+    {
+        Task<GameBuild?> pending;
+
+        lock (_gate)
+        {
+            if (!forceRefresh &&
+                _builds.TryGetValue(uuid, out var cached) &&
+                !cached.IsStale(Clock()))
+            {
+                return Task.FromResult<GameBuild?>(cached);
+            }
+
+            if (_inFlight.TryGetValue(uuid, out var running)) return running;
+
+            pending = FetchBuildAsync(uuid, cancellationToken);
+            _inFlight[uuid] = pending;
+        }
+
+        return AwaitAndReleaseAsync(uuid, pending, cancellationToken);
+    }
+
+    private async Task<GameBuild?> AwaitAndReleaseAsync(
+        string uuid, Task<GameBuild?> pending, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await pending.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+
+            return null;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_inFlight.TryGetValue(uuid, out var current) && ReferenceEquals(current, pending))
+                {
+                    _inFlight.Remove(uuid);
+                }
+            }
+        }
+    }
+
+    private async Task<GameBuild?> FetchBuildAsync(string uuid, CancellationToken cancellationToken)
+    {
+        var appCode = AppCodeFor(uuid);
+        if (appCode is null)
+        {
+            _telemetry?.Log(
+                TelemetryLevel.Warning,
+                $"[{uuid}] no app code: the catalogue has no Game.AppCode for it and nothing was pinned.");
+            return null;
+        }
+
+        var installed = Trimmed(_registry?.Find(uuid)?.Version) ?? "";
+
+        var response = await AskAsync(appCode, installed, cancellationToken).ConfigureAwait(false);
+
+        if (response is not null && installed.Length > 0 && !HasFileTree(response))
+        {
+            _telemetry?.Log(
+                TelemetryLevel.Info,
+                $"[{uuid}] the answer for installed version {installed} carried no file tree; re-asking as uninstalled.");
+            response = await AskAsync(appCode, "", cancellationToken).ConfigureAwait(false) ?? response;
+        }
+
+        if (response is null) return null;
+
+        var now = Clock();
+        var issuedAt = OldestSignature(response);
+        var build = new GameBuild
+        {
+            Uuid = uuid,
+            AppCode = appCode,
+            Response = response,
+            FetchedAt = now,
+            SignedUrlsIssuedAt = issuedAt,
+            StaleAt = StaleAtFor(now, issuedAt),
+        };
+
+        lock (_gate) _builds[uuid] = build;
+        return build;
+    }
+
+    private async Task<GetLatestGameResponse?> AskAsync(
+        string appCode, string installedVersion, CancellationToken cancellationToken)
+    {
+        var envelope = new NativeProxyEnvelope
+        {
+            Seq = Interlocked.Increment(ref _seq).ToString(CultureInfo.InvariantCulture),
+            ProxyRequests =
+            [
+                new NativeProxyRequest
+                {
+                    Kind = GetLatestGameKind,
+                    GetLatestGame = new GetLatestGameRequest
+                    {
+                        AppCode = appCode,
+                        Channel = _options.EffectiveChannel,
+                        SubChannel = _options.EffectiveSubChannel,
+                        Version = installedVersion,
+
+                        LauncherAppCode = _bootstrap?.AppCode ?? "",
+                        LauncherSubChannel = _bootstrap?.SubChannel ?? _options.EffectiveSubChannel,
+                    },
+                },
+            ],
+        };
+
+        var body = JsonSerializer.Serialize(envelope, GameContentJsonContext.Default.NativeProxyEnvelope);
+        var json = await PostAsync(BatchProxyPath, body, cancellationToken).ConfigureAwait(false);
+        if (json is null) return null;
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize(json, GameContentJsonContext.Default.NativeProxyResponseEnvelope);
+            return parsed?.LatestGame;
+        }
+        catch (JsonException ex)
+        {
+            _telemetry?.Log(TelemetryLevel.Error, $"{BatchProxyPath} returned a body that is not JSON.", ex);
+            return null;
+        }
+    }
+
+    private GameVersionInfo? ToVersionInfo(GameBuild build)
+    {
+        var response = build.Response;
+        var version = Trimmed(response.Version) ?? Trimmed(response.ClientVersion);
+        if (version is null) return null;
+
+        if (!TryFileUrlPrefix(response.Package?.FilePath, out var prefix))
+        {
+            _telemetry?.Log(
+                TelemetryLevel.Warning,
+                $"[{build.Uuid}] version {version} is offered with no usable pkg.file_path.");
+            return null;
+        }
+
+        return new GameVersionInfo
+        {
+            Uuid = build.Uuid,
+            Version = version,
+
+            Packages = null,
+            Patches = null,
+            PatchUrlPrefix = null,
+            Branch = null,
+
+            FileUrlPrefix = prefix,
+
+            TotalBytes = response.Package?.TotalSize ?? 0,
+
+            IsPreDownload = false,
+        };
+    }
+
+    private static bool HasFileTree(GetLatestGameResponse? response) =>
+        TryFileUrlPrefix(response?.Package?.FilePath, out _);
+
+    private static bool TryFileUrlPrefix(
+        string? filePath, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? prefix)
+    {
+        prefix = null;
+
+        var trimmed = Trimmed(filePath);
+        if (trimmed is null) return false;
+
+        var normalised = trimmed.TrimEnd('/') + "/";
+        if (!Uri.TryCreate(normalised, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return false;
+
+        prefix = uri;
+        return true;
+    }
+
+    private static DateTimeOffset? OldestSignature(GetLatestGameResponse response)
+    {
+        DateTimeOffset? oldest = null;
+
+        Consider(response.Package?.Packs);
+        Consider(response.Patch?.Patches);
+        Consider(response.PrePatch?.Patches);
+        ConsiderUrl(response.Patch?.Url);
+
+        return oldest;
+
+        void Consider(IReadOnlyList<PackInfo>? parts)
+        {
+            foreach (var part in parts ?? []) ConsiderUrl(part.Url);
+        }
+
+        void ConsiderUrl(string? url)
+        {
+            if (TryReadAuthKeyIssuedAt(url) is not { } issued) return;
+            if (oldest is null || issued < oldest) oldest = issued;
+        }
+    }
+
+    internal static DateTimeOffset? TryReadAuthKeyIssuedAt(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+
+        var start = url.IndexOf("auth_key=", StringComparison.Ordinal);
+        if (start < 0) return null;
+
+        var value = url.AsSpan(start + "auth_key=".Length);
+        var dash = value.IndexOf('-');
+        if (dash <= 0) return null;
+
+        return long.TryParse(value[..dash], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
+    }
+
+    private static DateTimeOffset StaleAtFor(DateTimeOffset now, DateTimeOffset? signedAt)
+    {
+        var ceiling = now + MaxBuildLifetime;
+        if (signedAt is { } issued)
+        {
+            var safe = issued + AssumedSignatureLifetime - SignatureSafetyMargin;
+            if (safe < ceiling) ceiling = safe;
+        }
+
+        var floor = now + MinBuildLifetime;
+        return ceiling < floor ? floor : ceiling;
+    }
+
+    private async Task<string?> ExpectedManifestMd5Async(GameVersionInfo version, CancellationToken cancellationToken)
+    {
+        var build = await GetBuildAsync(version.Uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+
+        var package = build?.Response.Package;
+        if (package is null) return null;
+
+        return TryFileUrlPrefix(package.FilePath, out var prefix) && prefix == version.FileUrlPrefix
+            ? Trimmed(package.GameFilesMd5)
+            : null;
+    }
+
+    private void Remember(string cacheKey, GameManifest manifest)
+    {
+        lock (_gate)
+        {
+
+            if (_manifests.Count >= 4) _manifests.Clear();
+            _manifests[cacheKey] = manifest;
+        }
+    }
+
+    private async Task<string?> PostAsync(string path, string body, CancellationToken cancellationToken)
+    {
+        var uri = new Uri(_options.BaseAddress, path);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            bool retryable;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                timeout.CancelAfter(_options.RequestTimeout);
+                try
+                {
+                    using var request = BuildRequest(HttpMethod.Post, uri);
+                    var payload = new StringContent(body, Encoding.UTF8);
+                    payload.Headers.ContentType = JsonContentType;
+                    request.Content = payload;
+
+                    using var response = await _http
+                        .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                        .ConfigureAwait(false);
+
+                    var text = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode) return text;
+
+                    _telemetry?.Log(
+                        TelemetryLevel.Warning,
+                        $"POST {path} -> {(int)response.StatusCode} {Excerpt(text)}");
+
+                    retryable = IsTransient(response.StatusCode);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _telemetry?.Log(TelemetryLevel.Warning, $"POST {path} timed out after {_options.RequestTimeout}.");
+                    retryable = true;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException)
+                {
+                    _telemetry?.Log(TelemetryLevel.Warning, $"POST {path} failed: {ex.Message}");
+                    retryable = true;
+                }
+            }
+
+            if (!retryable || attempt >= _options.MaxRetryAttempts) return null;
+
+            await Task.Delay(BackoffDelay(attempt), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ReadOnlyMemory<byte>?> GetCdnBytesAsync(Uri url, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            bool retryable;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                timeout.CancelAfter(ManifestTimeout);
+                try
+                {
+
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url)
+                    {
+                        Version = HttpVersion.Version20,
+                        VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+                    };
+
+                    using var response = await _http
+                        .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                        .ConfigureAwait(false);
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _telemetry?.Log(TelemetryLevel.Warning, $"GET {url} -> {(int)response.StatusCode}");
+                        retryable = IsTransient(response.StatusCode);
+                    }
+                    else if (response.Content.Headers.ContentLength > ManifestCrypto.MaxManifestBytes)
+                    {
+                        _telemetry?.Log(
+                            TelemetryLevel.Error,
+                            $"GET {url} declared {response.Content.Headers.ContentLength} B, " +
+                            $"past the {ManifestCrypto.MaxManifestBytes} B manifest ceiling.");
+                        return null;
+                    }
+                    else
+                    {
+                        var bytes = await ReadCappedAsync(response, timeout.Token).ConfigureAwait(false);
+                        if (bytes is null)
+                        {
+                            _telemetry?.Log(TelemetryLevel.Error, $"GET {url} exceeded the manifest ceiling mid-stream.");
+                            return null;
+                        }
+
+                        return bytes;
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _telemetry?.Log(TelemetryLevel.Warning, $"GET {url} timed out after {ManifestTimeout}.");
+                    retryable = true;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException)
+                {
+                    _telemetry?.Log(TelemetryLevel.Warning, $"GET {url} failed: {ex.Message}");
+                    retryable = true;
+                }
+            }
+
+            if (!retryable || attempt >= _options.MaxRetryAttempts) return null;
+
+            await Task.Delay(BackoffDelay(attempt), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<byte[]?> ReadCappedAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var buffer = new MemoryStream(capacity: 256 * 1024);
+
+        var chunk = new byte[64 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > ManifestCrypto.MaxManifestBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
+    }
+
+    private HttpRequestMessage BuildRequest(HttpMethod method, Uri uri)
+    {
+        var request = new HttpRequestMessage(method, uri)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
+
+        if (_options.DeviceId is { Length: > 0 } deviceId)
+        {
+            request.Headers.TryAddWithoutValidation("x-hg-launcher-device-id", deviceId);
+        }
+
+        return request;
+    }
+
+    private static bool IsTransient(HttpStatusCode status) =>
+        (int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
+
+    private TimeSpan BackoffDelay(int attempt)
+    {
+        var scale = Math.Pow(2, Math.Min(attempt, 8));
+        var delay = _options.RetryBaseDelay * scale;
+        if (delay > _options.RetryMaxDelay) delay = _options.RetryMaxDelay;
+
+        return delay * (0.5 + Random.Shared.NextDouble());
+    }
+
+    private static string Excerpt(string? body) =>
+        string.IsNullOrWhiteSpace(body) ? "(empty)" :
+        body.Length <= 240 ? body : body[..240] + "…";
+
+    private static string? Trimmed(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+}

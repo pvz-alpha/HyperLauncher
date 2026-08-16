@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.IntegrityCheckView"
+             x:DataType="vm:IntegrityCheckViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:IntegrityCheckViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   Subtitle="{Binding Subtitle}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="520"
+                   MaxWidth="640">
+
+    <StackPanel Spacing="4">
+
+      <Border Classes="dialog-row" IsVisible="{Binding IsRunning}">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding PhaseLabel}" />
+            <TextBlock Grid.Column="1" Classes="dialog-value" Text="{Binding PercentText}" />
+          </Grid>
+          <ProgressBar Classes="dialog" Value="{Binding Ratio}" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="dialog-hint" Text="{Binding ProgressLabel}" />
+            <TextBlock Grid.Column="1" Classes="dialog-mono" Text="{Binding ProgressText}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="dialog-callout success"
+              Margin="0,4,0,0"
+              IsVisible="{Binding IsHealthy}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="dialog-label" Text="{Binding HealthyText}" />
+          <TextBlock Classes="dialog-hint" Text="{Binding FilesCheckedText}" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="8" IsVisible="{Binding IsDamaged}">
+        <Border Classes="dialog-callout danger">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="dialog-danger-text" Text="{Binding DamagedText}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding FilesCheckedText}" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="dialog-hint" Text="{Binding RepairSizeLabel}" />
+              <TextBlock Classes="dialog-value" Text="{Binding RepairSizeText}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-card">
+          <ItemsControl ItemsSource="{Binding Issues}" MaxHeight="220">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FileIssue">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,4">
+                  <TextBlock Grid.Column="0"
+                             Classes="dialog-mono"
+                             TextTrimming="CharacterEllipsis"
+                             TextWrapping="NoWrap"
+                             ToolTip.Tip="{Binding Path}"
+                             Text="{Binding Path}" />
+                  <TextBlock Grid.Column="1" Classes="dialog-hint" Text="{Binding Reason}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+
+    </StackPanel>
+
+    <dlg:DialogFrame.Footer>
+      <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+        <Button Classes="dialog-secondary"
+                Content="{Binding CancelLabel}"
+                Command="{Binding Cancel}"
+                IsVisible="{Binding IsRunning}" />
+        <Button Classes="dialog-secondary"
+                Content="{Binding StartLabel}"
+                Command="{Binding Start}"
+                IsVisible="{Binding IsIdle}" />
+        <Button Classes="dialog-primary"
+                Content="{Binding RepairLabel}"
+                Command="{Binding RepairNow}"
+                IsVisible="{Binding IsDamaged}" />
+      </StackPanel>
+    </dlg:DialogFrame.Footer>
+  </dlg:DialogFrame>
+</UserControl>

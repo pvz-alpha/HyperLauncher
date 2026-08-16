@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="HyperLauncher.Views.Dialogs.DialogHost"
+             x:CompileBindings="True">
+
+  <Panel Name="PART_Root" IsVisible="False">
+
+    <Panel.Styles>
+      <StyleInclude Source="avares://HyperLauncher/Themes/Controls/Dialog.axaml" />
+    </Panel.Styles>
+
+    <Border Name="PART_Scrim"
+            Background="{DynamicResource HlScrimHeavyBrush}"
+            Margin="{DynamicResource HlWindowPadding}"
+            CornerRadius="{DynamicResource HlCornerRadiusWindow}"
+            IsVisible="False">
+      <Border.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Border.Transitions>
+    </Border>
+
+    <Panel Name="PART_ModalLayer"
+           Margin="{DynamicResource HlModalPadding}"
+           IsVisible="False"
+           Focusable="True"
+           KeyboardNavigation.TabNavigation="Cycle">
+
+      <ContentControl Name="PART_Content"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      RenderTransformOrigin="50%,50%">
+        <ContentControl.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="{StaticResource HlEaseStandard}" />
+          </Transitions>
+        </ContentControl.Transitions>
+      </ContentControl>
+    </Panel>
+
+    <Border Name="PART_ConfirmScrim"
+            Background="{DynamicResource HlScrimBrush}"
+            Margin="{DynamicResource HlWindowPadding}"
+            CornerRadius="{DynamicResource HlCornerRadiusWindow}"
+            IsVisible="False" />
+
+    <Panel Name="PART_ConfirmLayer"
+           Margin="{DynamicResource HlModalPadding}"
+           IsVisible="False"
+           Focusable="True"
+           KeyboardNavigation.TabNavigation="Cycle">
+      <ContentControl Name="PART_Confirm"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      RenderTransformOrigin="50%,50%">
+        <ContentControl.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="{StaticResource HlEaseStandard}" />
+          </Transitions>
+        </ContentControl.Transitions>
+      </ContentControl>
+    </Panel>
+
+  </Panel>
+</UserControl>

@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.ConfirmView"
+             x:DataType="vm:ConfirmViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:ConfirmViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MaxWidth="520">
+
+    <TextBlock Classes="dialog-label"
+               MinHeight="48"
+               Text="{Binding Message}" />
+
+    <dlg:DialogFrame.Footer>
+
+      <StackPanel Orientation="Horizontal"
+                  Spacing="12"
+                  HorizontalAlignment="Right">
+        <Button Classes="dialog-secondary"
+                Content="{Binding CancelLabel}"
+                Command="{Binding Reject}"
+                IsCancel="True" />
+        <Button Classes="dialog-primary"
+                Classes.destructive="{Binding IsDestructive}"
+                Content="{Binding ConfirmLabel}"
+                Command="{Binding Accept}" />
+      </StackPanel>
+    </dlg:DialogFrame.Footer>
+  </dlg:DialogFrame>
+</UserControl>

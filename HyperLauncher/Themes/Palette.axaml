@@ -1,0 +1,179 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 基础色板 -->
+  <Color x:Key="HlSurfaceColor">#FF18171A</Color>
+  <Color x:Key="HlSurface95Color">#F218171A</Color>
+  <Color x:Key="HlSurface90Color">#E618171A</Color>
+  <Color x:Key="HlSurface78Color">#C718171A</Color>
+  <Color x:Key="HlSurface70Color">#B318171A</Color>
+  <Color x:Key="HlSurface55Color">#8C18171A</Color>
+  <Color x:Key="HlSurface00Color">#0018171A</Color>
+  <Color x:Key="HlWindowFrameColor">#14000000</Color>
+
+  <!-- 运行时会按当前游戏替换这些主题色。 -->
+  <Color x:Key="HlAccentColor">#FFFDFC00</Color>
+  <Color x:Key="HlAccentHoverColor">#FFFEFD4D</Color>
+  <Color x:Key="HlAccentPressedColor">#FFE4E300</Color>
+  <Color x:Key="HlAccentSubtleColor">#33FDFC00</Color>
+
+  <Color x:Key="HlAccentEndfieldColor">#FFFDFC00</Color>
+  <Color x:Key="HlAccentEndfieldHoverColor">#FFFEFD4D</Color>
+  <Color x:Key="HlAccentEndfieldPressedColor">#FFE4E300</Color>
+  <Color x:Key="HlAccentEndfieldSubtleColor">#33FDFC00</Color>
+
+  <Color x:Key="HlAccentArknightsColor">#FF22BBFF</Color>
+  <Color x:Key="HlAccentArknightsHoverColor">#FF38C2FF</Color>
+  <Color x:Key="HlAccentArknightsPressedColor">#FF1FA8E5</Color>
+  <Color x:Key="HlAccentArknightsSubtleColor">#3322BBFF</Color>
+
+  <Color x:Key="HlAccentPopucomColor">#FF1AA7FF</Color>
+  <Color x:Key="HlAccentPopucomHoverColor">#FF31B0FF</Color>
+  <Color x:Key="HlAccentPopucomPressedColor">#FF1796E5</Color>
+  <Color x:Key="HlAccentPopucomSubtleColor">#331AA7FF</Color>
+
+  <Color x:Key="HlAccentDisabledColor">#FFA0A0A0</Color>
+  <Color x:Key="HlAccentDisabledHoverColor">#FF888888</Color>
+
+  <Color x:Key="HlDashboardValueColor">#FFFFF100</Color>
+
+  <Color x:Key="HlErrorColor">#FFF96F68</Color>
+
+  <Color x:Key="HlWarningColor">#FFFFB020</Color>
+  <Color x:Key="HlTooltipSurfaceColor">#FFEFEFEF</Color>
+  <Color x:Key="HlBookedTileInnerColor">#FF36323E</Color>
+  <Color x:Key="HlSwitchTabsTrackColor">#4DBDBDBD</Color>
+
+  <SolidColorBrush x:Key="HlBackgroundBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="HlSurfaceBrush" Color="{StaticResource HlSurfaceColor}" />
+  <SolidColorBrush x:Key="HlSurfaceStrongBrush" Color="{StaticResource HlSurface95Color}" />
+  <SolidColorBrush x:Key="HlPaneBrush" Color="{StaticResource HlSurface90Color}" />
+  <SolidColorBrush x:Key="HlPanelBrush" Color="{StaticResource HlSurface78Color}" />
+  <SolidColorBrush x:Key="HlPanelSoftBrush" Color="{StaticResource HlSurface70Color}" />
+  <SolidColorBrush x:Key="HlPanelFaintBrush" Color="{StaticResource HlSurface55Color}" />
+  <SolidColorBrush x:Key="HlWindowFrameBrush" Color="{StaticResource HlWindowFrameColor}" />
+
+  <SolidColorBrush x:Key="HlScrimBrush" Color="#66000000" />
+  <SolidColorBrush x:Key="HlScrimLightBrush" Color="#4D000000" />
+  <SolidColorBrush x:Key="HlScrimHeavyBrush" Color="#80000000" />
+
+  <SolidColorBrush x:Key="HlAccentBrush" Color="{StaticResource HlAccentColor}" />
+  <SolidColorBrush x:Key="HlAccentHoverBrush" Color="{StaticResource HlAccentHoverColor}" />
+  <SolidColorBrush x:Key="HlAccentPressedBrush" Color="{StaticResource HlAccentPressedColor}" />
+  <SolidColorBrush x:Key="HlAccentSubtleBrush" Color="{StaticResource HlAccentSubtleColor}" />
+
+  <SolidColorBrush x:Key="HlAccentEndfieldBrush" Color="{StaticResource HlAccentEndfieldColor}" />
+  <SolidColorBrush x:Key="HlAccentEndfieldHoverBrush" Color="{StaticResource HlAccentEndfieldHoverColor}" />
+  <SolidColorBrush x:Key="HlAccentEndfieldPressedBrush" Color="{StaticResource HlAccentEndfieldPressedColor}" />
+  <SolidColorBrush x:Key="HlAccentEndfieldSubtleBrush" Color="{StaticResource HlAccentEndfieldSubtleColor}" />
+
+  <SolidColorBrush x:Key="HlAccentArknightsBrush" Color="{StaticResource HlAccentArknightsColor}" />
+  <SolidColorBrush x:Key="HlAccentArknightsHoverBrush" Color="{StaticResource HlAccentArknightsHoverColor}" />
+  <SolidColorBrush x:Key="HlAccentArknightsPressedBrush" Color="{StaticResource HlAccentArknightsPressedColor}" />
+  <SolidColorBrush x:Key="HlAccentArknightsSubtleBrush" Color="{StaticResource HlAccentArknightsSubtleColor}" />
+
+  <SolidColorBrush x:Key="HlAccentPopucomBrush" Color="{StaticResource HlAccentPopucomColor}" />
+  <SolidColorBrush x:Key="HlAccentPopucomHoverBrush" Color="{StaticResource HlAccentPopucomHoverColor}" />
+  <SolidColorBrush x:Key="HlAccentPopucomPressedBrush" Color="{StaticResource HlAccentPopucomPressedColor}" />
+  <SolidColorBrush x:Key="HlAccentPopucomSubtleBrush" Color="{StaticResource HlAccentPopucomSubtleColor}" />
+
+  <SolidColorBrush x:Key="HlAccentDisabledBrush" Color="{StaticResource HlAccentDisabledColor}" />
+  <SolidColorBrush x:Key="HlAccentDisabledHoverBrush" Color="{StaticResource HlAccentDisabledHoverColor}" />
+
+  <SolidColorBrush x:Key="HlOnAccentBrush" Color="{StaticResource HlSurfaceColor}" />
+
+  <SolidColorBrush x:Key="HlTextPrimaryBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="HlTextSecondaryBrush" Color="#D9FFFFFF" />
+  <SolidColorBrush x:Key="HlTextSubtleBrush" Color="#BFFFFFFF" />
+  <SolidColorBrush x:Key="HlTextMutedBrush" Color="#99FFFFFF" />
+  <SolidColorBrush x:Key="HlTextTertiaryBrush" Color="#8CFFFFFF" />
+  <SolidColorBrush x:Key="HlTextHalfBrush" Color="#80FFFFFF" />
+  <SolidColorBrush x:Key="HlTextDisabledBrush" Color="#59FFFFFF" />
+  <SolidColorBrush x:Key="HlTextOnLightBrush" Color="{StaticResource HlSurfaceColor}" />
+  <SolidColorBrush x:Key="HlTextOnLightMutedBrush" Color="#C718171A" />
+  <SolidColorBrush x:Key="HlTextPlaceholderBrush" Color="#59FFFFFF" />
+
+  <SolidColorBrush x:Key="HlBorderBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="HlBorderStrongBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="HlBorderHoverBrush" Color="#59FFFFFF" />
+  <SolidColorBrush x:Key="HlBorderSelectedBrush" Color="#BFFFFFFF" />
+  <SolidColorBrush x:Key="HlBorderEmphasisBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="HlBorderTransparentBrush" Color="#00FFFFFF" />
+  <SolidColorBrush x:Key="HlDividerBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="HlDividerRailBrush" Color="#66FFFFFF" />
+
+  <SolidColorBrush x:Key="HlOverlayTransparentBrush" Color="#00FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay08Brush" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay10Brush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay15Brush" Color="#26FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay20Brush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay25Brush" Color="#40FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay30Brush" Color="#4DFFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay35Brush" Color="#59FFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay55Brush" Color="#8CFFFFFF" />
+  <SolidColorBrush x:Key="HlOverlay80Brush" Color="#CCFFFFFF" />
+
+  <SolidColorBrush x:Key="HlErrorBrush" Color="{StaticResource HlErrorColor}" />
+  <SolidColorBrush x:Key="HlWarningBrush" Color="{StaticResource HlWarningColor}" />
+
+  <SolidColorBrush x:Key="HlSuccessBrush" Color="{StaticResource HlAccentColor}" />
+
+  <SolidColorBrush x:Key="HlFocusRingBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="HlFocusRingContrastBrush" Color="{StaticResource HlSurfaceColor}" />
+  <SolidColorBrush x:Key="HlFocusRingSoftBrush" Color="#59FFFFFF" />
+
+  <SolidColorBrush x:Key="HlProgressTrackBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="HlProgressTickBrush" Color="#1AFFFFFF" />
+
+  <SolidColorBrush x:Key="HlProgressFillBrush" Color="{StaticResource HlAccentColor}" />
+  <SolidColorBrush x:Key="HlProgressRingTrackBrush" Color="#59FFFFFF" />
+
+  <SolidColorBrush x:Key="HlSelectionBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="HlMenuItemHoverBrush" Color="#26FFFFFF" />
+  <SolidColorBrush x:Key="HlIconButtonHoverBrush" Color="#40FFFFFF" />
+
+  <SolidColorBrush x:Key="HlScrollBarThumbBrush" Color="#40FFFFFF" />
+  <SolidColorBrush x:Key="HlScrollBarThumbHoverBrush" Color="#80FFFFFF" />
+  <SolidColorBrush x:Key="HlScrollBarTrackBrush" Color="#00FFFFFF" />
+
+  <SolidColorBrush x:Key="HlTooltipBackgroundBrush" Color="{StaticResource HlTooltipSurfaceColor}" />
+  <SolidColorBrush x:Key="HlTooltipForegroundBrush" Color="{StaticResource HlSurfaceColor}" />
+  <SolidColorBrush x:Key="HlTooltipBorderBrush" Color="#1A000000" />
+
+  <SolidColorBrush x:Key="HlSwitchTabsTrackBrush" Color="{StaticResource HlSwitchTabsTrackColor}" />
+  <SolidColorBrush x:Key="HlSwitchTrackOffBrush" Color="#E618171A" />
+  <SolidColorBrush x:Key="HlSwitchTrackOnBrush" Color="#D9FFFFFF" />
+  <SolidColorBrush x:Key="HlSwitchKnobOffBrush" Color="#BFFFFFFF" />
+  <SolidColorBrush x:Key="HlSwitchKnobOnBrush" Color="#E618171A" />
+
+  <SolidColorBrush x:Key="HlControlBackgroundBrush" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="HlControlBackgroundHoverBrush" Color="#26FFFFFF" />
+  <SolidColorBrush x:Key="HlControlBackgroundPressedBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="HlControlBackgroundDisabledBrush" Color="#0AFFFFFF" />
+
+  <SolidColorBrush x:Key="HlBookedTileInnerBrush" Color="{StaticResource HlBookedTileInnerColor}" />
+  <SolidColorBrush x:Key="HlDashboardValueBrush" Color="{StaticResource HlDashboardValueColor}" />
+
+  <LinearGradientBrush x:Key="HlTopScrimGradient" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="{StaticResource HlSurface78Color}" />
+    <GradientStop Offset="1" Color="{StaticResource HlSurface00Color}" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="HlBottomScrimGradient" StartPoint="0%,100%" EndPoint="0%,0%">
+    <GradientStop Offset="0" Color="{StaticResource HlSurface78Color}" />
+    <GradientStop Offset="1" Color="{StaticResource HlSurface00Color}" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="HlSheenGradient" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0.00" Color="#00FFFFFF" />
+    <GradientStop Offset="0.33" Color="#FFFFFFFF" />
+    <GradientStop Offset="0.67" Color="#FFFFFFFF" />
+    <GradientStop Offset="1.00" Color="#00FFFFFF" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="HlListFadeMaskGradient" StartPoint="0%,100%" EndPoint="0%,0%">
+    <GradientStop Offset="0.0556" Color="#1AFFFFFF" />
+    <GradientStop Offset="0.9444" Color="#BFFFFFFF" />
+  </LinearGradientBrush>
+
+</ResourceDictionary>

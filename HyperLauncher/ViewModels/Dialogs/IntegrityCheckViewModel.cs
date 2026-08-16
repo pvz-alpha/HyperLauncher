@@ -1,0 +1,277 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Reactive;
+using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
+using System.Reactive.Linq;
+using HyperLauncher.Composition;
+using HyperLauncher.Services;
+using HyperSDK.Abstractions;
+using HyperSDK.Models;
+using ReactiveUI;
+
+namespace HyperLauncher.ViewModels.Dialogs;
+
+public sealed record FileIssue(string Path, string Reason);
+
+public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
+{
+    private readonly IIntegrityService _integrity;
+    private readonly IGameRegistry _registry;
+    private readonly IToastService _toasts;
+    private readonly string _uuid;
+    private readonly bool _repairWhenDamaged;
+
+    private CancellationTokenSource? _run;
+    private IntegrityReport? _report;
+    private double _ratio;
+    private long _filesDone;
+    private long _filesTotal;
+    private bool _running;
+    private bool _repairing;
+
+    public IntegrityCheckViewModel(
+        IDialogService dialogs,
+        ILocalizationService localization,
+        IIntegrityService integrity,
+        IGameSelectionService selection,
+        IGameRegistry registry,
+        IToastService toasts,
+        IntegrityCheckRequest? request = null)
+        : base(dialogs, localization)
+    {
+        _integrity = integrity;
+        _registry = registry;
+        _toasts = toasts;
+        _uuid = request?.Uuid ?? selection.CurrentGame?.Uuid ?? "";
+        _repairWhenDamaged = request?.RepairWhenDamaged ?? false;
+
+        GameName = selection.CurrentGame?.DisplayName ?? selection.CurrentGame?.GameName ?? "";
+
+        Start = ReactiveCommand.CreateFromTask(VerifyAsync);
+        Cancel = ReactiveCommand.Create(Stop);
+        RepairNow = ReactiveCommand.CreateFromTask(RepairAsync);
+    }
+
+    public IntegrityCheckViewModel()
+        : this(
+            AppHost.GetForDesign<IDialogService>(),
+            AppHost.GetForDesign<ILocalizationService>(),
+            AppHost.GetForDesign<IIntegrityService>(),
+            AppHost.GetForDesign<IGameSelectionService>(),
+            AppHost.GetForDesign<IGameRegistry>(),
+            AppHost.GetForDesign<IToastService>())
+    {
+    }
+
+    public override string Title => S["mainBtn.checkGameComplete"];
+
+    public override string? Subtitle => string.IsNullOrEmpty(GameName) ? null : GameName;
+
+    public override bool AllowLightDismiss => !IsRunning;
+
+    public string GameName { get; }
+
+    public bool IsRunning
+    {
+        get => _running;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _running, value);
+            this.RaisePropertyChanged(nameof(IsIdle));
+            this.RaisePropertyChanged(nameof(AllowLightDismiss));
+        }
+    }
+
+    public bool IsIdle => !_running;
+
+    public bool IsRepairing
+    {
+        get => _repairing;
+        private set => this.RaiseAndSetIfChanged(ref _repairing, value);
+    }
+
+    public double Ratio
+    {
+        get => _ratio;
+        private set => this.RaiseAndSetIfChanged(ref _ratio, value);
+    }
+
+    public string PercentText =>
+        ((int)Math.Round(Ratio * 100)).ToString(CultureInfo.CurrentCulture) + "%";
+
+    public string ProgressText => _filesTotal <= 0
+        ? "—"
+        : string.Create(
+            CultureInfo.CurrentCulture,
+            $"{_filesDone:N0} / {_filesTotal:N0}");
+
+    public string PhaseLabel => S["download.checking_game_complete"];
+
+    public string ProgressLabel => S["gamesetting.files_checked"];
+
+    public bool HasReport => _report is not null;
+
+    public bool IsHealthy => _report?.IsHealthy == true;
+
+    public bool IsDamaged => _report is not null && !_report.IsHealthy;
+
+    public string HealthyText => S["game.current_game_file_latest_version"];
+
+    public string DamagedText => S["game.game_resource_integrity_check_failed"];
+
+    public string FilesCheckedText => Fill(
+        "gamesetting.files_checked_count",
+        (_report?.FilesChecked ?? 0).ToString("N0", CultureInfo.CurrentCulture));
+
+    public string RepairSizeLabel => S["gamesetting.repair_size"];
+
+    public string RepairSizeText => Humanise.Bytes(_report?.RepairSize ?? 0);
+
+    public ObservableCollection<FileIssue> Issues { get; } = [];
+
+    public string StartLabel => S["mainBtn.checkGameComplete"];
+
+    public string CancelLabel => S["gameresource.cancel"];
+
+    public string RepairLabel => S["game.start_repair"];
+
+    public string CloseLabel => S["common.ok"];
+
+    public ReactiveCommand<Unit, Unit> Start { get; }
+
+    public ReactiveCommand<Unit, Unit> Cancel { get; }
+
+    public ReactiveCommand<Unit, Unit> RepairNow { get; }
+
+    protected override IEnumerable<IObservable<Exception>> CommandFailures =>
+    [
+        Start.ThrownExceptions,
+        Cancel.ThrownExceptions,
+        RepairNow.ThrownExceptions,
+    ];
+
+    protected override void OnActivated(CompositeDisposable disposables)
+    {
+        Disposable.Create(Stop).DisposeWith(disposables);
+
+        Start.Execute().Subscribe(static _ => { }, static _ => { }).DisposeWith(disposables);
+    }
+
+    public void Dispose() => Stop();
+
+    private async Task VerifyAsync()
+    {
+        if (IsRunning || string.IsNullOrEmpty(_uuid)) return;
+
+        Stop();
+        _run = new CancellationTokenSource();
+        var token = _run.Token;
+
+        _report = null;
+        Issues.Clear();
+        Ratio = 0;
+        _filesDone = 0;
+        _filesTotal = 0;
+        RaiseResult();
+        IsRunning = true;
+
+        var progress = new Progress<DownloadState>(OnProgress);
+
+        try
+        {
+            _report = await _integrity.VerifyAsync(_uuid, progress, token).ConfigureAwait(true);
+
+            foreach (var path in _report.Missing) Issues.Add(new FileIssue(path, Tr("gamesetting.file_missing")));
+            foreach (var path in _report.Corrupt) Issues.Add(new FileIssue(path, Tr("gamesetting.file_corrupt")));
+
+            Ratio = 1;
+        }
+        catch (OperationCanceledException)
+        {
+
+        }
+        finally
+        {
+            IsRunning = false;
+            RaiseResult();
+        }
+
+        if (_repairWhenDamaged && IsDamaged) await RepairAsync().ConfigureAwait(true);
+    }
+
+    private void OnProgress(DownloadState state)
+    {
+        if (state.Progress is not { } progress) return;
+
+        _filesDone = progress.Value;
+        _filesTotal = progress.To;
+        Ratio = progress.Ratio;
+
+        this.RaisePropertyChanged(nameof(ProgressText));
+        this.RaisePropertyChanged(nameof(PercentText));
+    }
+
+    private async Task RepairAsync()
+    {
+        if (_report is null || _report.IsHealthy || IsRepairing) return;
+
+        var confirmed = await Dialogs.ConfirmAsync(
+            RepairLabel,
+            DestructiveMessage.Compose(
+                Tr("game.scan_currently_installed_game_performed_confirm_missing"),
+                (RepairSizeLabel, Humanise.Bytes(_report.RepairSize)),
+                (S["gamesetting.files_to_replace"], Issues.Count.ToString("N0", CultureInfo.CurrentCulture)),
+                (S["gameresource.current_game_path"], _registry.Find(_uuid)?.InstallPath)),
+            RepairLabel,
+            CancelLabel).ConfigureAwait(true);
+
+        if (!confirmed) return;
+
+        Stop();
+        _run = new CancellationTokenSource();
+
+        IsRepairing = true;
+        IsRunning = true;
+        Ratio = 0;
+
+        try
+        {
+            await _integrity
+                .RepairAsync(_uuid, _report, new Progress<DownloadState>(OnProgress), _run.Token)
+                .ConfigureAwait(true);
+
+            _toasts.Show(Tr("game.game_installed_successfully"), ToastKind.Success);
+            await _registry.RefreshAsync().ConfigureAwait(true);
+            RequestClose();
+        }
+        catch (OperationCanceledException)
+        {
+
+        }
+        finally
+        {
+            IsRepairing = false;
+            IsRunning = false;
+            RaiseResult();
+        }
+    }
+
+    private void Stop()
+    {
+        _run?.Cancel();
+        _run?.Dispose();
+        _run = null;
+    }
+
+    private void RaiseResult()
+    {
+        this.RaisePropertyChanged(nameof(HasReport));
+        this.RaisePropertyChanged(nameof(IsHealthy));
+        this.RaisePropertyChanged(nameof(IsDamaged));
+        this.RaisePropertyChanged(nameof(FilesCheckedText));
+        this.RaisePropertyChanged(nameof(RepairSizeText));
+        this.RaisePropertyChanged(nameof(ProgressText));
+        this.RaisePropertyChanged(nameof(PercentText));
+    }
+}

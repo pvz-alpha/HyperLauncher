@@ -1,0 +1,130 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <FontFamily x:Key="HlFontFamily">fonts:Inter#Inter, Microsoft YaHei UI, Microsoft YaHei, Microsoft JhengHei UI, Yu Gothic UI, Malgun Gothic, Leelawadee UI, Segoe UI</FontFamily>
+
+  <FontFamily x:Key="HlFontFamilySimplifiedChinese">fonts:Inter#Inter, Microsoft YaHei UI, Microsoft YaHei, Segoe UI</FontFamily>
+  <FontFamily x:Key="HlFontFamilyTraditionalChinese">fonts:Inter#Inter, Microsoft JhengHei UI, Microsoft JhengHei, PMingLiU, Segoe UI</FontFamily>
+  <FontFamily x:Key="HlFontFamilyJapanese">fonts:Inter#Inter, Yu Gothic UI, Yu Gothic, Meiryo UI, Segoe UI</FontFamily>
+  <FontFamily x:Key="HlFontFamilyKorean">fonts:Inter#Inter, Malgun Gothic, Segoe UI</FontFamily>
+  <FontFamily x:Key="HlFontFamilyThai">fonts:Inter#Inter, Leelawadee UI, Leelawadee, Segoe UI</FontFamily>
+
+  <FontFamily x:Key="HlFontFamilyNumeric">fonts:Inter#Inter, Segoe UI</FontFamily>
+
+  <x:Double x:Key="HlFontSizeMicro">10</x:Double>
+  <x:Double x:Key="HlFontSizeCaption">12</x:Double>
+  <x:Double x:Key="HlFontSizeLabel">13</x:Double>
+  <x:Double x:Key="HlFontSizeBody">14</x:Double>
+  <x:Double x:Key="HlFontSizeSectionHeader">16</x:Double>
+  <x:Double x:Key="HlFontSizeActionLabel">16</x:Double>
+  <x:Double x:Key="HlFontSizeNumeric">18</x:Double>
+  <x:Double x:Key="HlFontSizePageTitle">24</x:Double>
+  <x:Double x:Key="HlFontSizeDisplay">24</x:Double>
+
+  <x:Double x:Key="HlLineHeightMicro">14</x:Double>
+  <x:Double x:Key="HlLineHeightCaption">16</x:Double>
+  <x:Double x:Key="HlLineHeightLabel">18</x:Double>
+  <x:Double x:Key="HlLineHeightBody">20</x:Double>
+  <x:Double x:Key="HlLineHeightSectionHeader">22</x:Double>
+  <x:Double x:Key="HlLineHeightNumeric">22</x:Double>
+  <x:Double x:Key="HlLineHeightPageTitle">32</x:Double>
+
+  <FontWeight x:Key="HlFontWeightLight">Light</FontWeight>
+  <FontWeight x:Key="HlFontWeightRegular">Normal</FontWeight>
+  <FontWeight x:Key="HlFontWeightMedium">Medium</FontWeight>
+  <FontWeight x:Key="HlFontWeightSemiBold">SemiBold</FontWeight>
+  <FontWeight x:Key="HlFontWeightBold">Bold</FontWeight>
+
+  <x:Double x:Key="HlLetterSpacingNone">0</x:Double>
+
+  <ControlTheme x:Key="HlTextPageTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizePageTitle}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightPageTitle}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextSectionHeader" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeSectionHeader}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightSectionHeader}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextBody" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeBody}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightBody}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextBodyStrong" TargetType="TextBlock" BasedOn="{StaticResource HlTextBody}">
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextLabel" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeLabel}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightLabel}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextCaption" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeCaption}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightCaption}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextMicro" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeMicro}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightMicro}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextButtonLabel" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeBody}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightBody}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextActionLabel" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeActionLabel}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightSectionHeader}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="MaxLines" Value="2" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextNumeric" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamilyNumeric}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeNumeric}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightNumeric}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontFeatures" Value="+tnum" />
+    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="HlTextNumericSmall" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource HlFontFamilyNumeric}" />
+    <Setter Property="FontSize" Value="{StaticResource HlFontSizeCaption}" />
+    <Setter Property="LineHeight" Value="{StaticResource HlLineHeightCaption}" />
+    <Setter Property="FontWeight" Value="Light" />
+    <Setter Property="FontFeatures" Value="+tnum" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextTertiaryBrush}" />
+  </ControlTheme>
+
+</ResourceDictionary>

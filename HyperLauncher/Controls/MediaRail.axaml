@@ -1,0 +1,117 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:panels="using:HyperLauncher.Views.Panels"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             x:Class="HyperLauncher.Controls.MediaRail"
+             x:DataType="vm:GameHomeViewModel"
+             x:CompileBindings="True"
+             Name="RailControl"
+             HorizontalAlignment="Right"
+             VerticalAlignment="Center"
+             Width="{StaticResource HlMediaRailWidth}"
+             IsVisible="{Binding IsMediaRailVisible}">
+
+  <UserControl.Styles>
+    <Style Selector="Button.media">
+      <Setter Property="Width" Value="54" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="4,0,0,4" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.media:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+    </Style>
+    <Style Selector="Button.dashboard.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay20Brush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border CornerRadius="8,0,0,8"
+          ClipToBounds="True"
+          Background="#4D000000">
+    <StackPanel Margin="0,12" Spacing="10">
+        <ItemsControl ItemsSource="{Binding MediaLinks}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:MediaLink">
+              <Grid Name="MediaTarget"
+                    Width="56"
+                    Height="30"
+                    Background="Transparent"
+                    PointerEntered="OnMediaPointerEntered"
+                    PointerExited="OnMediaPointerExited">
+                <Button Classes="media"
+                        HorizontalAlignment="Right"
+                        Command="{Binding $parent[controls:MediaRail].((vm:GameHomeViewModel)DataContext).OpenLink}"
+                        CommandParameter="{Binding JumpUrl}">
+                  <Grid Width="30" Height="30">
+                    <Path Width="{StaticResource HlIconSizeRail}"
+                          Height="{StaticResource HlIconSizeRail}"
+                          Stretch="Uniform"
+                          Fill="{DynamicResource HlTextPrimaryBrush}"
+                          Data="{Binding IconKey, Converter={x:Static panels:ThemeIcons.Geometry}}"
+                          IsVisible="{Binding HasIcon}" />
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource HlTextSecondaryBrush}"
+                               Text="{Binding Monogram}"
+                               IsVisible="{Binding !HasIcon}" />
+                  </Grid>
+                </Button>
+
+                <Popup PlacementTarget="{Binding #MediaTarget}"
+                       Placement="LeftEdgeAlignedTop"
+                       IsLightDismissEnabled="False"
+                       IsOpen="{Binding IsFlyoutOpen, Mode=TwoWay}">
+                  <Grid ColumnDefinitions="Auto,10"
+                        Background="Transparent"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        PointerEntered="OnFlyoutPointerEntered"
+                        PointerExited="OnFlyoutPointerExited">
+                    <controls:SidebarFlyout Grid.Column="0"
+                                            Item="{Binding Item}" />
+                    <Border Grid.Column="1" Background="Transparent" />
+                  </Grid>
+                </Popup>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Rectangle Width="30"
+                   Height="1"
+                   HorizontalAlignment="Center"
+                   Fill="{DynamicResource HlDividerRailBrush}"
+                   IsVisible="{Binding ShowDashboardSeparator}" />
+
+        <Button Classes="media dashboard"
+                Classes.active="{Binding IsDashboardOpen}"
+                HorizontalAlignment="Right"
+                Command="{Binding ToggleDashboard}"
+                ToolTip.Tip="{Binding DashboardToggleLabel}"
+                ToolTip.Placement="Left"
+                IsVisible="{Binding Dashboard.IsAvailable}">
+          <Path Width="{StaticResource HlIconSizeRail}"
+                Height="{StaticResource HlIconSizeRail}"
+                Stretch="Uniform"
+                Fill="{DynamicResource HlTextPrimaryBrush}"
+                Data="{StaticResource IconDashboardToggle}" />
+        </Button>
+    </StackPanel>
+  </Border>
+</UserControl>

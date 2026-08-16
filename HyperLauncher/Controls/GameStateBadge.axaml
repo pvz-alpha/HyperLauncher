@@ -1,0 +1,70 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:controls="using:HyperLauncher.Controls"
+             x:Class="HyperLauncher.Controls.GameStateBadge"
+             x:DataType="vm:GameTileViewModel"
+             x:CompileBindings="True">
+
+  <Panel>
+
+    <Border IsVisible="{Binding $parent[controls:GameStateBadge].Compact}"
+            MinWidth="20" Height="20"
+            Padding="3,0"
+            CornerRadius="10"
+            BorderThickness="{StaticResource HlBorderThicknessRing}"
+            BorderBrush="{DynamicResource HlSurfaceBrush}"
+            Background="{DynamicResource HlSurfaceStrongBrush}">
+      <Panel>
+        <Viewbox Width="11" Height="11"
+                 Stretch="Uniform"
+                 IsVisible="{Binding !HasProgress}">
+          <Path Data="{Binding BadgeIcon}"
+                Fill="{Binding BadgeFill}"
+                Stroke="{Binding BadgeStroke}"
+                StrokeThickness="{Binding BadgeStrokeThickness}"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                Stretch="None" />
+        </Viewbox>
+        <TextBlock Theme="{StaticResource HlTextMicro}"
+                   FontSize="9"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{Binding Accent}"
+                   Text="{Binding ProgressText}"
+                   IsVisible="{Binding HasProgress}" />
+      </Panel>
+    </Border>
+
+    <Border IsVisible="{Binding $parent[controls:GameStateBadge].Expanded}"
+            Height="24"
+            Padding="8,0,10,0"
+            CornerRadius="{StaticResource HlCornerRadiusPillSmall}"
+            Background="{DynamicResource HlSurfaceStrongBrush}"
+            BorderThickness="{StaticResource HlBorderThicknessThin}"
+            BorderBrush="{DynamicResource HlBorderBrush}">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Viewbox Width="11" Height="11" Stretch="Uniform" VerticalAlignment="Center">
+          <Path Data="{Binding BadgeIcon}"
+                Fill="{Binding BadgeFill}"
+                Stroke="{Binding BadgeStroke}"
+                StrokeThickness="{Binding BadgeStrokeThickness}"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                Stretch="None" />
+        </Viewbox>
+        <TextBlock Theme="{StaticResource HlTextMicro}"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource HlTextSecondaryBrush}"
+                   Text="{Binding BadgeLabel}"
+                   IsVisible="{Binding HasBadgeLabel}" />
+        <TextBlock Theme="{StaticResource HlTextMicro}"
+                   VerticalAlignment="Center"
+                   Foreground="{Binding Accent}"
+                   Text="{Binding ProgressText}"
+                   IsVisible="{Binding HasProgress}" />
+      </StackPanel>
+    </Border>
+  </Panel>
+</UserControl>

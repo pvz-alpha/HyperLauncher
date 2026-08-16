@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.GameSettingsView"
+             x:DataType="vm:GameSettingsViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:GameSettingsViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   Subtitle="{Binding Subtitle}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="560"
+                   MaxWidth="680">
+
+    <StackPanel Spacing="2">
+
+      <TextBlock Classes="dialog-section" Text="{Binding LocationHeader}" Margin="0,0,0,0" />
+
+      <Border Classes="dialog-row" IsVisible="{Binding IsNotInstalled}">
+        <TextBlock Classes="dialog-hint" Text="{Binding NotInstalledText}" />
+      </Border>
+
+      <Border Classes="dialog-row" IsVisible="{Binding IsInstalled}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-mono" Text="{Binding InstallPath}" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="4">
+            <TextBlock Grid.Row="0" Grid.Column="0" Classes="dialog-hint" Text="{Binding VersionText}" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Classes="dialog-hint" Text="{Binding SizeOnDiskLabel}" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding SizeOnDiskText}" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="dialog-inline"
+                    Content="{Binding ChangePathLabel}"
+                    Command="{Binding ChangeInstallPath}" />
+            <Button Classes="dialog-inline"
+                    Content="{Binding OpenFolderLabel}"
+                    Command="{Binding OpenInstallFolder}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="dialog-section" Text="{Binding LaunchHeader}" />
+
+      <Border Classes="dialog-row">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding RenderModeLabel}" />
+          <StackPanel Spacing="6">
+            <RadioButton Classes="dialog"
+                         GroupName="RenderMode"
+                         Content="{Binding VulkanLabel}"
+                         IsChecked="{Binding UseVulkan, Mode=TwoWay}" />
+            <RadioButton Classes="dialog"
+                         GroupName="RenderMode"
+                         Content="{Binding DirectX11Label}"
+                         IsChecked="{Binding UseDirectX11, Mode=TwoWay}" />
+          </StackPanel>
+          <TextBlock Classes="dialog-hint" Text="{Binding RenderModeHint}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="dialog-row">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding ArgumentsLabel}" />
+          <TextBox Classes="dialog"
+                   Text="{Binding LaunchArguments, Mode=TwoWay}"
+                   PlaceholderText="{Binding ArgumentsPlaceholder}"
+                   AutomationProperties.Name="{Binding ArgumentsLabel}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="dialog-row last">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding AutoUpdateLabel}" />
+          <ToggleSwitch Grid.Column="1"
+                        Classes="dialog"
+                        IsChecked="{Binding AutoUpdate, Mode=TwoWay}"
+                        AutomationProperties.Name="{Binding AutoUpdateLabel}" />
+        </Grid>
+      </Border>
+
+      <TextBlock Classes="dialog-section" Text="{Binding MaintenanceHeader}" />
+
+      <Border Classes="dialog-row last">
+        <StackPanel Spacing="10">
+
+          <WrapPanel Orientation="Horizontal">
+            <Button Classes="dialog-inline"
+                    Margin="0,0,8,8"
+                    Content="{Binding VerifyLabel}"
+                    Command="{Binding Verify}"
+                    IsEnabled="{Binding IsInstalled}" />
+            <Button Classes="dialog-inline"
+                    Margin="0,0,8,8"
+                    Content="{Binding RepairLabel}"
+                    Command="{Binding Repair}"
+                    IsEnabled="{Binding IsInstalled}" />
+            <Button Classes="dialog-inline"
+                    Margin="0,0,8,8"
+                    Content="{Binding ShortcutLabel}"
+                    Command="{Binding CreateShortcut}"
+                    IsEnabled="{Binding IsInstalled}" />
+          </WrapPanel>
+
+          <Button Classes="dialog-danger"
+                  HorizontalAlignment="Left"
+                  Content="{Binding UninstallLabel}"
+                  Command="{Binding Uninstall}"
+                  IsEnabled="{Binding IsInstalled}" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </dlg:DialogFrame>
+</UserControl>

@@ -1,0 +1,138 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1192" d:DesignHeight="736"
+             x:Class="HyperLauncher.Views.Pages.AllGamesView">
+
+  <UserControl.Resources>
+
+    <ControlTheme x:Key="GridRow" TargetType="ListBoxItem">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="ListBoxItem">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+  </UserControl.Resources>
+
+  <Border Name="Root"
+          x:DataType="vm:AllGamesViewModel"
+          x:CompileBindings="True"
+          Background="{DynamicResource HlSurfaceBrush}"
+          Padding="40,28,40,24">
+
+  <Grid RowDefinitions="Auto,*">
+
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*" Margin="0,0,0,20">
+
+      <Button Grid.Column="0"
+              Classes="ghost"
+              Margin="0,0,16,0"
+              VerticalAlignment="Center"
+              Content="{Binding Strings.Back}"
+              Command="{Binding GoBack}" />
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <TextBlock Theme="{StaticResource HlTextPageTitle}" Text="{Binding Strings.AllGames}" />
+        <Border Height="22"
+                Padding="8,0"
+                VerticalAlignment="Center"
+                CornerRadius="{StaticResource HlCornerRadiusPillSmall}"
+                Background="{DynamicResource HlControlBackgroundBrush}"
+                IsVisible="{Binding HasGames}">
+          <TextBlock Theme="{StaticResource HlTextMicro}"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource HlTextMutedBrush}"
+                     Text="{Binding Games.Count}" />
+        </Border>
+      </StackPanel>
+
+      <TextBlock Grid.Column="2"
+                 VerticalAlignment="Center"
+                 Margin="20,0,0,0"
+                 HorizontalAlignment="Left"
+                 Theme="{StaticResource HlTextCaption}"
+                 Foreground="{DynamicResource HlTextTertiaryBrush}"
+                 TextTrimming="CharacterEllipsis"
+                 Text="{Binding Strings.DragToReorder}"
+                 IsVisible="{Binding Strings.HasDragHint}" />
+    </Grid>
+
+    <TextBlock Grid.Row="1"
+               Theme="{StaticResource HlTextSectionHeader}"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               Foreground="{DynamicResource HlTextDisabledBrush}"
+               Text="{Binding Strings.Empty}"
+               IsVisible="{Binding !HasGames}" />
+
+    <Panel Grid.Row="1" Name="GridSurface" IsVisible="{Binding HasGames}">
+
+      <ListBox Name="RowList"
+               ItemsSource="{Binding Rows}"
+               ItemContainerTheme="{StaticResource GridRow}"
+               Background="Transparent"
+               BorderThickness="0"
+               Padding="0,0,0,8"
+               SelectionMode="Single"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameGridRowViewModel">
+            <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,0,16">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="16" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameTileViewModel">
+
+                  <controls:GameCard
+                      Width="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).CardWidth}"
+                      QuickActionCommand="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).QuickAction}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <Canvas IsHitTestVisible="False">
+        <Border Name="DropIndicator"
+                IsVisible="False"
+                CornerRadius="2"
+                Background="{DynamicResource HlBorderEmphasisBrush}" />
+      </Canvas>
+    </Panel>
+  </Grid>
+  </Border>
+
+  <UserControl.Styles>
+
+    <Style Selector="Button.ghost">
+      <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
+      <Setter Property="Padding" Value="{StaticResource HlButtonPaddingCompact}" />
+      <Setter Property="MinWidth" Value="{StaticResource HlButtonMinWidth}" />
+      <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="{StaticResource HlFontSizeLabel}" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    </Style>
+
+  </UserControl.Styles>
+</UserControl>

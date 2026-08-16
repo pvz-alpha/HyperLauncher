@@ -1,0 +1,251 @@
+using System.Diagnostics;
+using System.Reactive;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media.Imaging;
+using HyperLauncher.Composition;
+using HyperLauncher.ViewModels;
+using HyperSDK.Abstractions;
+using HyperSDK.Api;
+using ReactiveUI;
+
+namespace HyperLauncher.Controls;
+
+public partial class SidebarFlyout : UserControl
+{
+    public static readonly StyledProperty<SidebarItem?> ItemProperty =
+        AvaloniaProperty.Register<SidebarFlyout, SidebarItem?>(nameof(Item));
+
+    private CancellationTokenSource? _imageLoads;
+    private bool _attached;
+    private Border? _contentRoot;
+
+    public SidebarFlyout()
+    {
+        InitializeComponent();
+        _contentRoot = this.FindControl<Border>("ContentRoot");
+        SetModel(SidebarFlyoutModel.From(null));
+    }
+
+    public SidebarItem? Item
+    {
+        get => GetValue(ItemProperty);
+        set => SetValue(ItemProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ItemProperty) Rebuild();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _attached = true;
+        StartImageLoads();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        CancelImageLoads();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void Rebuild()
+    {
+        CancelImageLoads();
+        SetModel(SidebarFlyoutModel.From(Item));
+        StartImageLoads();
+    }
+
+    private void StartImageLoads()
+    {
+        if (!_attached) return;
+        if (_contentRoot?.DataContext is not SidebarFlyoutModel model) return;
+
+        CancelImageLoads();
+        _imageLoads = new CancellationTokenSource();
+        _ = model.LoadImagesAsync(_imageLoads.Token);
+    }
+
+    private void CancelImageLoads()
+    {
+        if (_imageLoads is null) return;
+
+        _imageLoads.Cancel();
+        _imageLoads.Dispose();
+        _imageLoads = null;
+    }
+
+    private void SetModel(SidebarFlyoutModel model)
+    {
+        Height = model.PreferredHeight;
+        if (_contentRoot is not null) _contentRoot.DataContext = model;
+    }
+
+    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+}
+
+public sealed class SidebarFlyoutModel : ReactiveObject
+{
+    private Bitmap? _picture;
+
+    private SidebarFlyoutModel(SidebarItem item, ILocalizationService loc)
+    {
+        Channel = item.Media?.Trim() ?? "";
+        DisplayType = item.DisplayType ?? SidebarDisplayTypes.Default;
+        JumpUrl = item.JumpUrl;
+        PictureUrl = item.Pic?.Url;
+        PictureDescription = string.IsNullOrWhiteSpace(item.Pic?.Description)
+            ? loc["media.scan_qr"]          
+            : item.Pic!.Description!.Trim();
+        EmptyText = loc["media.no_links"];  
+
+        var labels = new List<SidebarFlyoutLabel>(item.SidebarLabelsOrEmpty.Count);
+        foreach (var label in item.SidebarLabelsOrEmpty)
+        {
+            var content = label.Content?.Trim();
+            if (string.IsNullOrEmpty(content) && string.IsNullOrEmpty(label.PicUrl)) continue;
+            labels.Add(new SidebarFlyoutLabel(content ?? "", label.JumpUrl, label.PicUrl));
+        }
+
+        Labels = labels;
+
+        Open = ReactiveCommand.Create<string?>(url => { SafeLink.Open(url); });
+        Open.ThrownExceptions.Subscribe(static ex => Trace.WriteLine($"[media] open failed: {ex}"));
+    }
+
+    public static SidebarFlyoutModel From(SidebarItem? item) =>
+        new(item ?? new SidebarItem(), Resolve<ILocalizationService>());
+
+    public string Channel { get; }
+
+    public string DisplayType { get; }
+
+    public string? JumpUrl { get; }
+
+    public string? PictureUrl { get; }
+
+    public string PictureDescription { get; }
+
+    public string EmptyText { get; }
+
+    public IReadOnlyList<SidebarFlyoutLabel> Labels { get; }
+
+    public ReactiveCommand<string?, Unit> Open { get; }
+
+    public bool IsGrid => string.Equals(DisplayType, SidebarDisplayTypes.Grid, StringComparison.Ordinal);
+
+    public bool IsList => !IsGrid;
+
+    public bool HasLabels => Labels.Count > 0;
+
+    public bool HasPicture => !string.IsNullOrWhiteSpace(PictureUrl);
+
+    public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
+
+    public bool IsBare => !HasPicture && !HasLabels;
+
+    public bool HasChannelName => Channel.Length > 0;
+
+    public int GridColumns => Labels.Count switch
+    {
+        <= 3 => Math.Max(1, Labels.Count),
+        4 => 2,
+        _ => 3,
+    };
+
+    public double PreferredHeight
+    {
+        get
+        {
+            if (IsGrid)
+            {
+                var rows = (int)Math.Ceiling(Labels.Count / (double)GridColumns);
+                return 16 + (Math.Max(1, rows) * 100);
+            }
+
+            if (IsBare) return 46;
+
+            var pictureHeight = HasPicture ? 178 : 0;
+            var labelsHeight = HasLabels ? Labels.Count * 30 : 0;
+            var gap = HasPicture && HasLabels ? 8 : 0;
+            return 16 + pictureHeight + labelsHeight + gap;
+        }
+    }
+
+    public Bitmap? Picture
+    {
+        get => _picture;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _picture, value);
+            this.RaisePropertyChanged(nameof(HasPictureImage));
+        }
+    }
+
+    public bool HasPictureImage => _picture is not null;
+
+    internal async Task LoadImagesAsync(CancellationToken cancellationToken)
+    {
+
+        var picture = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 272, cancellationToken)
+            .ConfigureAwait(true);
+
+        if (cancellationToken.IsCancellationRequested) return;
+        if (picture is not null) Picture = picture;
+
+        foreach (var label in Labels)
+        {
+            if (cancellationToken.IsCancellationRequested) return;
+            await label.LoadThumbnailAsync(cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    private static T Resolve<T>() where T : notnull =>
+        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+}
+
+public sealed class SidebarFlyoutLabel : ReactiveObject
+{
+    private Bitmap? _thumbnail;
+
+    public SidebarFlyoutLabel(string content, string? jumpUrl, string? pictureUrl)
+    {
+        Content = content;
+        JumpUrl = jumpUrl;
+        PictureUrl = pictureUrl;
+    }
+
+    public string Content { get; }
+
+    public string? JumpUrl { get; }
+
+    public string? PictureUrl { get; }
+
+    public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
+
+    public Bitmap? Thumbnail
+    {
+        get => _thumbnail;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _thumbnail, value);
+            this.RaisePropertyChanged(nameof(HasThumbnail));
+        }
+    }
+
+    public bool HasThumbnail => _thumbnail is not null;
+
+    internal async Task LoadThumbnailAsync(CancellationToken cancellationToken)
+    {
+        var bitmap = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 136, cancellationToken)
+            .ConfigureAwait(true);
+
+        if (bitmap is null || cancellationToken.IsCancellationRequested) return;
+        Thumbnail = bitmap;
+    }
+}

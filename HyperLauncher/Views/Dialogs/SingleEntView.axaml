@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.SingleEntView"
+             x:DataType="vm:SingleEntViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:SingleEntViewModel />
+  </Design.DataContext>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="470"
+                   MaxWidth="600">
+
+    <StackPanel Spacing="4">
+
+      <Border Classes="dialog-row last" IsVisible="{Binding IsEmpty}">
+        <TextBlock Classes="dialog-hint" MinHeight="64" Text="{Binding EmptyText}" />
+      </Border>
+
+      <StackPanel Spacing="4" IsVisible="{Binding HasContent}">
+
+        <Border Classes="dialog-row">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="dialog-hint" Text="{Binding DestinationLabel}" />
+            <TextBlock Classes="dialog-mono" Text="{Binding Destination}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-row last">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="dialog-hint" Text="{Binding ArtworkLabel}" />
+            <TextBlock Classes="dialog-mono" Text="{Binding ArtworkUrl}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-callout warning"
+                Margin="0,12,0,0"
+                IsVisible="{Binding IsBlockedBySignIn}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Grid.Column="0"
+                       Classes="dialog-label"
+                       VerticalAlignment="Center"
+                       Text="{Binding SignInRequiredText}" />
+            <Button Grid.Column="1"
+                    Classes="dialog-inline"
+                    Content="{Binding SignInLabel}"
+                    Command="{Binding SignIn}" />
+          </Grid>
+        </Border>
+
+      </StackPanel>
+    </StackPanel>
+
+    <dlg:DialogFrame.Footer>
+      <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+        <Button Classes="dialog-secondary"
+                Content="{Binding CloseTooltip}"
+                Command="{Binding CloseCommand}" />
+        <Button Classes="dialog-primary"
+                Content="{Binding OpenLabel}"
+                Command="{Binding Open}"
+                IsEnabled="{Binding CanOpen}"
+                IsVisible="{Binding HasContent}" />
+      </StackPanel>
+    </dlg:DialogFrame.Footer>
+  </dlg:DialogFrame>
+</UserControl>
