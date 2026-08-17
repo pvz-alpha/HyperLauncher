@@ -10,6 +10,8 @@ public interface ISettingsService
         Func<LauncherSettings, LauncherSettings> mutate,
         CancellationToken cancellationToken = default);
 
+    Task FlushAsync(CancellationToken cancellationToken = default);
+
     GameSettings GetGame(string uuid);
 
     IObservable<GameSettings> GameChanged { get; }

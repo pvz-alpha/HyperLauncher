@@ -328,7 +328,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public bool ShowDynamicWallpaper => HasVideo && IsDynamicWallpaper && !IsMotionReduced;
+    public bool ShowDynamicWallpaper => HasVideo && IsDynamicWallpaper;
 
     public string? BackgroundVideoSource => ShowDynamicWallpaper ? _availableVideoSource : null;
 
@@ -349,8 +349,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         private set
         {
             this.RaiseAndSetIfChanged(ref _isMotionReduced, value);
-            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
-            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
         }
     }
 

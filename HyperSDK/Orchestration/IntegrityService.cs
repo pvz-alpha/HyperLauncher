@@ -52,7 +52,7 @@ public sealed class IntegrityService : IIntegrityService
         var manifest = await LoadManifestAsync(uuid, root, cancellationToken).ConfigureAwait(false);
         if (manifest is null || manifest.Count == 0) return new IntegrityReport { Uuid = uuid };
 
-        var installer = new GameInstaller(new LocalFileDownloader(), null, _host.Options.Installer);
+        var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
 
         var report = await installer
             .VerifyAsync(
@@ -96,7 +96,7 @@ public sealed class IntegrityService : IIntegrityService
                           $"No content source is configured, so '{uuid}' cannot be repaired.");
 
         using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
-        var installer = new GameInstaller(downloader, null, _host.Options.Installer);
+        var installer = new GameInstaller(downloader, null, _host.CreateInstallerOptions());
 
         var result = await installer
             .RepairAsync(

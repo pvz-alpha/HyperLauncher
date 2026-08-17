@@ -426,7 +426,9 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<MediaFileCache>(),
             Resolve<DiskResponseCache>(),
             Resolve<BootstrapContext>(),
-            this),
+            this,
+            Resolve<IRunAtLoginService>(),
+            Resolve<IToastService>()),
 
         AppDialog.GameSettings => new GameSettingsViewModel(
             _dialogs,

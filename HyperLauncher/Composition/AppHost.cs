@@ -39,6 +39,8 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(), sp.GetRequiredService<ITelemetry>()));
         services.AddSingleton<IShortcutService>(sp =>
             new ShortcutService(sp.GetRequiredService<ITelemetry>()));
+        services.AddSingleton<IRunAtLoginService>(sp =>
+            new WindowsRunAtLoginService(sp.GetRequiredService<ITelemetry>()));
 
         services.AddSingleton<ISettingsService>(sp => new SettingsService(
             sp.GetRequiredService<BootstrapContext>(), importOfficialOnFirstRun: true));
@@ -88,7 +90,12 @@ public static class AppHost
             localization: sp.GetRequiredService<ILocalizationService>(),
             telemetry: sp.GetRequiredService<ITelemetry>()));
 
-        services.AddSingleton<DownloadHost>(_ => new DownloadHost(null));
+        services.AddSingleton<DownloadHost>(sp =>
+        {
+            var host = new DownloadHost();
+            host.BindSettings(sp.GetRequiredService<ISettingsService>());
+            return host;
+        });
 
         services.AddSingleton<IGameContentResolver>(sp => new LiveGameContentResolver(
             sp.GetRequiredService<HttpClient>(),

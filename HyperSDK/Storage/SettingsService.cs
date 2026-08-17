@@ -204,8 +204,8 @@ public sealed class SettingsService : ISettingsService, IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-
                 lock (_gate) _dirty = true;
+                throw;
             }
             catch
             {

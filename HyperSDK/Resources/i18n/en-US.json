@@ -673,6 +673,7 @@
   "settings.general.auto_update_launcher": "Update the launcher automatically",
   "settings.general.clear_cache": "Clear Cache",
   "settings.launcher_info": "About",
+  "settings.run_at_login_failed": "Could not change the run-at-login setting. Check system permissions.",
   "settings.saved": "Settings saved",
   "settings.tab.about": "About",
   "settings.tab.appearance": "Appearance",

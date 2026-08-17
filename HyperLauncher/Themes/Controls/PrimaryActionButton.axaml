@@ -193,6 +193,10 @@
       <Style Selector="^:kind-accent /template/ Border#PART_Accent">
         <Setter Property="IsVisible" Value="True" />
       </Style>
+      <Style Selector="^:kind-accent /template/ Border#PART_Root">
+        <Setter Property="Background"
+                Value="{Binding $parent[ctl:ActionPillButton].AccentBrush}" />
+      </Style>
 
       <Style Selector="^:kind-progress">
         <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />

@@ -3,16 +3,16 @@ using System.Reactive;
 using System.Reactive.Disposables;
 using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Content;
+using HyperSDK.Orchestration;
 using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
+public sealed class LauncherSettingsViewModel : DialogViewModelBase
 {
     private const long BytesPerMegabyte = 1024L * 1024L;
 
@@ -22,7 +22,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
     private readonly DiskResponseCache _responseCache;
     private readonly BootstrapContext _bootstrap;
     private readonly IDialogPlatform _platform;
-    private readonly Subject<Unit> _numericChanged = new();
+    private readonly IRunAtLoginService _runAtLoginService;
+    private readonly IToastService _toasts;
 
     private bool _applying;
 
@@ -33,7 +34,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
     private double _speedLimitMegabytes = 10;
     private bool _closeToTray;
     private bool _runAtLogin;
-    private bool _autoUpdateLauncher = true;
+    private bool _runAtLoginBusy;
     private bool _immersionMode;
     private bool _reduceMotion;
     private bool _dynamicWallpaper = true;
@@ -48,7 +49,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         MediaFileCache mediaCache,
         DiskResponseCache responseCache,
         BootstrapContext bootstrap,
-        IDialogPlatform platform)
+        IDialogPlatform platform,
+        IRunAtLoginService runAtLoginService,
+        IToastService toasts)
         : base(dialogs, localization)
     {
         _settings = settings;
@@ -57,6 +60,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         _responseCache = responseCache;
         _bootstrap = bootstrap;
         _platform = platform;
+        _runAtLoginService = runAtLoginService;
+        _toasts = toasts;
 
         Languages = localization.Available;
         ReadFrom(settings.Launcher);
@@ -76,7 +81,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<MediaFileCache>(),
             AppHost.GetForDesign<DiskResponseCache>(),
             AppHost.GetForDesign<BootstrapContext>(),
-            NullDialogPlatform.Instance)
+            NullDialogPlatform.Instance,
+            AppHost.GetForDesign<IRunAtLoginService>(),
+            AppHost.GetForDesign<IToastService>())
     {
     }
 
@@ -129,11 +136,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
 
     public string EffectiveInstallRoot =>
         string.IsNullOrWhiteSpace(InstallRoot)
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "HyperLauncher",
-                "Games")
-            : InstallRoot;
+            ? InstallLocations.DefaultParentRoot
+            : Path.GetFullPath(InstallRoot);
 
     public ReactiveCommand<Unit, Unit> BrowseInstallRoot { get; }
 
@@ -155,7 +159,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(ConcurrencyValue));
             this.RaisePropertyChanged(nameof(ConcurrencyText));
 
-            if (!_applying) _numericChanged.OnNext(Unit.Default);
+            if (!_applying) PersistDownloadSettings();
         }
     }
 
@@ -179,7 +183,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsSpeedLimited));
             this.RaisePropertyChanged(nameof(SpeedLimitText));
 
-            if (!_applying) _numericChanged.OnNext(Unit.Default);
+            if (!_applying) PersistDownloadSettings();
         }
     }
 
@@ -196,7 +200,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             this.RaiseAndSetIfChanged(ref _speedLimitMegabytes, rounded);
             this.RaisePropertyChanged(nameof(SpeedLimitText));
 
-            if (!_applying) _numericChanged.OnNext(Unit.Default);
+            if (!_applying) PersistDownloadSettings();
         }
     }
 
@@ -212,8 +216,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
     public string RunAtLoginLabel => S["settings.common.auto_startup"];
 
     public string RunAtLoginHint => S["settings.common.starter_run_automatically_after_machine_turned"];
-
-    public string AutoUpdateLabel => S["settings.common.auto_update_launcher"];
 
     public bool CloseToTray
     {
@@ -243,22 +245,21 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         set
         {
             if (_runAtLogin == value) return;
+
+            var previous = _runAtLogin;
             this.RaiseAndSetIfChanged(ref _runAtLogin, value);
 
-            if (!_applying) Persist(s => s with { RunAtLogin = value });
+            if (_applying) return;
+
+            IsRunAtLoginBusy = true;
+            _ = ApplyRunAtLoginAsync(previous, value);
         }
     }
 
-    public bool AutoUpdateLauncher
+    public bool IsRunAtLoginBusy
     {
-        get => _autoUpdateLauncher;
-        set
-        {
-            if (_autoUpdateLauncher == value) return;
-            this.RaiseAndSetIfChanged(ref _autoUpdateLauncher, value);
-
-            if (!_applying) Persist(s => s with { AutoUpdateLauncher = value });
-        }
+        get => _runAtLoginBusy;
+        private set => this.RaiseAndSetIfChanged(ref _runAtLoginBusy, value);
     }
 
     public string ImmersionLabel => S["settings.common.immersion_mode"];
@@ -347,25 +348,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             .Subscribe(ReadFrom)
             .DisposeWith(disposables);
 
-        _numericChanged
-            .Throttle(TimeSpan.FromMilliseconds(250), RxSchedulers.TaskpoolScheduler)
-            .SelectMany(_ => Observable.FromAsync(ct => _settings.UpdateLauncherAsync(
-                s => s with
-                {
-                    MaxParallelDownloads = MaxParallelDownloads,
-                    DownloadSpeedLimit = IsSpeedLimited ? (long)(SpeedLimitMegabytes * BytesPerMegabyte) : 0,
-                },
-                ct)))
-            .Subscribe(static _ => { }, static _ => { })
-            .DisposeWith(disposables);
-
         Observable.FromAsync(MeasureCacheAsync)
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .Subscribe(SetCacheSize, static _ => { })
             .DisposeWith(disposables);
     }
-
-    public void Dispose() => _numericChanged.Dispose();
 
     private void SetCacheSize(long bytes)
     {
@@ -391,7 +378,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
 
             CloseToTray = settings.CloseToTray;
             RunAtLogin = settings.RunAtLogin;
-            AutoUpdateLauncher = settings.AutoUpdateLauncher;
             ImmersionMode = settings.ImmersionMode;
             ReduceMotion = settings.ReduceMotion;
             DynamicWallpaper = settings.DynamicWallpaper;
@@ -406,6 +392,60 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
 
     private void Persist(Func<LauncherSettings, LauncherSettings> mutate) =>
         _ = _settings.UpdateLauncherAsync(mutate);
+
+    private void PersistDownloadSettings() =>
+        Persist(s => s with
+        {
+            MaxParallelDownloads = MaxParallelDownloads,
+            DownloadSpeedLimit = IsSpeedLimited ? (long)(SpeedLimitMegabytes * BytesPerMegabyte) : 0,
+        });
+
+    private async Task ApplyRunAtLoginAsync(bool previous, bool value)
+    {
+        try
+        {
+            await _settings.UpdateLauncherAsync(s => s with { RunAtLogin = value }).ConfigureAwait(true);
+            await _settings.FlushAsync().ConfigureAwait(true);
+            _runAtLoginService.SetEnabled(value);
+        }
+        catch
+        {
+            try
+            {
+                _runAtLoginService.SetEnabled(previous);
+            }
+            catch
+            {
+                // 注册服务已经记录错误，继续恢复持久设置和界面状态。
+            }
+
+            try
+            {
+                await _settings.UpdateLauncherAsync(s => s with { RunAtLogin = previous }).ConfigureAwait(true);
+                await _settings.FlushAsync().ConfigureAwait(true);
+            }
+            catch
+            {
+                // 设置服务保留脏状态，退出时仍会再次尝试写入。
+            }
+
+            _applying = true;
+            try
+            {
+                this.RaiseAndSetIfChanged(ref _runAtLogin, previous, nameof(RunAtLogin));
+            }
+            finally
+            {
+                _applying = false;
+            }
+
+            _toasts.Show(Tr("settings.run_at_login_failed"), ToastKind.Error);
+        }
+        finally
+        {
+            IsRunAtLoginBusy = false;
+        }
+    }
 
     private async Task BrowseInstallRootAsync()
     {

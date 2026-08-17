@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reactive.Subjects;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
+using HyperSDK.Orchestration;
 
 namespace HyperSDK.Games;
 
@@ -182,7 +183,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                 yield return (recorded, InstallOrigin.Recorded);
         }
 
-        var installRoot = _settings.Launcher.InstallRoot;
+        var installRoot = InstallLocations.ParentRoot(_settings, _bootstrap);
         if (!string.IsNullOrWhiteSpace(installRoot))
         {
             foreach (var directory in Children(installRoot))

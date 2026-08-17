@@ -19,8 +19,8 @@ public sealed record LauncherSettings
     public long DownloadSpeedLimit { get; init; }
 
     public bool CloseToTray { get; init; }
+
     public bool RunAtLogin { get; init; }
-    public bool AutoUpdateLauncher { get; init; } = true;
 
     public bool ImmersionMode { get; init; }
 

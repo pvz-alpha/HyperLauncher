@@ -21,6 +21,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly TokenBucket _bucket;
+    private readonly DownloadTransferBudget? _transferBudget;
     private readonly IntegrityVerifier _verifier = new();
 
     private volatile CancellationTokenSource? _stopSource;
@@ -38,11 +39,23 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
     }
 
     public DownloadEngine(HttpClient http, DownloadEngineOptions? options = null)
-        : this(http, options ?? new DownloadEngineOptions(), ownsHttp: false)
+        : this(http, options ?? new DownloadEngineOptions(), ownsHttp: false, transferBudget: null)
     {
     }
 
-    private DownloadEngine(HttpClient http, DownloadEngineOptions options, bool ownsHttp)
+    internal DownloadEngine(
+        HttpClient http,
+        DownloadEngineOptions options,
+        DownloadTransferBudget transferBudget)
+        : this(http, options, ownsHttp: false, transferBudget)
+    {
+    }
+
+    private DownloadEngine(
+        HttpClient http,
+        DownloadEngineOptions options,
+        bool ownsHttp,
+        DownloadTransferBudget? transferBudget = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(options);
@@ -51,7 +64,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         _options = options.Clone();
         _http = http;
         _ownsHttp = ownsHttp;
-        _bucket = new TokenBucket(_options.SpeedLimitBytesPerSecond);
+        _transferBudget = transferBudget;
+        _bucket = transferBudget is null ? new TokenBucket(_options.SpeedLimitBytesPerSecond) : null!;
     }
 
     public static SocketsHttpHandler CreateHandler(DownloadEngineOptions options)
@@ -84,13 +98,16 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
     public long SpeedLimitBytesPerSecond
     {
-        get => _bucket.BytesPerSecond;
+        get => _transferBudget?.SpeedLimitBytesPerSecond ?? _bucket.BytesPerSecond;
         set
         {
             _options.SpeedLimitBytesPerSecond = value;
-            _bucket.SetLimit(value);
+            if (_transferBudget is null) _bucket.SetLimit(value);
+            else _transferBudget.SpeedLimitBytesPerSecond = value;
         }
     }
+
+    internal DownloadTransferBudget? TransferBudget => _transferBudget;
 
     public IIntegrityVerifier Verifier => _verifier;
 
@@ -471,6 +488,10 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
     private async Task AttemptAsync(PlannedFile file, ProgressPump pump, RunState state, TransferContext ctx)
     {
+        using var transferSlot = _transferBudget is null
+            ? null
+            : await _transferBudget.AcquireTransferSlotAsync(ctx.Combined).ConfigureAwait(false);
+
         var item = file.Item;
 
         if (item.Size == 0)
@@ -638,10 +659,16 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                     {
                         attemptCts.CancelAfter(_options.StallTimeout);
 
-                        var allowed = await _bucket.AcquireAtMostAsync(bufferSize, token).ConfigureAwait(false);
+                        var allowed = _transferBudget is null
+                            ? await _bucket.AcquireAtMostAsync(bufferSize, token).ConfigureAwait(false)
+                            : await _transferBudget.AcquireBytesAsync(bufferSize, token).ConfigureAwait(false);
                         var read = await body.ReadAsync(buffer.AsMemory(0, allowed), token).ConfigureAwait(false);
 
-                        if (read < allowed) _bucket.Return(allowed - read);
+                        if (read < allowed)
+                        {
+                            if (_transferBudget is null) _bucket.Return(allowed - read);
+                            else _transferBudget.ReturnBytes(allowed - read);
+                        }
                         if (read == 0) break;
 
                         await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);

@@ -113,18 +113,9 @@
           </StackPanel>
           <ToggleSwitch Grid.Column="1"
                         Classes="dialog"
+                        IsEnabled="{Binding !IsRunAtLoginBusy}"
                         IsChecked="{Binding RunAtLogin, Mode=TwoWay}"
                         AutomationProperties.Name="{Binding RunAtLoginLabel}" />
-        </Grid>
-      </Border>
-
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding AutoUpdateLabel}" />
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsChecked="{Binding AutoUpdateLauncher, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding AutoUpdateLabel}" />
         </Grid>
       </Border>
 

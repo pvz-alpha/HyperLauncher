@@ -25,8 +25,10 @@ public sealed class AboutViewModel : DialogViewModelBase
         _platform = platform;
 
         CopyDeviceInfo = ReactiveCommand.CreateFromTask(CopyDeviceInfoAsync);
-        OpenPrivacyPolicy = ReactiveCommand.Create(() => _platform.OpenUrl(PrivacyPolicyUri));
-        OpenTermsOfService = ReactiveCommand.Create(() => _platform.OpenUrl(TermsOfServiceUri));
+        OpenPrivacyPolicy = ReactiveCommand.Create(() =>
+            _platform.OpenUrl(new Uri("https://user.hypergryph.com/protocol/plain/launcher/privacy")));
+        OpenTermsOfService = ReactiveCommand.Create(() =>
+            _platform.OpenUrl(new Uri("https://user.hypergryph.com/protocol/plain/launcher/service")));
         OpenLicence = ReactiveCommand.Create<string>(url => _platform.OpenUrl(new Uri(url)));
         OpenLogFolder = ReactiveCommand.Create(() => _platform.OpenFolder(LogDirectory));
     }
@@ -46,13 +48,11 @@ public sealed class AboutViewModel : DialogViewModelBase
 
     public string VersionValue => Fill("about.current_version", _bootstrap.LauncherVersion);
 
-    public string UpToDateText => S["about.latest_version"];
-
     public string AgreementHeader => S["about.agreement"];
 
-    public string PrivacyPolicyText => S["about.msg_claunche_2"];
+    public string PrivacyPolicyText => S["about.msg_claunche"];
 
-    public string TermsOfServiceText => S["about.msg_claunche_4"];
+    public string TermsOfServiceText => S["about.msg_claunche_3"];
 
     public string LauncherInfoHeader => S["about.devinfo.launcher_information"];
 
@@ -96,10 +96,6 @@ public sealed class AboutViewModel : DialogViewModelBase
         new("Inter", "SIL Open Font License 1.1", "https://github.com/rsms/inter/blob/master/LICENSE.txt"),
         new("HDiffPatch", "MIT", "https://github.com/sisong/HDiffPatch/blob/master/LICENSE"),
     ];
-
-    public Uri PrivacyPolicyUri { get; } = new("https://user.hypergryph.com/privacy");
-
-    public Uri TermsOfServiceUri { get; } = new("https://user.hypergryph.com/protocol");
 
     public ReactiveCommand<Unit, Unit> CopyDeviceInfo { get; }
 

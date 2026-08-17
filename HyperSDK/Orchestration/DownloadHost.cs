@@ -1,3 +1,5 @@
+using System.Reactive.Disposables;
+using System.Reactive.Linq;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
 using HyperSDK.Install;
@@ -24,7 +26,9 @@ public sealed record OrchestrationOptions
 public sealed class DownloadHost : IDisposable
 {
     private readonly bool _ownsHttp;
-    private long _speedLimit;
+    private readonly Lock _liveGate = new();
+    private readonly DownloadTransferBudget _transferBudget;
+    private readonly SerialDisposable _settingsSubscription = new();
     private bool _disposed;
 
     public DownloadHost(OrchestrationOptions? options = null)
@@ -34,7 +38,9 @@ public sealed class DownloadHost : IDisposable
 
         _ownsHttp = Options.HttpClient is null;
         Http = Options.HttpClient ?? DownloadEngine.CreateHttpClient(Options.Download);
-        _speedLimit = Options.Download.SpeedLimitBytesPerSecond;
+        _transferBudget = new DownloadTransferBudget(
+            Options.Download.MaxConcurrentFiles,
+            Options.Download.SpeedLimitBytesPerSecond);
     }
 
     public OrchestrationOptions Options { get; }
@@ -43,42 +49,127 @@ public sealed class DownloadHost : IDisposable
 
     public long SpeedLimitBytesPerSecond
     {
-        get => Interlocked.Read(ref _speedLimit);
+        get
+        {
+            lock (_liveGate) return _transferBudget.SpeedLimitBytesPerSecond;
+        }
         set
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(value);
-            Interlocked.Exchange(ref _speedLimit, value);
+            lock (_liveGate) _transferBudget.SpeedLimitBytesPerSecond = value;
+        }
+    }
+
+    public int MaxParallelDownloads
+    {
+        get
+        {
+            lock (_liveGate) return _transferBudget.MaxParallelDownloads;
+        }
+        set
+        {
+            lock (_liveGate) _transferBudget.MaxParallelDownloads = value;
+        }
+    }
+
+    internal DownloadTransferBudget TransferBudget => _transferBudget;
+
+    public void BindSettings(ISettingsService settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        lock (_liveGate) ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var initialGate = new Lock();
+        var observed = false;
+        var subscription = settings.LauncherChanged.Subscribe(value =>
+        {
+            lock (initialGate)
+            {
+                observed = true;
+                ApplySettings(value);
+            }
+        });
+
+        var snapshot = settings.Launcher;
+        lock (initialGate)
+        {
+            if (!observed) ApplySettings(snapshot);
+        }
+
+        _settingsSubscription.Disposable = subscription;
+    }
+
+    public void ApplySettings(LauncherSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        lock (_liveGate)
+        {
+            if (_disposed) return;
+
+            var maxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);
+            var speedLimit = Math.Max(0, settings.DownloadSpeedLimit);
+
+            if (_transferBudget.MaxParallelDownloads != maxParallelDownloads)
+                _transferBudget.MaxParallelDownloads = maxParallelDownloads;
+
+            if (_transferBudget.SpeedLimitBytesPerSecond != speedLimit)
+                _transferBudget.SpeedLimitBytesPerSecond = speedLimit;
         }
     }
 
     public DownloadEngine CreateEngine(Action<string>? log = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_liveGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var options = Options.Download.Clone();
-        options.SpeedLimitBytesPerSecond = SpeedLimitBytesPerSecond;
-        if (log is not null) options.Log = log;
+            var options = Options.Download.Clone();
+            options.MaxConcurrentFiles = _transferBudget.MaxParallelDownloads;
+            options.SpeedLimitBytesPerSecond = _transferBudget.SpeedLimitBytesPerSecond;
+            if (log is not null) options.Log = log;
 
-        return new DownloadEngine(Http, options);
+            return new DownloadEngine(Http, options, _transferBudget);
+        }
     }
 
     public EngineFileDownloader CreateFileDownloader(string sessionDirectory)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_liveGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var options = Options.Download.Clone();
-        options.SpeedLimitBytesPerSecond = SpeedLimitBytesPerSecond;
+            var options = Options.Download.Clone();
+            options.SpeedLimitBytesPerSecond = _transferBudget.SpeedLimitBytesPerSecond;
 
-        return new EngineFileDownloader(
-            Http, sessionDirectory, options, Math.Max(1, Options.Installer.DownloadConcurrency));
+            return new EngineFileDownloader(
+                Http,
+                sessionDirectory,
+                options,
+                _transferBudget.MaxParallelDownloads,
+                _transferBudget);
+        }
+    }
+
+    public InstallerOptions CreateInstallerOptions()
+    {
+        lock (_liveGate)
+        {
+            return Options.Installer with { DownloadConcurrency = _transferBudget.MaxParallelDownloads };
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_liveGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+
+        _settingsSubscription.Dispose();
         if (_ownsHttp) Http.Dispose();
     }
+
 }
 
 internal static class TransferPlan
@@ -134,6 +225,9 @@ public static class InstallLocations
 
     public const string TransfersDirectoryName = "transfers";
 
+    public static string DefaultParentRoot =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Games"));
+
     public static string PreDownloadStagingRoot(string installRoot) =>
         Path.Combine(InstallPaths.StateDirectory(installRoot), PreDownloadDirectoryName);
 
@@ -169,9 +263,7 @@ public static class InstallLocations
     {
         if (settings?.Launcher.InstallRoot is { Length: > 0 } configured) return Path.GetFullPath(configured);
 
-        return bootstrap?.DataDirectory is { Length: > 0 } dir
-            ? Path.Combine(Path.GetFullPath(dir), "Games")
-            : null;
+        return DefaultParentRoot;
     }
 
     public static IReadOnlyList<string> DiscoverRoots(

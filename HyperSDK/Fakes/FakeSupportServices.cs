@@ -27,6 +27,8 @@ public sealed class FakeSettingsService : ISettingsService
         return Task.CompletedTask;
     }
 
+    public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     public GameSettings GetGame(string uuid) =>
         _games.GetOrAdd(uuid, static id => new GameSettings { Uuid = id });
 

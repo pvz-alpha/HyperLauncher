@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using HyperSDK.Download;
 using HyperSDK.Install;
 using HyperSDK.Models;
@@ -11,13 +10,14 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
     private readonly bool _ownsHttp;
     private readonly DownloadEngineOptions _template;
     private readonly string _sessionDirectory;
-    private readonly int _concurrency;
-    private readonly ConcurrentDictionary<DownloadEngine, byte> _live = new();
+    private readonly DownloadTransferBudget _transferBudget;
+    private readonly Lock _liveGate = new();
+    private readonly HashSet<DownloadEngine> _live = new(ReferenceEqualityComparer.Instance);
 
-    private long _speedLimit;
     private int _stop;
     private bool _clearOnStop;
-    private bool _disposed;
+    private int _disposed;
+    private bool _closed;
 
     private const int StopNone = 0;
     private const int StopPause = 1;
@@ -29,6 +29,27 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
         DownloadEngineOptions? options = null,
         int concurrency = 4,
         bool ownsHttp = false)
+        : this(http, sessionDirectory, options, concurrency, ownsHttp, transferBudget: null)
+    {
+    }
+
+    internal EngineFileDownloader(
+        HttpClient http,
+        string sessionDirectory,
+        DownloadEngineOptions options,
+        int concurrency,
+        DownloadTransferBudget transferBudget)
+        : this(http, sessionDirectory, options, concurrency, ownsHttp: false, transferBudget)
+    {
+    }
+
+    private EngineFileDownloader(
+        HttpClient http,
+        string sessionDirectory,
+        DownloadEngineOptions? options,
+        int concurrency,
+        bool ownsHttp,
+        DownloadTransferBudget? transferBudget)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionDirectory);
@@ -38,33 +59,30 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
         _ownsHttp = ownsHttp;
         _template = options ?? new DownloadEngineOptions();
         _sessionDirectory = Path.GetFullPath(sessionDirectory);
-        _concurrency = concurrency;
-        _speedLimit = _template.SpeedLimitBytesPerSecond;
+        _transferBudget = transferBudget ?? new DownloadTransferBudget(
+            concurrency,
+            _template.SpeedLimitBytesPerSecond);
     }
 
     public long SpeedLimitBytesPerSecond
     {
-        get => Interlocked.Read(ref _speedLimit);
-        set
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(value);
-            Interlocked.Exchange(ref _speedLimit, value);
-            var share = PerEngineLimit(value);
-            foreach (var engine in _live.Keys) engine.SpeedLimitBytesPerSecond = share;
-        }
+        get => _transferBudget.SpeedLimitBytesPerSecond;
+        set => _transferBudget.SpeedLimitBytesPerSecond = value;
     }
+
+    internal DownloadTransferBudget TransferBudget => _transferBudget;
 
     public void Pause()
     {
         Interlocked.CompareExchange(ref _stop, StopPause, StopNone);
-        foreach (var engine in _live.Keys) engine.Pause();
+        foreach (var engine in SnapshotLive()) engine.Pause();
     }
 
     public void Cancel(bool deletePartialFiles = false)
     {
         _clearOnStop = deletePartialFiles;
         Interlocked.Exchange(ref _stop, StopCancel);
-        foreach (var engine in _live.Keys) engine.Cancel(deletePartialFiles);
+        foreach (var engine in SnapshotLive()) engine.Cancel(deletePartialFiles);
     }
 
     public void Rearm()
@@ -79,7 +97,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
         FileDownloadRequest request, IProgress<long>? bytesDelta, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
 
         if (IsStopped) throw new OperationCanceledException("The download was stopped before this file started.");
@@ -89,7 +107,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
                    ?? throw new FileDownloadException($"'{destination}' has no parent directory.");
 
         var options = _template.Clone();
-        options.SpeedLimitBytesPerSecond = PerEngineLimit(SpeedLimitBytesPerSecond);
+        options.SpeedLimitBytesPerSecond = 0;
         options.MaxConcurrentFiles = 1;
 
         var session = new DownloadSession
@@ -111,11 +129,11 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
 
         if (!request.AllowResume) ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
 
-        var engine = new DownloadEngine(_http, options);
-        _live[engine] = 0;
+        var engine = new DownloadEngine(_http, options, _transferBudget);
 
         try
         {
+            AddLive(engine);
 
             ApplyPendingStop(engine);
 
@@ -141,7 +159,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
         }
         finally
         {
-            _live.TryRemove(engine, out _);
+            RemoveLive(engine);
             engine.Dispose();
         }
 
@@ -171,9 +189,6 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
         }
     }
 
-    private long PerEngineLimit(long aggregate) =>
-        aggregate <= 0 ? 0 : Math.Max(1, aggregate / _concurrency);
-
     private static string Describe(FileDownloadRequest request, DownloadResult result)
     {
         var name = request.RelativePath ?? request.Source.AbsoluteUri;
@@ -197,11 +212,39 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        foreach (var engine in _live.Keys) engine.Cancel();
+        foreach (var engine in CloseLive()) engine.Cancel();
         if (_ownsHttp) _http.Dispose();
+    }
+
+    private void AddLive(DownloadEngine engine)
+    {
+        lock (_liveGate)
+        {
+            if (_closed) throw new ObjectDisposedException(nameof(EngineFileDownloader));
+            _live.Add(engine);
+        }
+    }
+
+    private void RemoveLive(DownloadEngine engine)
+    {
+        lock (_liveGate) _live.Remove(engine);
+    }
+
+    private DownloadEngine[] SnapshotLive()
+    {
+        lock (_liveGate) return [.. _live];
+    }
+
+    private DownloadEngine[] CloseLive()
+    {
+        lock (_liveGate)
+        {
+            if (_closed) return [];
+            _closed = true;
+            return [.. _live];
+        }
     }
 
     private sealed class ByteDeltaAdapter(IProgress<long>? sink) : IProgress<DownloadState>

@@ -878,6 +878,7 @@ public static class L
     {
         public const string CommonSetting = "settings.common_setting";
         public const string LauncherInfo = "settings.launcher_info";
+        public const string RunAtLoginFailed = "settings.run_at_login_failed";
         public const string Saved = "settings.saved";
 
         public static class About

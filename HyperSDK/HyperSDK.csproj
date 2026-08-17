@@ -18,4 +18,8 @@
     <EmbeddedResource Include="Resources\i18n\*.json" LogicalName="HyperSDK.i18n.%(Filename).json" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="HyperSDK.Tests" />
+  </ItemGroup>
+
 </Project>

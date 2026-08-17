@@ -1,6 +1,6 @@
 # AGENTS.md - HyperLauncher 接手说明
 
-本文档面向后续接手项目的 AI 和开发者。它描述的是 2026-08-17 的代码与实测状态，不是早期规划。不要根据旧交接文档推断完成度，也不要仅凭能够编译就宣布功能完成。
+本文档面向后续接手项目的 AI 和开发者。它描述的是 2026-08-18 的代码与实测状态，不是早期规划。不要根据旧交接文档推断完成度，也不要仅凭能够编译就宣布功能完成。
 
 ## 1. 信息优先级
 
@@ -31,7 +31,7 @@ dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-当前单元测试主要覆盖游戏能力、启动命令行构造与媒体缓存，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+当前单元测试主要覆盖游戏能力、启动命令行构造、媒体缓存、默认安装目录、下载设置与开机注册逻辑，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -44,7 +44,8 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 ### 启动和依赖注入
 
 - `HyperLauncher/Program.cs`：FFmpeg 初始化、单实例门禁和 Avalonia 启动。
-- `HyperLauncher/App.axaml.cs`：构建服务、加载设置、创建主窗口并触发账号/游戏刷新。
+- `HyperLauncher/App.axaml.cs`：构建服务、加载设置、创建主窗口、初始化托盘并触发账号/游戏刷新。
+- `HyperLauncher/Services/TrayLifecycleService.cs`：关闭到托盘、托盘菜单、双击恢复和第二实例唤醒。
 - `HyperLauncher/Composition/LauncherBootstrap.cs`：数据目录、设备 ID、渠道和启动器身份。
 - `HyperLauncher/Composition/AppHost.cs`：所有真实服务的显式 DI 工厂。
 
@@ -72,7 +73,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
-- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数、能力门禁与媒体缓存边界。
+- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数、能力门禁、媒体缓存、默认安装目录、下载设置与开机注册边界。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
 
@@ -113,7 +114,7 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 主按钮状态编排、下载/安装/校验/修复服务链。
 - 国内账号密码和短信验证码接口、会话恢复和 DPAPI 存储。
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
-- 设置、消息、个人中心、角色看板及多种操作对话框。
+- 设置、消息、个人中心、角色看板及多种操作对话框；下载并发、限速、沉浸模式、动态效果、动态壁纸、开机启动和关闭到托盘均已有实际消费者。
 - 终末地专属渲染模式，以及三款游戏通用的自定义启动命令行。
 
 ### 仍需谨慎声明
@@ -122,7 +123,7 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 国际服账号流程尚未完整实现和验证。
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
 - HDiff 增量补丁未实现，当前依赖完整文件回退。
-- 托盘、开机启动和启动器自更新未形成完整行为闭环。
+- 启动器自更新未实现；关于页不得在没有实际检查时声称“已是最新版本”。
 - 单元测试目前只覆盖少量纯逻辑；仍没有 UI 自动化和下载、安装端到端测试。
 
 ### 游戏设置约束
@@ -130,6 +131,17 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 渲染模式能力统一定义在 `HyperSDK/Games/KnownGames.cs`，仅终末地为真。设置页、主按钮菜单和 `GameLaunchProfile` 都必须使用这份能力，不能只隐藏 UI。
 - `GameSettings.LaunchArguments` 对三款游戏都有效。实际启动与桌面快捷方式都应携带它，不要把它误改成终末地专属。
 - `GameSettings.AutoUpdate` 暂无生产消费者，字段仅用于设置兼容；在完整更新策略落地前不要重新暴露无效开关。
+
+### 启动器设置约束
+
+- 默认游戏下载根目录统一由 `InstallLocations.DefaultParentRoot` 定义，为 `AppContext.BaseDirectory/Games`。设置页显示、游戏下载、预下载、校验与缓存扫描不得各自定义其他回退目录。
+- `DownloadHost.BindSettings` 把 `MaxParallelDownloads` 与 `DownloadSpeedLimit` 接入所有真实下载器共享的总预算；两项设置都会实时约束运行中和后续创建的传输。
+- `ReduceMotion` 与 `DynamicWallpaper` 相互独立。减少动态效果可取消背景和轮播过渡，但不得借此隐藏或停止视频背景。
+- 根 `MainViewModel` 必须在应用生命周期中激活，否则沉浸模式和内容订阅不会响应设置变化。
+- 开机启动使用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，默认不得注册；设置或注册表写入失败时必须回滚两侧状态并提示。启动时以持久设置为准清理残留项，已启用时同步刷新移动后的可执行文件路径。
+- 关闭到托盘只拦截普通窗口关闭，不得阻止系统关机或应用显式退出；托盘菜单、双击图标和第二实例激活都应能恢复并前置同一个主窗口。
+- 自更新需要可信版本清单、发布源、完整性验证和独立替换流程；这些能力齐备前不得重新显示自动更新开关或最新版本状态。
+- 国内启动器协议地址取自官方 `Games.exe`：`https://user.hypergryph.com/protocol/plain/launcher/privacy` 与 `.../service`。不要改回用户中心空壳路径，也不要臆造地址。
 
 ### 媒体缓存约束
 

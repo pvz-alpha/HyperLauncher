@@ -1,9 +1,11 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using HyperLauncher.ViewModels;
+using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
@@ -12,6 +14,7 @@ public partial class BannerCarousel : UserControl
     private readonly CompositeDisposableLite _windowHooks = new();
 
     private IDisposable? _activation;
+    private BannerCarouselViewModel? _motionViewModel;
     private bool _attached;
 
     public BannerCarousel()
@@ -105,13 +108,29 @@ public partial class BannerCarousel : UserControl
     private void Activate()
     {
         if (!_attached) return;
-        if (ViewModel is { } vm) _activation = vm.Activator.Activate();
+        if (ViewModel is not { } vm) return;
+
+        _activation = vm.Activator.Activate();
+        _motionViewModel = vm;
+        vm.PropertyChanged += OnViewModelPropertyChanged;
+        ApplyMotionPreference();
     }
 
     private void Deactivate()
     {
+        if (_motionViewModel is not null)
+        {
+            _motionViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _motionViewModel = null;
+        }
+
         _activation?.Dispose();
         _activation = null;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BannerCarouselViewModel.ReduceMotion)) ApplyMotionPreference();
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);

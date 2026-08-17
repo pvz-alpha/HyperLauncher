@@ -35,8 +35,6 @@ public sealed class BackgroundArt : Control
         AvaloniaProperty.Register<BackgroundArt, double>("Fade", defaultValue: 1d);
 
     private static readonly TimeSpan CrossFadeDuration = TimeSpan.FromMilliseconds(400);
-    private static readonly TimeSpan ReducedDuration = TimeSpan.FromMilliseconds(100);
-
     private IImage? _outgoing;
 
     static BackgroundArt()
@@ -101,8 +99,7 @@ public sealed class BackgroundArt : Control
         }
         else if (change.Property == IsMotionReducedProperty)
         {
-            Transitions = BuildTransitions(
-                change.GetNewValue<bool>() ? ReducedDuration : CrossFadeDuration);
+            Transitions = change.GetNewValue<bool>() ? null : BuildTransitions(CrossFadeDuration);
         }
     }
 

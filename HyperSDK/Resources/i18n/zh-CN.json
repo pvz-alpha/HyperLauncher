@@ -673,6 +673,7 @@
   "settings.general.auto_update_launcher": "自动更新启动器",
   "settings.general.clear_cache": "清理缓存",
   "settings.launcher_info": "关于",
+  "settings.run_at_login_failed": "更改开机启动设置失败，请检查系统权限。",
   "settings.saved": "设置已保存",
   "settings.tab.about": "关于",
   "settings.tab.appearance": "外观",

@@ -308,7 +308,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         {
             SetStatus(job, OperationStatus.Running);
 
-            var installer = new GameInstaller(new LocalFileDownloader(), null, _host.Options.Installer);
+            var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
             await installer
                 .UninstallAsync(new UninstallRequest { InstallRoot = root }, ProgressFor<InstallProgress>(job), job.Cts.Token)
                 .ConfigureAwait(false);
@@ -453,7 +453,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         var inspection = await GameInstaller.InspectAsync(root, job.Cts.Token).ConfigureAwait(false);
         if (inspection.RequiresRecovery)
         {
-            var installer = new GameInstaller(new LocalFileDownloader(), null, _host.Options.Installer);
+            var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
             await installer.RecoverAsync(root, RecoveryDecision.Automatic, job.Cts.Token).ConfigureAwait(false);
         }
 
@@ -545,7 +545,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
         job.Downloader = downloader;
 
-        var installer = new GameInstaller(downloader, null, _host.Options.Installer);
+        var installer = new GameInstaller(downloader, null, _host.CreateInstallerOptions());
         var progress = ProgressFor<InstallProgress>(job);
 
         try

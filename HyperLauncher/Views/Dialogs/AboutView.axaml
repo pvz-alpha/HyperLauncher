@@ -19,15 +19,11 @@
     <StackPanel Spacing="4">
 
       <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
+        <Grid>
+          <StackPanel Spacing="2">
             <TextBlock Classes="dialog-label" Text="{Binding VersionLabel}" />
             <TextBlock Classes="dialog-hint" Text="{Binding VersionValue}" />
           </StackPanel>
-          <TextBlock Grid.Column="1"
-                     Classes="dialog-hint"
-                     VerticalAlignment="Center"
-                     Text="{Binding UpToDateText}" />
         </Grid>
       </Border>
 

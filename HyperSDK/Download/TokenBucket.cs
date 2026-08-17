@@ -26,6 +26,8 @@ public sealed class TokenBucket
         ArgumentOutOfRangeException.ThrowIfNegative(bytesPerSecond);
         lock (_gate)
         {
+            if (_bytesPerSecond == bytesPerSecond) return;
+
             _bytesPerSecond = bytesPerSecond;
             _available = Math.Min(_available, bytesPerSecond);
             if (bytesPerSecond > 0 && _available == 0) _available = bytesPerSecond;
