@@ -1,10 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -468,36 +464,36 @@ public abstract class GameListViewModel : ViewModelBase
         this.WhenActivated(disposables =>
         {
             catalog.Games
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(games => { _catalogue = CatalogPadding.Apply(games); Sync(); })
                 .DisposeWith(disposables);
 
             registry.Installed
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(installed => { _installed = installed; Sync(); })
                 .DisposeWith(disposables);
 
             settings.LauncherChanged
                 .Select(s => s.GameOrder)
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(order => { _order = order; Sync(); })
                 .DisposeWith(disposables);
 
             selection.Current
                 .Select(game => game?.Uuid)
                 .DistinctUntilChanged(StringComparer.Ordinal)
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(uuid => { _selectedUuid = uuid; ApplySelection(); })
                 .DisposeWith(disposables);
 
             localization.LanguageChanged
                 .Select(_ => GameCatalogStrings.From(localization))
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(strings => { Strings = strings; Sync(); })
                 .DisposeWith(disposables);
 
-            Observable
+            Signal
                 .Merge(OpenGame.ThrownExceptions, QuickAction.ThrownExceptions, PersistOrder.ThrownExceptions)
                 .Subscribe(static ex => Trace.WriteLine($"[catalogue] command failed: {ex}"))
                 .DisposeWith(disposables);
@@ -518,11 +514,11 @@ public abstract class GameListViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _hasGames, value);
     }
 
-    public ReactiveCommand<GameTileViewModel, Unit> OpenGame { get; }
+    public ReactiveCommand<GameTileViewModel, RxVoid> OpenGame { get; }
 
-    public ReactiveCommand<GameTileViewModel, Unit> QuickAction { get; }
+    public ReactiveCommand<GameTileViewModel, RxVoid> QuickAction { get; }
 
-    public ReactiveCommand<Unit, Unit> PersistOrder { get; }
+    public ReactiveCommand<RxVoid, RxVoid> PersistOrder { get; }
 
     public void Move(int from, int to)
     {
@@ -739,7 +735,7 @@ public sealed class GameRailViewModel : GameListViewModel
 
         _isAllGamesOpen = navigation.Current
             .Select(page => page == AppPage.AllGames)
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(IsAllGamesOpen), initialValue: navigation.CurrentPage == AppPage.AllGames);
 
         ToggleAllGames = ReactiveCommand.Create(() => _navigation.NavigateTo(
@@ -753,5 +749,5 @@ public sealed class GameRailViewModel : GameListViewModel
 
     public bool IsAllGamesOpen => _isAllGamesOpen.Value;
 
-    public ReactiveCommand<Unit, Unit> ToggleAllGames { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleAllGames { get; }
 }

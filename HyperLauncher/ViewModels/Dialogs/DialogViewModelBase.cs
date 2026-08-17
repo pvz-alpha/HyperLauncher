@@ -1,10 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using ReactiveUI;
@@ -42,11 +38,11 @@ public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewMode
         this.WhenActivated(disposables =>
         {
             Localization.LanguageChanged
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => OnLanguageChanged())
                 .DisposeWith(disposables);
 
-            Observable.Merge(CommandFailures)
+            Signal.Merge(CommandFailures)
                 .Subscribe(ex => Trace.WriteLine($"[dialog] {GetType().Name} command failed: {ex}"))
                 .DisposeWith(disposables);
 
@@ -62,7 +58,7 @@ public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewMode
 
     public LocalizedStrings S { get; }
 
-    public ReactiveCommand<Unit, Unit> CloseCommand { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CloseCommand { get; }
 
     public abstract string Title { get; }
 

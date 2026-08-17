@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
@@ -9,8 +9,8 @@ namespace HyperSDK.Fakes;
 
 public sealed class FakeSettingsService : ISettingsService
 {
-    private readonly BehaviorSubject<LauncherSettings> _launcher = new(new LauncherSettings());
-    private readonly Subject<GameSettings> _gameChanged = new();
+    private readonly StateSignal<LauncherSettings> _launcher = new(new LauncherSettings());
+    private readonly Signal<GameSettings> _gameChanged = new();
     private readonly ConcurrentDictionary<string, GameSettings> _games = new(StringComparer.Ordinal);
 
     public LauncherSettings Launcher => _launcher.Value;
@@ -48,7 +48,7 @@ public sealed class FakeSettingsService : ISettingsService
 
 public sealed class FakeLocalizationService : ILocalizationService
 {
-    private readonly BehaviorSubject<string> _language = new("zh-CN");
+    private readonly StateSignal<string> _language = new("zh-CN");
 
     public string Language => _language.Value;
 
@@ -83,7 +83,7 @@ public sealed class FakeLocalizationService : ILocalizationService
 
 public sealed class FakeAccountService : IAccountService
 {
-    private readonly BehaviorSubject<UserInfo?> _user = new(null);
+    private readonly StateSignal<UserInfo?> _user = new(null);
 
     public IObservable<UserInfo?> User => _user;
 
@@ -146,7 +146,7 @@ public sealed class FakeTokenStore : ITokenStore
 
 public sealed class FakeContentService : IContentService
 {
-    private readonly BehaviorSubject<MainContent?> _content = new(MainContent.Empty);
+    private readonly StateSignal<MainContent?> _content = new(MainContent.Empty);
 
     public IObservable<MainContent?> Content => _content;
 
@@ -167,9 +167,9 @@ public sealed class FakeContentService : IContentService
 
 public sealed class FakeGameProcessLauncher : IGameProcessLauncher
 {
-    private readonly BehaviorSubject<IReadOnlySet<string>> _running =
+    private readonly StateSignal<IReadOnlySet<string>> _running =
         new(new HashSet<string>(StringComparer.Ordinal));
-    private readonly Subject<string> _exited = new();
+    private readonly Signal<string> _exited = new();
 
     public IObservable<IReadOnlySet<string>> Running => _running;
 

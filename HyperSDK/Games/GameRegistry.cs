@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
 using HyperSDK.Orchestration;
@@ -14,7 +14,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
     private readonly GameRegistryOptions _options;
     private readonly ITelemetry? _telemetry;
 
-    private readonly BehaviorSubject<IReadOnlyList<InstalledGame>> _installed = new([]);
+    private readonly StateSignal<IReadOnlyList<InstalledGame>> _installed = new([]);
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly ConcurrentDictionary<string, long> _measured = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _publishLock = new();

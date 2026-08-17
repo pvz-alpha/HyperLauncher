@@ -1,5 +1,5 @@
-using System.Reactive.Disposables;
-using System.Reactive.Linq;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Disposables;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
 using HyperSDK.Install;
@@ -28,7 +28,7 @@ public sealed class DownloadHost : IDisposable
     private readonly bool _ownsHttp;
     private readonly Lock _liveGate = new();
     private readonly DownloadTransferBudget _transferBudget;
-    private readonly SerialDisposable _settingsSubscription = new();
+    private readonly SingleReplaceableDisposable _settingsSubscription = new();
     private bool _disposed;
 
     public DownloadHost(OrchestrationOptions? options = null)
@@ -95,7 +95,7 @@ public sealed class DownloadHost : IDisposable
             if (!observed) ApplySettings(snapshot);
         }
 
-        _settingsSubscription.Disposable = subscription;
+        _settingsSubscription.Create(subscription);
     }
 
     public void ApplySettings(LauncherSettings settings)

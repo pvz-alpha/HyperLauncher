@@ -1,11 +1,11 @@
 using System.Diagnostics;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 
 namespace HyperSDK.Orchestration;
 
 internal sealed class ThrottledPublisher<T> : IDisposable
 {
-    private readonly BehaviorSubject<T> _subject;
+    private readonly StateSignal<T> _subject;
     private readonly long _intervalTicks;
     private readonly Timer _timer;
     private readonly Lock _gate = new();
@@ -18,7 +18,7 @@ internal sealed class ThrottledPublisher<T> : IDisposable
 
     public ThrottledPublisher(T initial, TimeSpan interval)
     {
-        _subject = new BehaviorSubject<T>(initial);
+        _subject = new StateSignal<T>(initial);
         _pending = initial;
         _intervalTicks = (long)(interval.TotalSeconds * Stopwatch.Frequency);
         _timer = new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);

@@ -1,9 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -138,11 +134,11 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     public string CloseLabel => S["common.ok"];
 
-    public ReactiveCommand<Unit, Unit> Start { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Start { get; }
 
-    public ReactiveCommand<Unit, Unit> Cancel { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Cancel { get; }
 
-    public ReactiveCommand<Unit, Unit> RepairNow { get; }
+    public ReactiveCommand<RxVoid, RxVoid> RepairNow { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -153,7 +149,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     protected override void OnActivated(ActivationDisposable disposables)
     {
-        Disposable.Create(Stop).DisposeWith(disposables);
+        new ActionDisposable(Stop).DisposeWith(disposables);
 
         Start.Execute().Subscribe(static _ => { }, static _ => { }).DisposeWith(disposables);
     }

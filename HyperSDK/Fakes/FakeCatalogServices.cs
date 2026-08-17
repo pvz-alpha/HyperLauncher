@@ -1,5 +1,4 @@
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 
@@ -65,7 +64,7 @@ public static class FakeData
 
 public sealed class FakeGameCatalogService : IGameCatalogService
 {
-    private readonly BehaviorSubject<IReadOnlyList<Game>> _games = new(FakeData.Games);
+    private readonly StateSignal<IReadOnlyList<Game>> _games = new(FakeData.Games);
 
     public IObservable<IReadOnlyList<Game>> Games => _games;
 
@@ -79,7 +78,7 @@ public sealed class FakeGameCatalogService : IGameCatalogService
 
 public sealed class FakeGameRegistry : IGameRegistry
 {
-    private readonly BehaviorSubject<IReadOnlyList<InstalledGame>> _installed = new(
+    private readonly StateSignal<IReadOnlyList<InstalledGame>> _installed = new(
     [
         new InstalledGame
         {
@@ -115,7 +114,7 @@ public sealed class FakeGameRegistry : IGameRegistry
 
 public sealed class FakeGameSelectionService(IGameCatalogService catalog) : IGameSelectionService
 {
-    private readonly BehaviorSubject<Game?> _current = new(catalog.Current.FirstOrDefault());
+    private readonly StateSignal<Game?> _current = new(catalog.Current.FirstOrDefault());
     private readonly IGameCatalogService _catalog = catalog;
 
     public IObservable<Game?> Current => _current;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
-using System.Reactive.Subjects;
 using System.Text;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
 using HyperSDK.Install;
@@ -25,9 +26,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private readonly ITelemetry? _telemetry;
     private readonly BootstrapContext? _bootstrap;
 
-    private readonly BehaviorSubject<PreDownloadPresentation> _presentation;
+    private readonly StateSignal<PreDownloadPresentation> _presentation;
     private readonly ThrottledPublisher<DownloadState?> _progress;
-    private readonly Subject<GameActionRequest> _requests = new();
+    private readonly Signal<GameActionRequest> _requests = new();
     private readonly List<IDisposable> _subscriptions = [];
 
     private readonly Lock _gate = new();
@@ -66,7 +67,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         _selectedUuid = selection.CurrentGame?.Uuid;
 
-        _presentation = new BehaviorSubject<PreDownloadPresentation>(
+        _presentation = new StateSignal<PreDownloadPresentation>(
             ButtonCaptions.Present(_selectedUuid ?? "", PreDownloadState.None, _localization));
 
         _progress = new ThrottledPublisher<DownloadState?>(null, host.Options.ProgressInterval);

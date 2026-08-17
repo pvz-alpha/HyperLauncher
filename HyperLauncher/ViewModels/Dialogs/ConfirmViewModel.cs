@@ -1,4 +1,3 @@
-using System.Reactive;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -62,9 +61,9 @@ public sealed class ConfirmViewModel : DialogViewModelBase
 
     public override bool ShowClose => false;
 
-    public ReactiveCommand<Unit, Unit> Accept { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Accept { get; }
 
-    public ReactiveCommand<Unit, Unit> Reject { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Reject { get; }
 
     public override void RequestClose() => Answer(false);
 

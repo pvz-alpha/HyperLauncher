@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
 
@@ -32,8 +32,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private readonly ITelemetry? _telemetry;
 
     private readonly ConcurrentDictionary<int, TrackedProcess> _tracked = new();
-    private readonly BehaviorSubject<IReadOnlySet<string>> _running = new(Empty);
-    private readonly Subject<string> _exited = new();
+    private readonly StateSignal<IReadOnlySet<string>> _running = new(Empty);
+    private readonly Signal<string> _exited = new();
     private readonly Lock _publishLock = new();
 
     private bool _disposed;

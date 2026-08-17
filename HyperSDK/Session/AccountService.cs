@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Net;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using System.Text.Json;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
@@ -17,7 +17,7 @@ public sealed class AccountService : IAccountService, IDisposable
     private readonly AccountApiClient _authentication;
     private readonly ITokenStore _tokens;
     private readonly BootstrapContext _context;
-    private readonly BehaviorSubject<UserInfo?> _user = new(null);
+    private readonly StateSignal<UserInfo?> _user = new(null);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public AccountService(

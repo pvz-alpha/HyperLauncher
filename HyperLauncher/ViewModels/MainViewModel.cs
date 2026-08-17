@@ -1,9 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -57,20 +53,20 @@ public class MainViewModel : ViewModelBase
         _isImmersion = settings.Launcher.ImmersionMode;
 
         _currentPage = navigation.Current
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(CurrentPage), navigation.CurrentPage);
 
         _currentGame = selection.Current
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(CurrentGame), selection.CurrentGame);
 
         _user = account.User
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(User));
 
         _strings = localization.LanguageChanged
             .Select(_ => ChromeStrings.From(localization))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(Strings), ChromeStrings.From(localization));
 
         ShowAccount = ReactiveCommand.Create(() =>
@@ -99,17 +95,17 @@ public class MainViewModel : ViewModelBase
             _settings.LauncherChanged
                 .Select(s => s.ImmersionMode)
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(v => IsImmersion = v)
                 .DisposeWith(disposables);
 
             _content.Content
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(ReplaceMediaLinks)
                 .DisposeWith(disposables);
 
-            Observable.Merge(
+            Signal.Merge(
                     ShowAccount.ThrownExceptions,
                     ShowMessageCenter.ThrownExceptions,
                     ShowSettings.ThrownExceptions,
@@ -143,17 +139,17 @@ public class MainViewModel : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref _isWindowMaximized, value);
     }
 
-    public ReactiveCommand<Unit, Unit> ShowAccount { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowAccount { get; }
 
-    public ReactiveCommand<Unit, Unit> ShowMessageCenter { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowMessageCenter { get; }
 
-    public ReactiveCommand<Unit, Unit> ShowSettings { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowSettings { get; }
 
-    public ReactiveCommand<Unit, Unit> ToggleAllGames { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleAllGames { get; }
 
-    public ReactiveCommand<Unit, Unit> ToggleImmersion { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleImmersion { get; }
 
-    public ReactiveCommand<string?, Unit> OpenLink { get; }
+    public ReactiveCommand<string?, RxVoid> OpenLink { get; }
 
     private void ReplaceMediaLinks(MainContent? content)
     {

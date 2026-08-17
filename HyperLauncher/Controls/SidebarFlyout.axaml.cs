@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reactive;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
@@ -145,7 +144,7 @@ public sealed class SidebarFlyoutModel : ReactiveObject
 
     public IReadOnlyList<SidebarFlyoutLabel> Labels { get; }
 
-    public ReactiveCommand<string?, Unit> Open { get; }
+    public ReactiveCommand<string?, RxVoid> Open { get; }
 
     public bool IsGrid => string.Equals(DisplayType, SidebarDisplayTypes.Grid, StringComparison.Ordinal);
 

@@ -11,7 +11,7 @@ namespace HyperLauncher.Controls;
 
 public partial class BannerCarousel : UserControl
 {
-    private readonly CompositeDisposableLite _windowHooks = new();
+    private readonly MultipleDisposable _windowHooks = new();
 
     private IDisposable? _activation;
     private BannerCarouselViewModel? _motionViewModel;
@@ -134,17 +134,4 @@ public partial class BannerCarousel : UserControl
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-}
-
-internal sealed class CompositeDisposableLite
-{
-    private readonly List<IDisposable> _items = [];
-
-    public void Add(IDisposable item) => _items.Add(item);
-
-    public void Clear()
-    {
-        foreach (var item in _items) item.Dispose();
-        _items.Clear();
-    }
 }

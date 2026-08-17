@@ -1,5 +1,5 @@
 using System.Net;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
 using HyperSDK.Install;
@@ -240,8 +240,8 @@ public sealed class DownloadHostSettingsTests
 
     private sealed class SettingsProbe(LauncherSettings initial) : ISettingsService, IDisposable
     {
-        private readonly BehaviorSubject<LauncherSettings> _launcher = new(initial);
-        private readonly Subject<GameSettings> _games = new();
+        private readonly StateSignal<LauncherSettings> _launcher = new(initial);
+        private readonly Signal<GameSettings> _games = new();
 
         public LauncherSettings Launcher => _launcher.Value;
 
@@ -283,8 +283,8 @@ public sealed class DownloadHostSettingsTests
 
     private sealed class NonReplayingSettingsProbe(LauncherSettings initial) : ISettingsService, IDisposable
     {
-        private readonly Subject<LauncherSettings> _launcher = new();
-        private readonly Subject<GameSettings> _games = new();
+        private readonly Signal<LauncherSettings> _launcher = new();
+        private readonly Signal<GameSettings> _games = new();
         private LauncherSettings _current = initial;
 
         public LauncherSettings Launcher => _current;

@@ -1,9 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using System.Runtime.InteropServices;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -23,7 +19,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private readonly ISettingsService _settings;
     private readonly ILocalizationService _localization;
 
-    private readonly SerialDisposable _imageLoads = new();
+    private readonly SwapDisposable _imageLoads = new();
 
     private DispatcherTimer? _autoplay;
     private TimeSpan _autoplayInterval = TimeSpan.FromSeconds(5);
@@ -72,28 +68,28 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         this.WhenActivated(disposables =>
         {
 
-            Disposable.Create(() => _imageLoads.Disposable = null).DisposeWith(disposables);
+            new ActionDisposable(() => _imageLoads.Disposable = null).DisposeWith(disposables);
 
             _content.Content
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(c => Load(c?.Banners ?? []))
                 .DisposeWith(disposables);
 
             _settings.LauncherChanged
                 .Select(static s => s.ReduceMotion)
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(v => ReduceMotion = Motion.IsReduced(v))
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
                 .Skip(1)
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Strings = new BannerStrings(_localization))
                 .DisposeWith(disposables);
 
-            Observable
+            Signal
                 .Merge(
                     Next.ThrownExceptions,
                     Previous.ThrownExceptions,
@@ -102,20 +98,20 @@ public sealed class BannerCarouselViewModel : ViewModelBase
                 .Subscribe(static ex => Trace.WriteLine($"[banner] command failed: {ex}"))
                 .DisposeWith(disposables);
 
-            Disposable.Create(StopAutoplay).DisposeWith(disposables);
+            new ActionDisposable(StopAutoplay).DisposeWith(disposables);
             RestartAutoplay();
         });
     }
 
     public ObservableCollection<BannerSlide> Slides { get; } = [];
 
-    public ReactiveCommand<Unit, Unit> Next { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Next { get; }
 
-    public ReactiveCommand<Unit, Unit> Previous { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Previous { get; }
 
-    public ReactiveCommand<BannerSlide?, Unit> Select { get; }
+    public ReactiveCommand<BannerSlide?, RxVoid> Select { get; }
 
-    public ReactiveCommand<Unit, Unit> Open { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Open { get; }
 
     public BannerSlide? Current => _selectedIndex >= 0 && _selectedIndex < Slides.Count
         ? Slides[_selectedIndex]
@@ -217,7 +213,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         if (Slides.Count == 0) return;
 
         var cts = new CancellationTokenSource();
-        _imageLoads.Disposable = Disposable.Create(() =>
+        _imageLoads.Disposable = new ActionDisposable(() =>
         {
             cts.Cancel();
             cts.Dispose();

@@ -1,7 +1,3 @@
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -190,17 +186,17 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");
 
-    public ReactiveCommand<Unit, Unit> SignInWithPassword { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignInWithPassword { get; }
 
-    public ReactiveCommand<Unit, Unit> RequestPhoneCode { get; }
+    public ReactiveCommand<RxVoid, RxVoid> RequestPhoneCode { get; }
 
-    public ReactiveCommand<Unit, Unit> SignInWithPhoneCode { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignInWithPhoneCode { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenAccountCentre { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
 
-    public ReactiveCommand<Unit, Unit> ShowPersonalCentre { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowPersonalCentre { get; }
 
-    public ReactiveCommand<Unit, Unit> SignOut { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignOut { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -215,7 +211,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     protected override void OnActivated(ActivationDisposable disposables)
     {
         _account.User
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(user =>
             {
                 _user = user;
@@ -223,7 +219,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             })
             .DisposeWith(disposables);
 
-        Disposable.Create(CancelPendingWork).DisposeWith(disposables);
+        new ActionDisposable(CancelPendingWork).DisposeWith(disposables);
     }
 
     public void Dispose()

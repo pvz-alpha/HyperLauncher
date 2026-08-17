@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
-using System.Reactive.Linq;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
@@ -149,7 +148,7 @@ internal static class SampleSelfTest
         using var vm = new SampleViewModel();
 
         var seen = new List<string>();
-        using var sub = Observable
+        using var sub = Signal
             .FromEventPattern<System.ComponentModel.PropertyChangedEventHandler, System.ComponentModel.PropertyChangedEventArgs>(
                 h => vm.PropertyChanged += h, h => vm.PropertyChanged -= h)
             .Subscribe(e => seen.Add(e.EventArgs.PropertyName ?? ""));
@@ -165,7 +164,7 @@ internal static class SampleSelfTest
             $"set={canExecuteWhenSet} blank={canExecuteWhenBlank}");
 
         vm.Query = "endfield";
-        var result = vm.Refresh.Execute().Wait();
+        var result = vm.Refresh.Execute().WaitForValue() ?? string.Empty;
         Check("ReactiveCommand executes", result.Contains("终末地"), result);
         Check("ObservableAsPropertyHelper receives the command output", vm.Payload == result, vm.Payload);
         Check("ObservableAsPropertyHelper tracks IsExecuting", vm.IsBusy == false);

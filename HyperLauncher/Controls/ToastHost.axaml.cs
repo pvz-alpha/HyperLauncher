@@ -1,9 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
@@ -95,18 +92,18 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
         this.WhenActivated(disposables =>
         {
             _toasts.Toasts
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(Show)
                 .DisposeWith(disposables);
 
             _settings.LauncherChanged
                 .Select(static s => s.ReduceMotion)
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(v => ReduceMotion = Motion.IsReduced(v))
                 .DisposeWith(disposables);
 
-            Disposable.Create(Clear).DisposeWith(disposables);
+            new ActionDisposable(Clear).DisposeWith(disposables);
         });
     }
 
@@ -206,7 +203,7 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
 
     public bool AllowMotion => !ReduceMotion;
 
-    public ReactiveCommand<Unit, Unit> Dismiss { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Dismiss { get; }
 
     public int Count
     {

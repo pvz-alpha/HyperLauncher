@@ -1,10 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
@@ -28,7 +23,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IDialogService _dialogs;
     private readonly IToastService _toasts;
 
-    private readonly BehaviorSubject<MainButtonState> _stateChanges = new(MainButtonState.DownloadGame);
+    private readonly StateSignal<MainButtonState> _stateChanges = new(MainButtonState.DownloadGame);
 
     private MainButtonPresentation _presentation = new() { State = MainButtonState.DownloadGame };
     private DownloadState? _progress;
@@ -126,7 +121,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         this.WhenActivated(disposables =>
         {
             _action.Presentation
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(p =>
                 {
                     _presentation = p;
@@ -135,7 +130,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             _action.Progress
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(p =>
                 {
                     _progress = p;
@@ -144,7 +139,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             _selection.Current
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(g =>
                 {
                     _game = g;
@@ -153,17 +148,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Refresh())
                 .DisposeWith(disposables);
 
             _settings.GameChanged
                 .Where(s => s.Uuid == CurrentUuid)
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Refresh())
                 .DisposeWith(disposables);
 
-            Observable.Merge(
+            Signal.Merge(
                     Primary.ThrownExceptions,
                     Pause.ThrownExceptions,
                     Resume.ThrownExceptions,
@@ -248,27 +243,27 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public string? StoreUrl { get; set; }
 
-    public ReactiveCommand<Unit, Unit> Primary { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Primary { get; }
 
-    public ReactiveCommand<Unit, Unit> Pause { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Pause { get; }
 
-    public ReactiveCommand<Unit, Unit> Resume { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Resume { get; }
 
-    public ReactiveCommand<Unit, Unit> Cancel { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Cancel { get; }
 
-    public ReactiveCommand<Unit, Unit> Retry { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Retry { get; }
 
-    public ReactiveCommand<Unit, Unit> ClearDownloadCache { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ClearDownloadCache { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenGameSettings { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenGameSettings { get; }
 
-    public ReactiveCommand<Unit, Unit> CheckGameComplete { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CheckGameComplete { get; }
 
-    public ReactiveCommand<Unit, Unit> AddDesktopShortcut { get; }
+    public ReactiveCommand<RxVoid, RxVoid> AddDesktopShortcut { get; }
 
-    public ReactiveCommand<Unit, Unit> ToggleRenderMode { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleRenderMode { get; }
 
-    public ReactiveCommand<Unit, Unit> GoToStore { get; }
+    public ReactiveCommand<RxVoid, RxVoid> GoToStore { get; }
 
     public void Dispose()
     {

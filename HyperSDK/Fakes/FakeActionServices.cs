@@ -1,5 +1,5 @@
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 
@@ -7,8 +7,8 @@ namespace HyperSDK.Fakes;
 
 public sealed class FakeGameActionService : IGameActionService, IDisposable
 {
-    private readonly BehaviorSubject<MainButtonPresentation> _presentation;
-    private readonly BehaviorSubject<DownloadState?> _progress = new(null);
+    private readonly StateSignal<MainButtonPresentation> _presentation;
+    private readonly StateSignal<DownloadState?> _progress = new(null);
     private readonly Lock _gate = new();
 
     private CancellationTokenSource? _run;
@@ -17,7 +17,7 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
 
     public FakeGameActionService()
     {
-        _presentation = new BehaviorSubject<MainButtonPresentation>(new MainButtonPresentation
+        _presentation = new StateSignal<MainButtonPresentation>(new MainButtonPresentation
         {
             Uuid = FakeData.EndfieldUuid,
             State = MainButtonState.DownloadGame,
@@ -121,7 +121,7 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
 
 public sealed class FakePreDownloadService : IPreDownloadService
 {
-    private readonly BehaviorSubject<PreDownloadPresentation> _presentation = new(new PreDownloadPresentation
+    private readonly StateSignal<PreDownloadPresentation> _presentation = new(new PreDownloadPresentation
     {
         Uuid = FakeData.EndfieldUuid,
         State = PreDownloadState.None,
@@ -129,7 +129,7 @@ public sealed class FakePreDownloadService : IPreDownloadService
 
     public IObservable<PreDownloadPresentation> Presentation => _presentation;
 
-    public IObservable<DownloadState?> Progress { get; } = Observable.Return<DownloadState?>(null);
+    public IObservable<DownloadState?> Progress { get; } = Signal.Emit<DownloadState?>(null);
 
     public Task InvokeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task PauseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

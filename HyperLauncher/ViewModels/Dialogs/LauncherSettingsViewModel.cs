@@ -1,8 +1,4 @@
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -139,9 +135,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             ? InstallLocations.DefaultParentRoot
             : Path.GetFullPath(InstallRoot);
 
-    public ReactiveCommand<Unit, Unit> BrowseInstallRoot { get; }
+    public ReactiveCommand<RxVoid, RxVoid> BrowseInstallRoot { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenInstallRoot { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenInstallRoot { get; }
 
     public string ConcurrencyLabel => S["settings.common.download_concurrency"];
 
@@ -322,7 +318,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _busy, value);
     }
 
-    public ReactiveCommand<Unit, Unit> ClearCache { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ClearCache { get; }
 
     public string VersionLabel => S["about.launcher_version"];
 
@@ -330,7 +326,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string AboutLabel => S["settings.launcher_info"];
 
-    public ReactiveCommand<Unit, Unit> ShowAbout { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowAbout { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -344,12 +340,12 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     {
 
         _settings.LauncherChanged
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFrom)
             .DisposeWith(disposables);
 
-        Observable.FromAsync(MeasureCacheAsync)
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+        Signal.FromAsync(MeasureCacheAsync)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(SetCacheSize, static _ => { })
             .DisposeWith(disposables);
     }

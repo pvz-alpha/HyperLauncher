@@ -1,7 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -11,7 +8,7 @@ using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using ReactiveUI;
-using ReactiveUI.Avalonia.Reactive;
+using ReactiveUI.Avalonia;
 
 namespace HyperLauncher.Views.Panels;
 

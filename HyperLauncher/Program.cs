@@ -3,7 +3,7 @@ using FFmpegVideoPlayer.Core;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
-using ReactiveUI.Avalonia.Reactive;
+using ReactiveUI.Avalonia;
 
 namespace HyperLauncher
 {
@@ -46,7 +46,7 @@ namespace HyperLauncher
             => AppBuilder.Configure<App>()
                 .UsePlatformDetect()
 #if DEBUG
-                .WithDeveloperTools()
+                .WithDeveloperTools(_ => { })
 #endif
                 .WithInterFont()
                 .LogToTrace()

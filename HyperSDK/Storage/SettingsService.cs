@@ -1,6 +1,6 @@
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using System.Text.Json;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
 
@@ -17,8 +17,8 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
     private readonly SemaphoreSlim _writeGate = new(1, 1);
 
-    private readonly BehaviorSubject<LauncherSettings> _launcher = new(new LauncherSettings());
-    private readonly Subject<GameSettings> _gameChanged = new();
+    private readonly StateSignal<LauncherSettings> _launcher = new(new LauncherSettings());
+    private readonly Signal<GameSettings> _gameChanged = new();
     private readonly IObservable<GameSettings> _gameChangedReplayed;
     private readonly Dictionary<string, GameSettings> _games = new(StringComparer.Ordinal);
     private readonly Timer _flushTimer;
@@ -47,7 +47,7 @@ public sealed class SettingsService : ISettingsService, IDisposable
         _flushTimer = new Timer(static state => _ = ((SettingsService)state!).FlushInBackgroundAsync(),
             this, Timeout.Infinite, Timeout.Infinite);
 
-        _gameChangedReplayed = Observable.Create<GameSettings>(Subscribe);
+        _gameChangedReplayed = Signal.Create<GameSettings>(Subscribe);
     }
 
     public string SettingsFilePath => _settingsFile;

@@ -1,8 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -129,13 +125,13 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");
 
-    public ReactiveCommand<Unit, Unit> CopyUid { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CopyUid { get; }
 
-    public ReactiveCommand<Unit, Unit> SignOut { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignOut { get; }
 
-    public ReactiveCommand<Unit, Unit> SignIn { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenAccountCentre { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -148,7 +144,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     protected override void OnActivated(ActivationDisposable disposables)
     {
         _account.User
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(OnUserChanged)
             .DisposeWith(disposables);
     }
@@ -170,8 +166,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
         IsLoadingCharacters = true;
 
-        Observable.FromAsync(ct => _content.LoadGameAccountsAsync(appCode, ct))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+        Signal.FromAsync(ct => _content.LoadGameAccountsAsync(appCode, ct))
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(
                 accounts =>
                 {

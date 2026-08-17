@@ -1,4 +1,3 @@
-using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.FFmpegVideoPlayer;
@@ -39,8 +38,8 @@ public partial class GameHomeView : UserControl
 
         var topLevel = TopLevel.GetTopLevel(this);
         var renderScaling = topLevel is null
-            ? Observable.Return(1d)
-            : Observable
+            ? Signal.Return(1d)
+            : Signal
                 .FromEventPattern(
                     handler => topLevel.ScalingChanged += handler,
                     handler => topLevel.ScalingChanged -= handler)
@@ -50,7 +49,7 @@ public partial class GameHomeView : UserControl
         _layoutWatch = this.GetObservable(BoundsProperty)
             .CombineLatest(renderScaling, static (bounds, scaling) => (bounds, scaling))
             .DistinctUntilChanged()
-            .Throttle(ResizeSettle, RxSchedulers.MainThreadScheduler)
+            .Throttle(ResizeSettle, AvaloniaScheduler.Instance)
             .Subscribe(layout =>
             {
                 _model.DisplayWidth = layout.bounds.Width;

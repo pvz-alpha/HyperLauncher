@@ -1,6 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Reactive;
-using System.Reactive.Linq;
 using HyperSDK.Samples;
 using ReactiveUI;
 
@@ -49,7 +47,7 @@ public sealed class SampleViewModel : ReactiveObject, IDisposable
 
     public bool IsBusy => _isBusy.Value;
 
-    public ReactiveCommand<Unit, string> Refresh { get; }
+    public ReactiveCommand<RxVoid, string> Refresh { get; }
 
     private async Task<string> RefreshAsync(CancellationToken ct)
     {

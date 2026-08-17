@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -29,9 +26,9 @@ public partial class DialogHost : UserControl, IDialogPlatform
 {
     private readonly IDialogService _dialogs;
     private readonly ILocalizationService _localization;
-    private readonly CompositeDisposable _overlaySizing = [];
+    private readonly MultipleDisposable _overlaySizing = [];
 
-    private CompositeDisposable _subscriptions = [];
+    private MultipleDisposable _subscriptions = [];
 
     private readonly Panel _root;
     private readonly Border _scrim;
@@ -84,12 +81,12 @@ public partial class DialogHost : UserControl, IDialogPlatform
         if (_dialogs is DialogService service) service.ConfirmHandler = ConfirmAsync;
 
         _dialogs.Requests
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(Render)
             .DisposeWith(_subscriptions);
 
         _localization.LanguageChanged
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Constrain())
             .DisposeWith(_subscriptions);
     }

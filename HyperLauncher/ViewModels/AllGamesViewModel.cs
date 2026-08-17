@@ -1,10 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using ReactiveUI;
@@ -63,7 +59,7 @@ public sealed class AllGamesViewModel : GameListViewModel
 
     public ObservableCollection<GameGridRowViewModel> Rows { get; } = [];
 
-    public ReactiveCommand<Unit, Unit> GoBack { get; }
+    public ReactiveCommand<RxVoid, RxVoid> GoBack { get; }
 
     public int ColumnCount
     {

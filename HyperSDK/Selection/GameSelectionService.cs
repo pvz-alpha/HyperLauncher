@@ -1,4 +1,5 @@
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 
@@ -9,7 +10,7 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
     private readonly IGameCatalogService _catalog;
     private readonly ISettingsService _settings;
     private readonly ITelemetry? _telemetry;
-    private readonly BehaviorSubject<Game?> _current = new(null);
+    private readonly StateSignal<Game?> _current = new(null);
     private readonly IDisposable _catalogSubscription;
     private readonly Lock _gate = new();
 

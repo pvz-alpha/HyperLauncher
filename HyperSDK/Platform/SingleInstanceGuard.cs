@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.IO.Pipes;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using System.Text;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform.Interop;
 
@@ -19,7 +19,7 @@ public sealed class SingleInstanceGuard : ISingleInstanceGuard
 
     private const int MaxMessageBytes = 8 * 1024;
 
-    private readonly ReplaySubject<string> _activations = new(bufferSize: 1, window: ActivationReplayWindow);
+    private readonly ReplaySignal<string> _activations = new(bufferSize: 1, window: ActivationReplayWindow);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ITelemetry? _telemetry;
     private readonly Mutex? _mutex;

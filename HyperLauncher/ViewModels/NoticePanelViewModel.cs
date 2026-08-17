@@ -1,9 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using System.Text;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
@@ -42,13 +39,13 @@ public sealed class NoticePanelViewModel : ViewModelBase
         {
             _content.Content
                 .DistinctUntilChanged()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(c => Load(c?.AnnouncementTabs ?? []))
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
                 .Skip(1)
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ =>
                 {
                     Strings = new NoticeStrings(_localization);
@@ -56,7 +53,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
                 })
                 .DisposeWith(disposables);
 
-            Observable
+            Signal
                 .Merge(SelectTab.ThrownExceptions, OpenItem.ThrownExceptions)
                 .Subscribe(static ex => Trace.WriteLine($"[notices] command failed: {ex}"))
                 .DisposeWith(disposables);
@@ -65,9 +62,9 @@ public sealed class NoticePanelViewModel : ViewModelBase
 
     public ObservableCollection<NoticeTab> Tabs { get; } = [];
 
-    public ReactiveCommand<NoticeTab?, Unit> SelectTab { get; }
+    public ReactiveCommand<NoticeTab?, RxVoid> SelectTab { get; }
 
-    public ReactiveCommand<NoticeItem?, Unit> OpenItem { get; }
+    public ReactiveCommand<NoticeItem?, RxVoid> OpenItem { get; }
 
     public NoticeTab? SelectedTab
     {

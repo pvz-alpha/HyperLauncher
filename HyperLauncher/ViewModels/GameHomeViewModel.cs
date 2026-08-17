@@ -13,11 +13,6 @@ using ReactiveUI;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 
 namespace HyperLauncher.ViewModels;
 
@@ -96,8 +91,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly ILocalizationService _localization;
     private readonly ITelemetry _telemetry;
 
-    private readonly BehaviorSubject<int> _decodeWidth;
-    private readonly CompositeDisposable _lifetime = new();
+    private readonly StateSignal<int> _decodeWidth;
+    private readonly MultipleDisposable _lifetime = new();
 
     private HomeStrings _strings;
     private IImage? _background;
@@ -162,7 +157,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _strings = HomeStrings.From(localization);
         _isDynamicWallpaper = settings.Launcher.DynamicWallpaper;
         _isMotionReduced = settings.Launcher.ReduceMotion;
-        _decodeWidth = new BehaviorSubject<int>(ArtworkCache.Bucket(_artworkWidth));
+        _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(_artworkWidth));
 
         Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, dialogs);
         Action = new PrimaryActionViewModel();
@@ -176,14 +171,14 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             if (Dashboard.IsAvailable) IsDashboardOpen = !IsDashboardOpen;
         });
 
-        Observable.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
+        Signal.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
                 handler => Dashboard.PropertyChanged += handler,
                 handler => Dashboard.PropertyChanged -= handler)
             .Where(change => change.EventArgs.PropertyName == nameof(DashboardViewModel.IsAvailable))
             .Select(_ => Dashboard.IsAvailable)
             .StartWith(Dashboard.IsAvailable)
             .DistinctUntilChanged()
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(available =>
             {
                 if (!available) IsDashboardOpen = false;
@@ -193,7 +188,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             })
             .DisposeWith(_lifetime);
 
-        Observable.Merge(
+        Signal.Merge(
                 UseDynamicWallpaper.ThrownExceptions,
                 UseStaticWallpaper.ThrownExceptions,
                 OpenLink.ThrownExceptions,
@@ -206,15 +201,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
 
             Action.Activator.Activate();
-            Disposable.Create(() => Action.Activator.Deactivate()).DisposeWith(disposables);
+            new ActionDisposable(() => Action.Activator.Deactivate()).DisposeWith(disposables);
 
             _localization.LanguageChanged
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Strings = HomeStrings.From(_localization))
                 .DisposeWith(disposables);
 
             _settings.LauncherChanged
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(launcher =>
                 {
                     IsDynamicWallpaper = launcher.DynamicWallpaper;
@@ -224,23 +219,26 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
             selection.Current
                 .Select(game => string.IsNullOrWhiteSpace(game?.AppCode)
-                    ? Observable.Return<MainContent?>(null)
-                    : Observable.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
+                    ? Signal.Return<MainContent?>(null)
+                    : Signal.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
                 .Switch()
                 .Subscribe(
                     static _ => { },
                     static ex => Trace.WriteLine($"[home] content: {ex}"))
                 .DisposeWith(disposables);
 
-            Observable.CombineLatest(
-                    selection.Current,
+            selection.Current
+                .CombineLatest(
                     _content.Content,
                     _decodeWidth.DistinctUntilChanged(),
                     static (game, content, width) => (game, content, width))
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .ObserveOn(AvaloniaScheduler.Instance)
                 .Do(context => ApplyContent(context.game, context.content))
-                .Select(context => Observable.FromAsync(token =>
-                    LoadArtworkAsync(context.game, context.content, context.width, token)))
+                .Select(context => Signal.FromAsync(async token =>
+                {
+                    await LoadArtworkAsync(context.game, context.content, context.width, token);
+                    return RxVoid.Default;
+                }))
                 .Switch()
                 .Subscribe(static _ => { }, static ex => Trace.WriteLine($"[home] artwork: {ex}"))
                 .DisposeWith(disposables);
@@ -412,15 +410,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public ReactiveCommand<Unit, Unit> UseDynamicWallpaper { get; }
+    public ReactiveCommand<RxVoid, RxVoid> UseDynamicWallpaper { get; }
 
-    public ReactiveCommand<Unit, Unit> UseStaticWallpaper { get; }
+    public ReactiveCommand<RxVoid, RxVoid> UseStaticWallpaper { get; }
 
-    public ReactiveCommand<string?, Unit> OpenLink { get; }
+    public ReactiveCommand<string?, RxVoid> OpenLink { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenHotspot { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenHotspot { get; }
 
-    public ReactiveCommand<Unit, Unit> ToggleDashboard { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleDashboard { get; }
 
     public bool TryUseCachedVideoAtLoopBoundary()
     {

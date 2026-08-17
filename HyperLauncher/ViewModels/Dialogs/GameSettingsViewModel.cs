@@ -1,7 +1,3 @@
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -119,9 +115,9 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string SizeOnDiskLabel => S["gamesetting.size_on_disk"];
 
-    public ReactiveCommand<Unit, Unit> ChangeInstallPath { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ChangeInstallPath { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenInstallFolder { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenInstallFolder { get; }
 
     public string LaunchHeader => S["gamesetting.endfield.startup_settings"];
 
@@ -189,13 +185,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _busy, value);
     }
 
-    public ReactiveCommand<Unit, Unit> Verify { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Verify { get; }
 
-    public ReactiveCommand<Unit, Unit> Repair { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Repair { get; }
 
-    public ReactiveCommand<Unit, Unit> CreateShortcut { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CreateShortcut { get; }
 
-    public ReactiveCommand<Unit, Unit> Uninstall { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Uninstall { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -210,13 +206,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     protected override void OnActivated(ActivationDisposable disposables)
     {
         _registry.Installed
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Reload())
             .DisposeWith(disposables);
 
         _settings.GameChanged
             .Where(g => string.Equals(g.Uuid, _uuid, StringComparison.Ordinal))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFrom)
             .DisposeWith(disposables);
     }

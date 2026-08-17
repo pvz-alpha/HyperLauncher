@@ -1,5 +1,3 @@
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 
 namespace HyperLauncher.Services;
 
@@ -24,7 +22,7 @@ public interface INavigationService
 
 public sealed class NavigationService : INavigationService
 {
-    private readonly BehaviorSubject<AppPage> _current = new(AppPage.GameHome);
+    private readonly StateSignal<AppPage> _current = new(AppPage.GameHome);
 
     public IObservable<AppPage> Current => _current;
 
@@ -73,7 +71,7 @@ public sealed record DialogRequest(AppDialog Dialog, object? Parameter = null);
 
 public sealed class DialogService : IDialogService
 {
-    private readonly BehaviorSubject<DialogRequest?> _requests = new(null);
+    private readonly StateSignal<DialogRequest?> _requests = new(null);
 
     public Func<string, string, string?, string?, bool, Task<bool>>? ConfirmHandler { get; set; }
 
@@ -119,7 +117,7 @@ public interface IToastService
 
 public sealed class ToastService : IToastService
 {
-    private readonly Subject<Toast> _toasts = new();
+    private readonly Signal<Toast> _toasts = new();
 
     public IObservable<Toast> Toasts => _toasts;
 

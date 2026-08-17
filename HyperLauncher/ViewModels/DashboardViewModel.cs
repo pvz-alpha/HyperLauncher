@@ -1,10 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -378,9 +373,9 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private readonly IToastService? _toasts;
     private readonly IDialogService? _dialogs;
 
-    private readonly Subject<Unit> _loadTrigger = new();
-    private readonly BehaviorSubject<bool> _canLoad = new(false);
-    private readonly CompositeDisposable _cleanup = new();
+    private readonly Signal<RxVoid> _loadTrigger = new();
+    private readonly StateSignal<bool> _canLoad = new(false);
+    private readonly MultipleDisposable _cleanup = new();
 
     private readonly ObservableAsPropertyHelper<bool> _isSignedOut;
     private readonly ObservableAsPropertyHelper<bool> _isLoading;
@@ -481,8 +476,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         Activator = new ViewModelActivator();
 
-        Refresh = ReactiveCommand.CreateFromTask(FetchAsync, _canLoad, RxSchedulers.MainThreadScheduler);
-        OpenPicker = ReactiveCommand.CreateFromTask(FetchCharactersAsync, _canLoad, RxSchedulers.MainThreadScheduler);
+        Refresh = ReactiveCommand.CreateFromTask(FetchAsync, _canLoad, AvaloniaScheduler.Instance);
+        OpenPicker = ReactiveCommand.CreateFromTask(FetchCharactersAsync, _canLoad, AvaloniaScheduler.Instance);
         SignIn = ReactiveCommand.Create(RequestSignIn);
         CancelPicker = ReactiveCommand.Create(() => { IsPickerOpen = false; });
         CopyUid = ReactiveCommand.Create(() => Snapshot?.Uid);
@@ -492,7 +487,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         _canConfirmBinding = canConfirm.ToProperty(this, x => x.CanConfirmBinding, initialValue: false);
 
-        Observable.Merge(
+        Signal.Merge(
                 Refresh.ThrownExceptions,
                 OpenPicker.ThrownExceptions,
                 SignIn.ThrownExceptions,
@@ -703,13 +698,13 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public bool HasServerChoice => _hasServerChoice.Value;
     public bool CanConfirmBinding => _canConfirmBinding.Value;
 
-    public ReactiveCommand<Unit, DashboardLoadResult> Refresh { get; }
-    public ReactiveCommand<Unit, Unit> OpenPicker { get; }
-    public ReactiveCommand<Unit, Unit> CancelPicker { get; }
-    public ReactiveCommand<Unit, Unit> ConfirmBinding { get; }
-    public ReactiveCommand<Unit, Unit> SignIn { get; }
+    public ReactiveCommand<RxVoid, DashboardLoadResult> Refresh { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenPicker { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CancelPicker { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ConfirmBinding { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
 
-    public ReactiveCommand<Unit, string?> CopyUid { get; }
+    public ReactiveCommand<RxVoid, string?> CopyUid { get; }
 
     public static DashboardViewModel CreateSample(
         DashboardSample sample,
@@ -772,13 +767,13 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     private void OnActivated(ActivationDisposable disposables)
     {
-        Observable.Interval(TickInterval, RxSchedulers.TaskpoolScheduler)
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+        Signal.Interval(TickInterval, TaskPoolSequencer.Instance)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Tick(DateTimeOffset.Now))
             .DisposeWith(disposables);
 
         _localization.LanguageChanged
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => OnLanguageChanged())
             .DisposeWith(disposables);
 
@@ -788,7 +783,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         _account.User
             .CombineLatest(_selection.Current, static (user, game) => (user, game))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(context => OnContextChanged(context.user, context.game))
             .DisposeWith(disposables);
     }
@@ -825,7 +820,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         }
 
         State = DashboardPanelState.Loading;
-        _loadTrigger.OnNext(Unit.Default);
+        _loadTrigger.OnNext(RxVoid.Default);
     }
 
     private static bool SupportsDashboard(GameTheme? theme) =>
@@ -838,7 +833,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         if (_isSample || _nextPollAt is not { } due || now < due) return;
 
         _nextPollAt = null;
-        _loadTrigger.OnNext(Unit.Default);
+        _loadTrigger.OnNext(RxVoid.Default);
     }
 
     private void OnLanguageChanged()
@@ -996,15 +991,15 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             kanban?.ExtendGamePlayInfo?.MainStageProgress),
     ];
 
-    private async Task<Unit> FetchCharactersAsync(CancellationToken cancellationToken)
+    private async Task<RxVoid> FetchCharactersAsync(CancellationToken cancellationToken)
     {
         var appCode = _appCode;
-        if (string.IsNullOrEmpty(appCode)) return Unit.Default;
+        if (string.IsNullOrEmpty(appCode)) return RxVoid.Default;
 
         if (_isSample)
         {
             IsPickerOpen = true;
-            return Unit.Default;
+            return RxVoid.Default;
         }
 
         IsPickerBusy = true;
@@ -1048,26 +1043,26 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             IsPickerBusy = false;
         }
 
-        return Unit.Default;
+        return RxVoid.Default;
     }
 
-    private Unit ApplyBinding()
+    private RxVoid ApplyBinding()
     {
-        if (SelectedCharacter is not { } chosen) return Unit.Default;
+        if (SelectedCharacter is not { } chosen) return RxVoid.Default;
 
         _binding = (chosen.Uid, chosen.RoleId);
         IsPickerOpen = false;
         _toasts?.Show(Strings.BindingSucceeded, ToastKind.Success);
 
         State = Snapshot is null ? DashboardPanelState.Loading : State;
-        _loadTrigger.OnNext(Unit.Default);
-        return Unit.Default;
+        _loadTrigger.OnNext(RxVoid.Default);
+        return RxVoid.Default;
     }
 
-    private Unit RequestSignIn()
+    private RxVoid RequestSignIn()
     {
         _dialogs?.Show(AppDialog.Login);
-        return Unit.Default;
+        return RxVoid.Default;
     }
 
     private void OnUnexpected(Exception error) =>

@@ -1,9 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -110,9 +106,9 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
 
     public string OpenLabel => S["message.open"];
 
-    public ReactiveCommand<MessageItem, Unit> Open { get; }
+    public ReactiveCommand<MessageItem, RxVoid> Open { get; }
 
-    public ReactiveCommand<Unit, Unit> MarkAllRead { get; }
+    public ReactiveCommand<RxVoid, RxVoid> MarkAllRead { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -123,15 +119,15 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
     protected override void OnActivated(ActivationDisposable disposables)
     {
         _content.Content
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(Rebuild)
             .DisposeWith(disposables);
 
         var appCode = _selection.CurrentGame?.AppCode;
         if (string.IsNullOrEmpty(appCode)) return;
 
-        Observable.FromAsync(ct => _content.LoadAsync(appCode, ct))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+        Signal.FromAsync(ct => _content.LoadAsync(appCode, ct))
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(static _ => { }, static _ => { })
             .DisposeWith(disposables);
     }

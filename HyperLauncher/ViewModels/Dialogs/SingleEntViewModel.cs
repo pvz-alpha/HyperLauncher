@@ -1,7 +1,3 @@
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -78,9 +74,9 @@ public sealed class SingleEntViewModel : DialogViewModelBase
     public bool CanOpen =>
         HasContent && !IsBlockedBySignIn && Uri.TryCreate(_entry?.JumpUrl, UriKind.Absolute, out _);
 
-    public ReactiveCommand<Unit, Unit> Open { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Open { get; }
 
-    public ReactiveCommand<Unit, Unit> SignIn { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -91,7 +87,7 @@ public sealed class SingleEntViewModel : DialogViewModelBase
     protected override void OnActivated(ActivationDisposable disposables)
     {
         _content.Content
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(content =>
             {
                 _entry = content?.SingleEnt?.SingleEnt ?? _entry;
@@ -100,7 +96,7 @@ public sealed class SingleEntViewModel : DialogViewModelBase
             .DisposeWith(disposables);
 
         _account.User
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(user =>
             {
                 _signedIn = user?.IsSignedIn == true;

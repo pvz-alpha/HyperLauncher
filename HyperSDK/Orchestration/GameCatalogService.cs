@@ -1,5 +1,6 @@
-using System.Reactive.Subjects;
 using System.Text.Json;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Games;
 using HyperSDK.Install;
@@ -60,7 +61,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
     private readonly IGameRegistry _registry;
     private readonly ISettingsService? _settings;
     private readonly string? _cachePath;
-    private readonly BehaviorSubject<IReadOnlyList<Game>> _games;
+    private readonly StateSignal<IReadOnlyList<Game>> _games;
     private readonly Lock _gate = new();
 
     private readonly Dictionary<string, LiveState> _live = new(StringComparer.Ordinal);
@@ -84,7 +85,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         _cachePath = CachePathFor(bootstrap);
 
         _offered = NormalizeIdentities(LoadCache() ?? BuiltInGameCatalogSource.Games);
-        _games = new BehaviorSubject<IReadOnlyList<Game>>(Merge());
+        _games = new StateSignal<IReadOnlyList<Game>>(Merge());
 
         _registrySubscription = _registry.Installed.Subscribe(_ => Republish());
     }

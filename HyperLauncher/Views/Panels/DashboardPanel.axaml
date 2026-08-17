@@ -1,6 +1,6 @@
 <rxui:ReactiveUserControl xmlns="https://github.com/avaloniaui"
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                          xmlns:rxui="using:ReactiveUI.Avalonia.Reactive"
+                          xmlns:rxui="using:ReactiveUI.Avalonia"
                           xmlns:controls="using:HyperLauncher.Controls"
                           xmlns:panels="using:HyperLauncher.Views.Panels"
                           xmlns:vm="using:HyperLauncher.ViewModels"

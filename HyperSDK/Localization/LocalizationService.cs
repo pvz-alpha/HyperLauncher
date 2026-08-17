@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 
 namespace HyperSDK.Localization;
@@ -34,7 +34,7 @@ public sealed class LocalizationService : ILocalizationService, IDisposable
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Lock _gate = new();
-    private readonly BehaviorSubject<string> _language;
+    private readonly StateSignal<string> _language;
     private readonly Dictionary<string, string> _fallback;
 
     private Dictionary<string, string> _active;
@@ -47,7 +47,7 @@ public sealed class LocalizationService : ILocalizationService, IDisposable
         _fallback = Load(FallbackLanguage);
         _active = tag == FallbackLanguage ? _fallback : Load(tag);
         _culture = CultureFor(tag);
-        _language = new BehaviorSubject<string>(tag);
+        _language = new StateSignal<string>(tag);
 
         ApplyCulture(_culture);
     }

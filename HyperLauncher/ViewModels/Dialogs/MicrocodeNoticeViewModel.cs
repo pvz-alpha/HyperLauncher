@@ -1,7 +1,3 @@
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -94,9 +90,9 @@ public sealed class MicrocodeNoticeViewModel : DialogViewModelBase
 
     public string LaterLabel => S["game.later"];
 
-    public ReactiveCommand<Unit, Unit> OpenAdvisory { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenAdvisory { get; }
 
-    public ReactiveCommand<Unit, Unit> Acknowledge { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Acknowledge { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -106,9 +102,9 @@ public sealed class MicrocodeNoticeViewModel : DialogViewModelBase
 
     protected override void OnActivated(ActivationDisposable disposables)
     {
-        Observable
+        Signal
             .FromAsync(ct => _microcode.CheckAsync(ct))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(
                 info =>
                 {
@@ -123,9 +119,9 @@ public sealed class MicrocodeNoticeViewModel : DialogViewModelBase
                 })
             .DisposeWith(disposables);
 
-        Observable
+        Signal
             .FromAsync(ct => _hardware.GetAsync(ct))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(
                 snapshot =>
                 {

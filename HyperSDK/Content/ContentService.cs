@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 
@@ -13,7 +13,7 @@ public sealed class ContentService : IContentService, IDisposable
     private static readonly TimeSpan RevalidateThrottle = TimeSpan.FromSeconds(30);
 
     private readonly LauncherApiClient _api;
-    private readonly BehaviorSubject<MainContent?> _content = new(null);
+    private readonly StateSignal<MainContent?> _content = new(null);
     private readonly ConcurrentDictionary<string, Lazy<Task<MainContent>>> _inFlight = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRevalidated = new(StringComparer.Ordinal);
     private readonly Lock _publishLock = new();

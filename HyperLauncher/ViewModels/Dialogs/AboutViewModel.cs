@@ -1,4 +1,3 @@
-using System.Reactive;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -97,15 +96,15 @@ public sealed class AboutViewModel : DialogViewModelBase
         new("HDiffPatch", "MIT", "https://github.com/sisong/HDiffPatch/blob/master/LICENSE"),
     ];
 
-    public ReactiveCommand<Unit, Unit> CopyDeviceInfo { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CopyDeviceInfo { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenPrivacyPolicy { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenPrivacyPolicy { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenTermsOfService { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenTermsOfService { get; }
 
-    public ReactiveCommand<string, Unit> OpenLicence { get; }
+    public ReactiveCommand<string, RxVoid> OpenLicence { get; }
 
-    public ReactiveCommand<Unit, Unit> OpenLogFolder { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenLogFolder { get; }
 
     private async Task CopyDeviceInfoAsync()
     {
