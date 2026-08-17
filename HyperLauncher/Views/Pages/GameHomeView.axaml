@@ -152,14 +152,14 @@
           <StackPanel Orientation="Horizontal">
             <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
                                      Height="{StaticResource HlBannerBlockHeight}"
-                                     IsVisible="{Binding ShowBanners}" />
+                                     IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
             <Border Width="1"
                     Background="{DynamicResource HlDividerBrush}"
                     IsVisible="{Binding ShowBanners}" />
             <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
                                   Height="{StaticResource HlAnnouncementPanelHeight}"
                                   Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
-                                  IsVisible="{Binding HasNotices}" />
+                                  IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasBanners}" />
           </StackPanel>
         </Border>
 

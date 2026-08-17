@@ -17,17 +17,17 @@ public static class KnownGames
     [
         new KnownGame
         {
-            Uuid = "endfield",
-            AppCode = "6LL0KJuqHBVz33WK",
-            ProductName = "Endfield",
-            OfficialFolderName = "Endfield Game",
-        },
-        new KnownGame
-        {
             Uuid = "arknights",
             AppCode = "GzD1CpaWgmSq1wew",
             ProductName = "Arknights",
             OfficialFolderName = "Arknights Game",
+        },
+        new KnownGame
+        {
+            Uuid = "endfield",
+            AppCode = "6LL0KJuqHBVz33WK",
+            ProductName = "Endfield",
+            OfficialFolderName = "Endfield Game",
         },
         new KnownGame
         {

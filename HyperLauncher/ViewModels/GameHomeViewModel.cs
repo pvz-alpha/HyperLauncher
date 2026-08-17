@@ -1,12 +1,3 @@
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Disposables.Fluent;
-using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -17,6 +8,14 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
 using ReactiveUI;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Reactive;
+using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
+using System.Reactive.Linq;
+using System.Reactive.Subjects;
 
 namespace HyperLauncher.ViewModels;
 
