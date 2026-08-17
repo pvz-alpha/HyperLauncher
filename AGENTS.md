@@ -99,6 +99,14 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - XAML 使用编译绑定。新增绑定时设置正确的 `x:DataType`，避免运行时反射路径。
 - DI 使用 `AppHost` 中的显式工厂，不引入依赖构造函数反射。
 - 原生互操作优先使用源生成方案，并保持 Native AOT 可用。
+- 响应式代码使用 lean `ReactiveUI.Avalonia` 与 `ReactiveUI.Primitives`。不得重新引入 `System.Reactive`、
+  `ReactiveUI.Avalonia.Reactive` 或其他 `.Reactive` 兼容包，也不得在同一管线混用两套类型。
+- 修改响应式代码前先阅读当前 `ReactiveUI.Primitives` NuGet 包根目录的 `Skill.md`；包内
+  `.agents/skills/reactiveui-primitives/SKILL.md` 是同一份规范。迁移边界统一使用 `RxVoid`、`ISequencer`、
+  `Signal<T>`、`StateSignal<T>`、`ReplaySignal<T>` 与 `MultipleDisposable` 等 lean API。
+- Avalonia UI 通知使用 `AvaloniaScheduler.Instance`，后台工作使用 Primitives 的 sequencer；`HyperSDK`
+  只能引用不含 Avalonia 的 `ReactiveUI.Primitives`。完成相关改动后检查传递依赖中不得出现
+  `System.Reactive`。
 - 新增代码注释使用中文；注释应解释约束或原因，不重复代码字面含义。
 - 新增用户可见文本应进入本地化资源，远程内容原文除外。
 - 手工修改前先查看工作树。不得重置、覆盖或顺手格式化用户的无关改动。
