@@ -3,7 +3,6 @@ using FFmpegVideoPlayer.Core;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
-using ReactiveUI.Avalonia;
 
 namespace HyperLauncher
 {
