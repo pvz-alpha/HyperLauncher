@@ -10,6 +10,9 @@ namespace HyperLauncher.Controls;
 public partial class MediaRail : UserControl
 {
     private CancellationTokenSource? _closeDelay;
+    private MediaLink? _activeLink;
+    private bool _isPointerOverTarget;
+    private bool _isPointerOverFlyout;
 
     public MediaRail()
     {
@@ -19,6 +22,9 @@ public partial class MediaRail : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CancelClose();
+        _activeLink = null;
+        _isPointerOverTarget = false;
+        _isPointerOverFlyout = false;
         CloseAllFlyouts();
         base.OnDetachedFromVisualTree(e);
     }
@@ -28,39 +34,66 @@ public partial class MediaRail : UserControl
         if ((sender as Control)?.DataContext is not MediaLink { HasFlyout: true } link) return;
 
         CancelClose();
+        if (!ReferenceEquals(_activeLink, link)) _isPointerOverFlyout = false;
+        _activeLink = link;
+        _isPointerOverTarget = true;
         CloseAllFlyouts(link);
         link.IsFlyoutOpen = true;
     }
 
     private void OnMediaPointerExited(object? sender, PointerEventArgs e)
     {
-        if ((sender as Control)?.DataContext is MediaLink link) ScheduleClose(link);
+        if ((sender as Control)?.DataContext is not MediaLink link) return;
+        if (!ReferenceEquals(_activeLink, link)) return;
+
+        _isPointerOverTarget = false;
+        ScheduleClose(link);
     }
 
     private void OnFlyoutPointerEntered(object? sender, PointerEventArgs e)
     {
         CancelClose();
-        if ((sender as Control)?.DataContext is MediaLink link) link.IsFlyoutOpen = true;
+        if (_activeLink is null) return;
+
+        _isPointerOverFlyout = true;
+        _activeLink.IsFlyoutOpen = true;
     }
 
     private void OnFlyoutPointerExited(object? sender, PointerEventArgs e)
     {
-        if ((sender as Control)?.DataContext is MediaLink link) ScheduleClose(link);
+        if (_activeLink is null) return;
+
+        _isPointerOverFlyout = false;
+        ScheduleClose(_activeLink);
     }
 
     private void ScheduleClose(MediaLink link)
     {
+        if (_isPointerOverTarget || _isPointerOverFlyout) return;
+
         CancelClose();
         _closeDelay = new CancellationTokenSource();
         _ = CloseAfterDelayAsync(link, _closeDelay.Token);
     }
 
-    private static async Task CloseAfterDelayAsync(MediaLink link, CancellationToken cancellationToken)
+    private async Task CloseAfterDelayAsync(MediaLink link, CancellationToken cancellationToken)
     {
         try
         {
             await Task.Delay(180, cancellationToken).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => link.IsFlyoutOpen = false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (cancellationToken.IsCancellationRequested ||
+                    !ReferenceEquals(_activeLink, link) ||
+                    _isPointerOverTarget ||
+                    _isPointerOverFlyout)
+                {
+                    return;
+                }
+
+                link.IsFlyoutOpen = false;
+                _activeLink = null;
+            });
         }
         catch (OperationCanceledException)
         {

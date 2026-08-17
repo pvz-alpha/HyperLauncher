@@ -20,21 +20,21 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
     [
         new Game
         {
-            Uuid = "endfield",
-            AppCode = "6LL0KJuqHBVz33WK",
-            GameName = "Endfield",
-            DisplayName = "明日方舟：终末地",
-            Theme = GameTheme.Endfield,
-            State = GameState.Uninstalled,
-            IsGame = true,
-        },
-        new Game
-        {
             Uuid = "arknights",
             AppCode = "GzD1CpaWgmSq1wew",
             GameName = "Arknights",
             DisplayName = "明日方舟",
             Theme = GameTheme.Arknights,
+            State = GameState.Uninstalled,
+            IsGame = true,
+        },
+        new Game
+        {
+            Uuid = "endfield",
+            AppCode = "6LL0KJuqHBVz33WK",
+            GameName = "Endfield",
+            DisplayName = "明日方舟：终末地",
+            Theme = GameTheme.Endfield,
             State = GameState.Uninstalled,
             IsGame = true,
         },

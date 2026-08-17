@@ -8,15 +8,15 @@ public sealed record ProxyCommonRequest
 
     [JsonPropertyName("appcode")] public string AppCode { get; init; } = "";
 
-    [JsonPropertyName("language")] public string Language { get; init; } = LanguageCodes.ChineseSimplified;
+    public string Language { get; init; } = LanguageCodes.ChineseSimplified;
 
-    [JsonPropertyName("channel")] public string Channel { get; init; } = "1";
+    public string Channel { get; init; } = "1";
 
-    [JsonPropertyName("sub_channel")] public string SubChannel { get; init; } = "1";
+    public string SubChannel { get; init; } = "1";
 
-    [JsonPropertyName("platform")] public string Platform { get; init; } = "Windows";
+    public string Platform { get; init; } = "Windows";
 
-    [JsonPropertyName("source")] public string Source { get; init; } = "launcher";
+    public string Source { get; init; } = "launcher";
 
     public static ProxyCommonRequest ForRegion(LauncherRegion region, string appCode, string language)
     {
@@ -111,7 +111,7 @@ public sealed record BatchProxyRequest
 
 public sealed record ProxyRequest
 {
-    [JsonPropertyName("kind")] public string? Kind { get; init; }
+    public string? Kind { get; init; }
 
     [JsonPropertyName("get_sidebar_req")] public ProxyCommonRequest? SidebarRequest { get; init; }
     [JsonPropertyName("get_single_ent_req")] public ProxyCommonRequest? SingleEntRequest { get; init; }
@@ -155,7 +155,7 @@ public sealed record BatchProxyResponse
 
 public sealed record ProxyResponse
 {
-    [JsonPropertyName("kind")] public string? Kind { get; init; }
+    public string? Kind { get; init; }
 
     [JsonPropertyName("get_sidebar_rsp")] public GetSidebarResponse? Sidebar { get; init; }
     [JsonPropertyName("get_single_ent_rsp")] public GetSingleEntResponse? SingleEnt { get; init; }

@@ -7,7 +7,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HyperLauncher.ViewModels;
@@ -106,6 +105,8 @@ internal sealed class ReorderGesture
     private TopLevel? _window;
     private IPointer? _pointer;
     private Control? _dragged;
+    private IDisposable? _settleCompletion;
+    private SettleState? _settle;
     private int _fromIndex = -1;
     private int _insertIndex = -1;
     private Point _origin;
@@ -163,11 +164,13 @@ internal sealed class ReorderGesture
         _window?.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
         _window = null;
 
+        StopSettle();
         Cancel();
     }
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
+        StopSettle();
         Cancel();
 
         if (!e.GetCurrentPoint(_surface).Properties.IsLeftButtonPressed) return;
@@ -297,7 +300,7 @@ internal sealed class ReorderGesture
 
         if (_containerAt(moved ? to : from) is { } settled)
         {
-            _ = SettleAsync(settled, landedFrom - OriginIn(settled, _surface));
+            StartSettle(settled, landedFrom - OriginIn(settled, _surface));
         }
 
         if (moved) _commit();
@@ -414,48 +417,58 @@ internal sealed class ReorderGesture
             : new Rect(tail.Right - (Thickness / 2), tail.Y + Inset, Thickness, Math.Max(0, tail.Height - (Inset * 2)));
     }
 
-    private static async Task SettleAsync(Control control, Vector residual)
+    private void StartSettle(Control control, Vector residual)
     {
+        StopSettle();
         if (Math.Abs(residual.X) < 0.5 && Math.Abs(residual.Y) < 0.5) return;
 
         var start = TransformOperations.CreateBuilder(2);
         start.AppendTranslate(residual.X, residual.Y);
         start.AppendScale(1.04, 1.04);
 
-        var end = TransformOperations.CreateBuilder(1);
-        end.AppendIdentity();
-
-        var animation = new Animation
+        var duration = Resource("HlDurationQuick", TimeSpan.FromMilliseconds(200));
+        var transitions = new Transitions
         {
-            Duration = Resource("HlDurationQuick", TimeSpan.FromMilliseconds(200)),
-            Easing = Resource<Easing>("HlEaseStandard", new CubicEaseOut()),
-            FillMode = FillMode.None,
-            Children =
+            new TransformOperationsTransition
             {
-                new KeyFrame
-                {
-                    Cue = new Cue(0d),
-                    Setters = { new Setter(Visual.RenderTransformProperty, start.Build()) },
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1d),
-                    Setters = { new Setter(Visual.RenderTransformProperty, end.Build()) },
-                },
+                Property = Visual.RenderTransformProperty,
+                Duration = duration,
+                Easing = Resource<Easing>("HlEaseStandard", new CubicEaseOut()),
             },
         };
 
+        var state = new SettleState(control, control.Transitions, control.RenderTransform, control.ZIndex);
+        _settle = state;
+
+        control.Transitions = null;
+        control.RenderTransform = start.Build();
+        control.Transitions = transitions;
         control.ZIndex = 50;
-        try
-        {
-            await animation.RunAsync(control);
-        }
-        finally
-        {
-            control.ZIndex = 0;
-            control.RenderTransform = null;
-        }
+        control.RenderTransform = TransformOperations.Identity;
+
+        _settleCompletion = DispatcherTimer.RunOnce(() => StopSettle(state), duration);
     }
+
+    private void StopSettle(SettleState? expected = null)
+    {
+        if (expected is not null && !ReferenceEquals(_settle, expected)) return;
+
+        _settleCompletion?.Dispose();
+        _settleCompletion = null;
+        if (_settle is not { } state) return;
+
+        _settle = null;
+        state.Control.Transitions = null;
+        state.Control.RenderTransform = state.RenderTransform;
+        state.Control.Transitions = state.Transitions;
+        state.Control.ZIndex = state.ZIndex;
+    }
+
+    private sealed record SettleState(
+        Control Control,
+        Transitions? Transitions,
+        ITransform? RenderTransform,
+        int ZIndex);
 
     private static ITransform Lift(double dx, double dy)
     {

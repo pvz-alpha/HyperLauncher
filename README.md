@@ -1,95 +1,110 @@
 # HyperLauncher
 
-A native reimplementation of the Hypergryph game launcher for Windows, in C# on .NET 10 and
-Avalonia 12. It covers the same feature surface as the original — game catalogue, download,
-install, verify, repair, launch, account, announcements, settings — with an original UI rather
-than a pixel copy.
+HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windows 鹰角游戏启动器项目。项目目标是复现官方启动器的主要交互和业务能力，同时保持原生桌面应用架构，不嵌入网页作为主界面。
 
-The original is a Qt 5 shell hosting a QtWebEngine view that renders a React app, and ships a
-114 MB `Qt5WebEngineCore.dll` to draw its own chrome. This one is native throughout: it publishes
-as a **Native AOT** image of about **60 MB** including Skia and ANGLE, and starts without a
-JIT or a second HTML engine.
+> 项目仍在开发和验证阶段，与鹰角网络无隶属或授权关系。请勿将当前版本视为稳定发行版，也不要在没有备份的情况下用于重要游戏安装。
 
-## Layout
+## 当前状态
 
-| Project | What it is |
+截至 2026-08-17，项目已能构建并运行，当前界面基线为官方启动器风格的固定尺寸窗口。以下内容已有实际代码路径或已在本机界面中验证：
+
+- 明日方舟、明日方舟：终末地、泡姆泡姆的游戏目录和已安装状态探测。
+- 游戏主页、左侧游戏栏、全部游戏页、拖动排序和排序持久化。
+- 生产环境公告、轮播图、游戏标识、静态壁纸、视频壁纸、热点入口和右侧媒体栏。
+- 静态/动态壁纸切换、公告滚动、媒体二维码/工具弹层和角色看板入口。
+- 下载、安装、更新、校验、修复、预下载和启动游戏的服务层及界面状态编排。
+- 国内账号密码登录、短信验证码登录、会话加密存储和恢复的代码路径。
+- 设置、消息中心、个人中心、游戏设置、完整性检查、提示消息和单实例运行。
+- 中文等多语言资源、按游戏切换主题色、远程内容磁盘缓存和离线回退。
+
+这些功能的存在不等于所有真实环境分支都已完成端到端验证。尤其要注意以下边界：
+
+- 账号安全验证挑战、国际服账号流程以及真实账号登录仍缺少充分验证。
+- 下载、安装、更新和修复涉及大文件、权限、磁盘空间及不同历史版本，尚无系统化自动测试覆盖。
+- HDiff 增量补丁尚未实现；相关场景目前需要回退到完整文件下载。
+- 托盘、开机启动和启动器自更新目前主要存在设置字段或界面，完整系统行为仍需补齐。
+- 解决方案内没有正式测试工程，`dotnet test` 当前不会执行测试用例。
+- UI 仍处于持续对照官方启动器调整的阶段，不能用完成度百分比替代逐项实测。
+
+## 项目结构
+
+| 路径 | 职责 |
 |---|---|
-| `HyperSDK` | Class library. Everything that is not UI: HTTP client, download engine, install/patch/verify, settings, localisation, game registry and process launching, account session, platform interop. **Never references Avalonia.** |
-| `HyperLauncher` | The Avalonia application. Views, view-models, themes, assets. |
+| `HyperLauncher/` | Avalonia 桌面应用，包括窗口、页面、控件、主题、视图模型和 UI 服务。 |
+| `HyperSDK/` | 不依赖 Avalonia 的业务层，包括 API、内容缓存、账号、设置、下载、安装、校验、游戏探测和进程启动。 |
+| `Temp/` | 官方启动器研究材料、抓取结果和历史交接文档，不参与构建。其中文档状态见 `Temp/README.md`。 |
+| `Directory.Build.props` | 全局目标框架、平台、AOT/裁剪分析和运行时特性开关。 |
+| `HyperLauncher.slnx` | 解决方案入口。 |
 
-`HyperSDK/Abstractions/` holds every service interface. The UI depends on those and nothing else,
-which is what lets `HyperSDK/Fakes/` substitute an entire working launcher — a three-game
-catalogue, a scripted download that animates through the progress states — with no network and no
-install. That is also the design-time data.
+## 技术栈
 
-## Building
+- .NET SDK `10.0.400`，目标框架 `net10.0`
+- Windows x64，自包含发布
+- Avalonia `12.1.0`
+- ReactiveUI.Avalonia `12.0.3`
+- FFmpegVideoPlayer.Avalonia `3.0.2`
+- AngleSharp `1.5.0`
+- Microsoft.Extensions.DependencyInjection `10.0.0`
+- System.Reactive `6.0.1`
 
-```
+## 构建与运行
+
+要求 Windows 10/11 x64 和 `global.json` 指定的 .NET 10 SDK。
+
+```powershell
+dotnet restore HyperLauncher.slnx
 dotnet build HyperLauncher.slnx -c Debug
-dotnet run --project HyperLauncher
+dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-Native AOT:
+发布 Windows x64 Native AOT 版本：
 
+```powershell
+dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
 ```
-dotnet publish HyperLauncher\HyperLauncher.csproj -r win-x64 -c Release /p:PublishAot=true
+
+发布产物默认位于：
+
+```text
+HyperLauncher\bin\Release\net10.0\win-x64\publish\
 ```
 
-Requires the .NET 10 SDK. Windows x64 only, by design — no other platform is supported or
-attempted.
+当前解决方案没有测试工程。验证改动时至少应完成 Debug 构建，并实际运行对应界面；涉及 AOT、裁剪、JSON、COM 或原生库的改动还应执行 Release 发布。
 
-## Dependencies
+## 窗口与界面基线
 
-| Package | Version |
-|---|---|
-| Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter | 12.1.0 |
-| ReactiveUI.Avalonia | 12.0.3 (brings ReactiveUI 23.2.28) |
-| Microsoft.Extensions.DependencyInjection | 10.0.0 |
-| System.Reactive | 6.0.1 |
-| System.Security.Cryptography.ProtectedData | 10.0.0 |
+- 主窗口固定为 `1312 x 754`，不可缩放。
+- 外层保留 `16px` 透明阴影区。
+- 左侧游戏栏宽 `88px`，与右侧页面之间保留 `8px` 透明细缝。
+- 主题强调色必须随游戏变化，不能固定写成终末地黄色。
+- 视频背景启用时，透明或半透明覆盖层应能透出视频，不能用静态截图伪装动态背景。
+- 右侧媒体栏使用生产接口数据，工具网格和二维码弹层依靠跨 `Popup` 悬停状态保持打开。
 
-## Constraints that shape the code
+## 本地数据
 
-These are not preferences. Breaking one of them fails the build, or worse, fails silently at
-runtime in a published image.
+默认数据目录为：
 
-1. **Native AOT.** No reflection, no `Activator.CreateInstance`, no reflection-based JSON.
-   `JsonSerializerIsReflectionEnabledByDefault` is off, so a reflection serialiser throws at
-   runtime rather than failing to compile. `[LibraryImport]`, never `[DllImport]`. COM needs
-   `[GeneratedComInterface]` with ComWrappers; built-in COM interop is switched off.
-2. **`IL2xxx`/`IL3xxx` are build errors on our own code** and warnings on everyone else's. The
-   split is deliberate and took some doing — see `Directory.Build.props`.
-3. **Compiled bindings only.** Every view needs `x:DataType`. Reflection bindings fail under AOT.
-   There is no `ViewLocator`; view selection is an explicit `switch`.
-4. **The composition root uses explicit factory lambdas.** `HyperLauncher/Composition/AppHost.cs`
-   never lets the container reflect over a constructor. If you add a service, write the `new`.
-5. **The network is optional.** The launcher starts, renders and navigates with no connectivity
-   and no account. Every remote fetch has a cached or empty fallback, and empty is the normal
-   case — the backend routinely omits payload keys entirely, so every DTO property is nullable.
-6. **No hardcoded user-facing strings.** Everything goes through `ILocalizationService`; keys are
-   constants in `HyperSDK.Localization.L`. Fourteen locales.
+```text
+%LOCALAPPDATA%\HyperLauncher
+```
 
-`Temp/handoff/BUILD-RULES.md` is required reading before writing code here. It documents the
-non-obvious traps that have actually cost time — several APIs moved in these package versions,
-and a few failures only appear at runtime after compiling clean.
+其中包含：
 
-## Where the knowledge is
+- `settings.json`：启动器与各游戏设置。
+- `session.bin`：使用 Windows DPAPI 保护的登录会话。
+- `Cache\`：远程内容缓存及下载相关状态。
+- `logs\launcher.log`：项目自己的运行日志。
 
-`Temp/` is a research workspace, not part of the build.
+调试问题前应先备份该目录。不要把会话文件、日志或本机路径提交到仓库。
 
-| Path | Contents |
-|---|---|
-| `Temp/ARCHITECTURE.md` | The synthesis. Start here. |
-| `Temp/UI-DESIGN.md` | The design direction and the layout, measured rather than guessed. |
-| `Temp/findings/` | ~20 reports from reverse-engineering the original and from each implementation area. |
-| `Temp/handoff/` | Build rules, contracts, and decisions made during construction. |
+## 文档入口
 
-The original was analysed statically, read-only, with IDA. Nothing in this repository requires or
-redistributes any part of it.
+- [README.md](README.md)：面向开发者的项目概览、构建方式和能力边界。
+- [AGENTS.md](AGENTS.md)：后续 AI 或开发者接手时的代码地图、约束、验证清单和已知问题。
+- `Temp/README.md`：历史研究文档的有效性索引。
 
-## Status
+文档冲突时，优先级为：当前代码和实测结果 > 根目录文档 > `Temp/findings/` 研究证据 > 旧交接或实施计划。`Temp` 中的资料不能单独证明当前功能已经实现。
 
-Builds clean with zero warnings, runs, and publishes under Native AOT. The service graph is real
-end to end — settings persist, the registry finds installed games on disk, and the content
-resolver reaches production and returns real manifests. Each area's report carries an explicit
-"Unknowns" section listing what its author could not verify; those are the honest edges.
+## 说明
+
+本项目用于学习和技术研究。仓库中的接口分析与兼容实现不代表官方承诺；远程接口、资源地址和认证流程可能随时变化。

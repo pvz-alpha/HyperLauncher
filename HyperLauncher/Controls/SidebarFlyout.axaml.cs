@@ -82,6 +82,7 @@ public partial class SidebarFlyout : UserControl
 
     private void SetModel(SidebarFlyoutModel model)
     {
+        Width = model.PreferredWidth;
         Height = model.PreferredHeight;
         if (_contentRoot is not null) _contentRoot.DataContext = model;
     }
@@ -158,6 +159,10 @@ public sealed class SidebarFlyoutModel : ReactiveObject
         _ => 3,
     };
 
+    public double PreferredWidth => IsGrid
+        ? 20 + (GridColumns * 68)
+        : 180;
+
     public double PreferredHeight
     {
         get
@@ -165,7 +170,7 @@ public sealed class SidebarFlyoutModel : ReactiveObject
             if (IsGrid)
             {
                 var rows = (int)Math.Ceiling(Labels.Count / (double)GridColumns);
-                return 16 + (Math.Max(1, rows) * 100);
+                return 20 + (Math.Max(1, rows) * 78);
             }
 
             if (IsBare) return 46;
@@ -242,7 +247,7 @@ public sealed class SidebarFlyoutLabel : ReactiveObject
 
     internal async Task LoadThumbnailAsync(CancellationToken cancellationToken)
     {
-        var bitmap = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 136, cancellationToken)
+        var bitmap = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 72, cancellationToken)
             .ConfigureAwait(true);
 
         if (bitmap is null || cancellationToken.IsCancellationRequested) return;

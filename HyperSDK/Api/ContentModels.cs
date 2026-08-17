@@ -4,7 +4,7 @@ namespace HyperSDK.Api;
 
 public sealed record GetSidebarResponse
 {
-    [JsonPropertyName("sidebars")] public IReadOnlyList<SidebarItem>? Sidebars { get; init; }
+    public IReadOnlyList<SidebarItem>? Sidebars { get; init; }
 
     [JsonIgnore] public IReadOnlyList<SidebarItem> SidebarsOrEmpty => Sidebars ?? [];
 }
@@ -12,19 +12,18 @@ public sealed record GetSidebarResponse
 public sealed record SidebarItem
 {
 
-    [JsonPropertyName("media")] public string? Media { get; init; }
+    public string? Media { get; init; }
 
-    [JsonPropertyName("display_type")] public string? DisplayType { get; init; }
+    public string? DisplayType { get; init; }
 
-    [JsonPropertyName("jump_url")] public string? JumpUrl { get; init; }
+    public string? JumpUrl { get; init; }
 
-    [JsonPropertyName("need_token")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? NeedToken { get; init; }
 
-    [JsonPropertyName("pic")] public SidebarPicture? Pic { get; init; }
+    public SidebarPicture? Pic { get; init; }
 
-    [JsonPropertyName("sidebar_labels")] public IReadOnlyList<SidebarLabel>? SidebarLabels { get; init; }
+    public IReadOnlyList<SidebarLabel>? SidebarLabels { get; init; }
 
     [JsonIgnore] public IReadOnlyList<SidebarLabel> SidebarLabelsOrEmpty => SidebarLabels ?? [];
 }
@@ -39,26 +38,26 @@ public static class SidebarDisplayTypes
 
 public sealed record SidebarPicture
 {
-    [JsonPropertyName("url")] public string? Url { get; init; }
-    [JsonPropertyName("description")] public string? Description { get; init; }
+    public string? Url { get; init; }
+    public string? Description { get; init; }
 }
 
 public sealed record SidebarLabel
 {
 
-    [JsonPropertyName("content")] public string? Content { get; init; }
+    public string? Content { get; init; }
 
-    [JsonPropertyName("jump_url")] public string? JumpUrl { get; init; }
+    public string? JumpUrl { get; init; }
 
-    [JsonPropertyName("pic_url")] public string? PicUrl { get; init; }
+    public string? PicUrl { get; init; }
 }
 
 public sealed record GetBannerResponse
 {
 
-    [JsonPropertyName("data_version")] public string? DataVersion { get; init; }
+    public string? DataVersion { get; init; }
 
-    [JsonPropertyName("banners")] public IReadOnlyList<Banner>? Banners { get; init; }
+    public IReadOnlyList<Banner>? Banners { get; init; }
 
     [JsonIgnore] public IReadOnlyList<Banner> BannersOrEmpty => Banners ?? [];
 }
@@ -66,31 +65,30 @@ public sealed record GetBannerResponse
 public sealed record Banner
 {
 
-    [JsonPropertyName("id")] public string? Id { get; init; }
+    public string? Id { get; init; }
 
-    [JsonPropertyName("url")] public string? Url { get; init; }
+    public string? Url { get; init; }
 
-    [JsonPropertyName("jump_url")] public string? JumpUrl { get; init; }
+    public string? JumpUrl { get; init; }
 
-    [JsonPropertyName("need_token")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? NeedToken { get; init; }
 }
 
 public sealed record GetAnnouncementResponse
 {
-    [JsonPropertyName("tabs")] public IReadOnlyList<AnnouncementTab>? Tabs { get; init; }
+    public IReadOnlyList<AnnouncementTab>? Tabs { get; init; }
 
     [JsonIgnore] public IReadOnlyList<AnnouncementTab> TabsOrEmpty => Tabs ?? [];
 }
 
 public sealed record AnnouncementTab
 {
-    [JsonPropertyName("tab_id")] public string? TabId { get; init; }
+    public string? TabId { get; init; }
 
     [JsonPropertyName("tabName")] public string? TabName { get; init; }
 
-    [JsonPropertyName("announcements")] public IReadOnlyList<Announcement>? Announcements { get; init; }
+    public IReadOnlyList<Announcement>? Announcements { get; init; }
 
     [JsonIgnore] public IReadOnlyList<Announcement> AnnouncementsOrEmpty => Announcements ?? [];
 }
@@ -98,19 +96,17 @@ public sealed record AnnouncementTab
 public sealed record Announcement
 {
 
-    [JsonPropertyName("content")] public string? Content { get; init; }
+    public string? Content { get; init; }
 
-    [JsonPropertyName("jump_url")] public string? JumpUrl { get; init; }
+    public string? JumpUrl { get; init; }
 
     [JsonPropertyName("start_ts")]
     [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public long? StartTimestamp { get; init; }
 
-    [JsonPropertyName("need_token")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? NeedToken { get; init; }
 
-    [JsonPropertyName("pin")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? Pin { get; init; }
 
@@ -128,28 +124,27 @@ public sealed record GetMainBackgroundImageResponse
 public sealed record MainBackgroundImage
 {
 
-    [JsonPropertyName("url")] public string? Url { get; init; }
+    public string? Url { get; init; }
 
-    [JsonPropertyName("video_url")] public string? VideoUrl { get; init; }
+    public string? VideoUrl { get; init; }
 }
 
 public sealed record GetSingleEntResponse
 {
-    [JsonPropertyName("single_ent")] public SingleEnt? SingleEnt { get; init; }
+    public SingleEnt? SingleEnt { get; init; }
 }
 
 public sealed record SingleEnt
 {
 
-    [JsonPropertyName("version_url")] public string? VersionUrl { get; init; }
+    public string? VersionUrl { get; init; }
 
-    [JsonPropertyName("button_url")] public string? ButtonUrl { get; init; }
+    public string? ButtonUrl { get; init; }
 
-    [JsonPropertyName("button_hover_url")] public string? ButtonHoverUrl { get; init; }
+    public string? ButtonHoverUrl { get; init; }
 
-    [JsonPropertyName("jump_url")] public string? JumpUrl { get; init; }
+    public string? JumpUrl { get; init; }
 
-    [JsonPropertyName("need_token")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? NeedToken { get; init; }
 
@@ -160,9 +155,9 @@ public sealed record SingleEnt
 public sealed record GetUrlConfigResponse
 {
 
-    [JsonPropertyName("survey_url")] public string? SurveyUrl { get; init; }
+    public string? SurveyUrl { get; init; }
 
-    [JsonPropertyName("payment_url")] public string? PaymentUrl { get; init; }
+    public string? PaymentUrl { get; init; }
 }
 
 public sealed record GetGameImageResponse
@@ -170,7 +165,7 @@ public sealed record GetGameImageResponse
 
     [JsonPropertyName("bg")] public string? Background { get; init; }
 
-    [JsonPropertyName("cover")] public string? Cover { get; init; }
+    public string? Cover { get; init; }
 }
 
 public sealed record MainContent

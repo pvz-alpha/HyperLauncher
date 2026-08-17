@@ -5,45 +5,45 @@ namespace HyperSDK.Models;
 public sealed record Game
 {
 
-    [JsonPropertyName("uuid")] public string Uuid { get; init; } = "";
+    public string Uuid { get; init; } = "";
 
-    [JsonPropertyName("app_code")] public string? AppCode { get; init; }
+    public string? AppCode { get; init; }
 
-    [JsonPropertyName("game_name")] public string? GameName { get; init; }
+    public string? GameName { get; init; }
 
     [JsonPropertyName("game_name_string")] public string? DisplayName { get; init; }
 
-    [JsonPropertyName("theme")] public GameTheme? Theme { get; init; }
+    public GameTheme? Theme { get; init; }
 
     [JsonPropertyName("game_state")] public GameState? State { get; init; }
 
-    [JsonPropertyName("download_state")] public DownloadState? DownloadState { get; init; }
+    public DownloadState? DownloadState { get; init; }
 
     [JsonPropertyName("pre_download")] public bool? IsPreDownload { get; init; }
 
     [JsonPropertyName("show_404_page")] public bool? Show404Page { get; init; }
 
-    [JsonPropertyName("is_game")] public bool? IsGame { get; init; }
+    public bool? IsGame { get; init; }
 }
 
 public sealed record DownloadState
 {
-    [JsonPropertyName("step")] public DownloadPhase Step { get; init; }
+    public DownloadPhase Step { get; init; }
 
-    [JsonPropertyName("progress")] public DownloadProgress? Progress { get; init; }
+    public DownloadProgress? Progress { get; init; }
 
-    [JsonPropertyName("fake_data")] public bool? FakeData { get; init; }
+    public bool? FakeData { get; init; }
 }
 
 public sealed record DownloadProgress
 {
-    [JsonPropertyName("from")] public long From { get; init; }
-    [JsonPropertyName("to")] public long To { get; init; }
-    [JsonPropertyName("value")] public long Value { get; init; }
+    public long From { get; init; }
+    public long To { get; init; }
+    public long Value { get; init; }
 
-    [JsonPropertyName("speed")] public double? Speed { get; init; }
+    public double? Speed { get; init; }
 
-    [JsonPropertyName("remaining_time")] public double? RemainingTime { get; init; }
+    public double? RemainingTime { get; init; }
 
     [JsonIgnore]
     public double Ratio
@@ -62,19 +62,19 @@ public sealed record DownloadProgress
 
 public sealed record MainButtonPresentation
 {
-    [JsonPropertyName("uuid")] public string Uuid { get; init; } = "";
-    [JsonPropertyName("state")] public MainButtonState State { get; init; }
-    [JsonPropertyName("text_normal")] public string? TextNormal { get; init; }
-    [JsonPropertyName("text_hover")] public string? TextHover { get; init; }
-    [JsonPropertyName("tooltip")] public string? Tooltip { get; init; }
+    public string Uuid { get; init; } = "";
+    public MainButtonState State { get; init; }
+    public string? TextNormal { get; init; }
+    public string? TextHover { get; init; }
+    public string? Tooltip { get; init; }
 
-    [JsonPropertyName("sub_tip")] public string? SubTip { get; init; }
+    public string? SubTip { get; init; }
 }
 
 public sealed record PreDownloadPresentation
 {
-    [JsonPropertyName("uuid")] public string Uuid { get; init; } = "";
-    [JsonPropertyName("state")] public PreDownloadState State { get; init; }
-    [JsonPropertyName("text_normal")] public string? TextNormal { get; init; }
-    [JsonPropertyName("tooltip")] public string? Tooltip { get; init; }
+    public string Uuid { get; init; } = "";
+    public PreDownloadState State { get; init; }
+    public string? TextNormal { get; init; }
+    public string? Tooltip { get; init; }
 }

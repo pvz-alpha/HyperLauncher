@@ -10,7 +10,7 @@ internal sealed record PersistedSession
 
     [JsonPropertyName("v")] public int Version { get; init; } = CurrentVersion;
 
-    [JsonPropertyName("user")] public UserInfo? User { get; init; }
+    public UserInfo? User { get; init; }
 }
 
 [JsonSourceGenerationOptions(

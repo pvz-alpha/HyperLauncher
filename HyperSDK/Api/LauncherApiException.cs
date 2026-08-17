@@ -6,13 +6,13 @@ namespace HyperSDK.Api;
 public sealed record ApiErrorEnvelope
 {
 
-    [JsonPropertyName("code")] public int? Code { get; init; }
+    public int? Code { get; init; }
 
-    [JsonPropertyName("reason")] public string? Reason { get; init; }
+    public string? Reason { get; init; }
 
-    [JsonPropertyName("message")] public string? Message { get; init; }
+    public string? Message { get; init; }
 
-    [JsonPropertyName("metadata")] public IReadOnlyDictionary<string, string>? Metadata { get; init; }
+    public IReadOnlyDictionary<string, string>? Metadata { get; init; }
 
     [JsonIgnore]
     public bool IsError => Code is > 0 && !string.IsNullOrEmpty(Reason);

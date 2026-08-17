@@ -7,7 +7,6 @@
              x:Class="HyperLauncher.Controls.SidebarFlyout"
              x:CompileBindings="True"
              Name="FlyoutControl"
-             Width="196"
              HorizontalAlignment="Left"
              VerticalAlignment="Top">
 
@@ -42,7 +41,7 @@
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Width" Value="68" />
-      <Setter Property="Padding" Value="4" />
+      <Setter Property="Padding" Value="0,10" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
       <Setter Property="Transitions">
@@ -70,9 +69,11 @@
           ClipToBounds="True">
 
     <Grid Background="#E618171A">
-      <Panel Margin="{StaticResource HlPopoverPadding}">
+      <Panel>
 
-      <ItemsControl ItemsSource="{Binding Labels}" IsVisible="{Binding IsGrid}">
+      <ItemsControl ItemsSource="{Binding Labels}"
+                    Margin="10"
+                    IsVisible="{Binding IsGrid}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <UniformGrid Columns="{Binding GridColumns}" />
@@ -84,8 +85,8 @@
                     IsEnabled="{Binding CanOpen}"
                     CommandParameter="{Binding JumpUrl}"
                     Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).Open}">
-              <StackPanel Spacing="{StaticResource HlSpacing6}">
-                <Border Width="56" Height="56"
+              <StackPanel Spacing="4">
+                <Border Width="36" Height="36"
                         CornerRadius="{StaticResource HlCornerRadiusSmall}"
                         Background="{DynamicResource HlOverlay08Brush}"
                         ClipToBounds="True">
@@ -94,10 +95,11 @@
                          IsVisible="{Binding HasThumbnail}" />
                 </Border>
                 <TextBlock Theme="{StaticResource HlTextMicro}"
+                           Height="18"
                            HorizontalAlignment="Center"
                            TextAlignment="Center"
                            TextWrapping="Wrap"
-                           MaxLines="2"
+                           MaxLines="1"
                            TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource HlTextSecondaryBrush}"
                            Text="{Binding Content}" />
@@ -107,7 +109,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <StackPanel Width="{StaticResource HlMediaPopoverWidth}"
+      <StackPanel Margin="10,8"
                   Spacing="{StaticResource HlSpacing8}"
                   IsVisible="{Binding IsList}">
 

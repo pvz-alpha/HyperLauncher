@@ -1,0 +1,151 @@
+# AGENTS.md - HyperLauncher 接手说明
+
+本文档面向后续接手项目的 AI 和开发者。它描述的是 2026-08-17 的代码与实测状态，不是早期规划。不要根据旧交接文档推断完成度，也不要仅凭能够编译就宣布功能完成。
+
+## 1. 信息优先级
+
+遇到冲突时按以下顺序判断：
+
+1. 当前代码、生产接口返回和实际运行结果。
+2. 根目录 `README.md` 与本文档。
+3. `Temp/findings/` 中有明确证据的研究报告。
+4. `Temp` 下旧的架构、UI、实施计划和交接文档。
+
+`Temp` 是研究归档，不是当前规范。具体过时清单见 `Temp/README.md`。
+
+## 2. 接手后的第一轮检查
+
+先确认工作树，禁止清理或覆盖不属于自己的改动：
+
+```powershell
+git status --short
+git diff --check
+```
+
+然后建立最小可信基线：
+
+```powershell
+dotnet restore HyperLauncher.slnx
+dotnet build HyperLauncher.slnx -c Debug
+dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
+```
+
+当前没有测试工程，`dotnet test` 没有用例可执行。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+
+```powershell
+dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
+```
+
+对 UI 的判断必须来自实际窗口截图和交互，不要只读 XAML。至少检查 `1312 x 754` 窗口中的正常态、悬停态、动态背景和弹层边界。
+
+## 3. 架构与主要入口
+
+### 启动和依赖注入
+
+- `HyperLauncher/Program.cs`：FFmpeg 初始化、单实例门禁和 Avalonia 启动。
+- `HyperLauncher/App.axaml.cs`：构建服务、加载设置、创建主窗口并触发账号/游戏刷新。
+- `HyperLauncher/Composition/LauncherBootstrap.cs`：数据目录、设备 ID、渠道和启动器身份。
+- `HyperLauncher/Composition/AppHost.cs`：所有真实服务的显式 DI 工厂。
+
+`AppHost` 目前注册真实服务，不要因为 `HyperSDK/Fakes/` 仍存在就误判运行时使用假数据。设计时和个别样例可以使用 Fake，实现代码仍应保持可替换接口。
+
+### 界面
+
+- `HyperLauncher/Views/MainWindow.axaml`：固定窗口、外框、左右分栏和顶栏按钮。
+- `HyperLauncher/Controls/GameRail.*`：左侧游戏栏以及共享的 `ReorderGesture`。
+- `HyperLauncher/Views/Pages/GameHomeView.*`：游戏主页。
+- `HyperLauncher/Views/Pages/AllGamesView.*`：全部游戏页和卡片网格。
+- `HyperLauncher/ViewModels/GameHomeViewModel.cs`：远程主页内容、背景、公告和侧栏状态。
+- `HyperLauncher/ViewModels/GameRailViewModel.cs`：游戏列表、顺序、选择和快捷操作。
+- `HyperLauncher/Controls/SidebarFlyout.*`、`MediaRail.*`：右侧媒体栏及跨窗口弹层。
+- `HyperLauncher/Views/Dialogs/`：登录、设置、个人中心、消息、完整性检查等对话框。
+
+### 业务层
+
+- `HyperSDK/Api/`：启动器生产 HTTP API、DTO、源生成 JSON 和缓存键。
+- `HyperSDK/Content/`：远程内容缓存及主页内容解析。
+- `HyperSDK/Session/`：账号密码/短信验证码流程、会话和 DPAPI 存储。
+- `HyperSDK/Games/`：官方安装探测、游戏注册和进程启动。
+- `HyperSDK/Download/`：分块下载、恢复、限速及任务状态。
+- `HyperSDK/Install/`：清单解析、安装、更新、校验和文件提交。
+- `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
+- `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
+- `HyperSDK/Storage/`：启动器和游戏设置。
+
+`HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
+
+## 4. 当前界面基线
+
+- 主窗口固定 `1312 x 754`，`CanResize=False`。
+- 外层 `Margin=16` 给透明阴影和圆角留空间，不能把背景铺满整个窗口。
+- 主内容网格为 `88,8,*`：左栏 `88px`，中间 `8px` 透明细缝，右侧页面占剩余空间。
+- 左栏和右侧页面是两个独立表面，不应合成一整块不透明背景。
+- 终末地、明日方舟、泡姆泡姆使用各自主题强调色；选中线、按钮和焦点态不能写死黄色。
+- 游戏背景来自生产接口。动态视频存在时应优先显示视频，静态图用于切换或回退。
+- 需要模糊的半透明区域必须透出当前动态画面；如果平台效果不可靠，宁可保留半透明变暗，也不能叠一张固定背景截图。
+- 右侧媒体栏宽 `56px`。工具弹层内容宽度按 `20 + 列数 * 68` 计算，终末地三列为 `224px`，另有 `10px` 透明连接区；缩略图为 `36px`，主栏图标为 `22px`。
+- 公告面板上下部分直角连接，只有外边框圆角；文章列表比上方图片区域略亮，滚到底部后隐藏下方渐暗遮罩。
+
+UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、`Temp/web-pretty/` 中的源码证据。截图只能说明特定时刻，不能替代动态交互验证。
+
+## 5. 工程硬约束
+
+- 目标平台只有 Windows x64，目标框架为 `net10.0`。
+- `Directory.Build.props` 开启 AOT、裁剪和单文件分析，项目自身的 `IL2xxx`/`IL3xxx` 诊断在普通构建中视为错误。
+- JSON 必须使用 `JsonSerializerContext` 源生成元数据，不能依赖反射序列化。
+- XAML 使用编译绑定。新增绑定时设置正确的 `x:DataType`，避免运行时反射路径。
+- DI 使用 `AppHost` 中的显式工厂，不引入依赖构造函数反射。
+- 原生互操作优先使用源生成方案，并保持 Native AOT 可用。
+- 新增代码注释使用中文；注释应解释约束或原因，不重复代码字面含义。
+- 新增用户可见文本应进入本地化资源，远程内容原文除外。
+- 手工修改前先查看工作树。不得重置、覆盖或顺手格式化用户的无关改动。
+- 官方启动器安装目录和游戏目录默认按只读证据源处理。除非任务明确要求安装、移动、修复或删除，否则不要写入。
+
+## 6. 已接通能力与验证边界
+
+### 已接通
+
+- 三款游戏的已安装探测和游戏启动。
+- 生产公告、轮播图、游戏图标、静态/动态背景、热点和媒体侧栏。
+- 内容磁盘缓存与网络失败回退。
+- 主按钮状态编排、下载/安装/校验/修复服务链。
+- 国内账号密码和短信验证码接口、会话恢复和 DPAPI 存储。
+- 全部游戏页、左侧游戏栏和游戏顺序持久化。
+- 设置、消息、个人中心、角色看板及多种操作对话框。
+
+### 仍需谨慎声明
+
+- 真实账号登录受安全验证挑战和服务端策略影响，不能只用模拟数据证明成功。
+- 国际服账号流程尚未完整实现和验证。
+- 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
+- HDiff 增量补丁未实现，当前依赖完整文件回退。
+- 托盘、开机启动和启动器自更新未形成完整行为闭环。
+- 当前没有单元测试或 UI 自动化测试工程。
+
+## 7. 拖动排序回弹
+
+`HyperLauncher/Controls/GameRail.axaml.cs` 中的 `ReorderGesture` 同时服务全部游戏页的横向排序和左侧栏的纵向排序。
+
+回弹使用 `TransformOperationsTransition` 将释放位置留下的位移和 `1.04` 倍缩放过渡到 `TransformOperations.Identity`。启动时先保存控件原有的 `Transitions`、`RenderTransform` 和 `ZIndex`，结束后按顺序移除临时过渡并恢复原值。
+
+不要改回普通 `Animation` 对 `Visual.RenderTransformProperty` 写 `TransformOperations` 关键帧。Avalonia 12.1 没有为该路径注册 animator，会抛出 `No animator registered for the property RenderTransform`。
+
+回弹结束由 `DispatcherTimer.RunOnce` 调度，不创建无人观察的异步任务。每次新按下和控件卸载都会先停止旧回弹；回调还会核对状态对象，避免快速连续拖动时旧回调清理新动画。
+
+修改拖动逻辑后至少验证：原位释放、相邻交换、跨行排序、左侧栏纵向排序、动画未结束时再次拖动，以及调试器 first-chance 输出中不再出现上述异常。
+
+## 8. 高风险区域
+
+- `ReorderGesture` 同时服务两个视图，任何修改都必须验证横向和纵向布局。
+- `Popup` 是独立顶层窗口，媒体弹层不能只依赖主按钮的 `PointerExited`。
+- 视频播放器、透明窗口、半透明叠层和截图捕获之间存在平台差异。
+- 下载和安装代码会操作大文件及真实游戏目录，验证前先使用隔离目录。
+- 账号安全验证可能出现额外挑战，不要记录密码、验证码、Token 或完整响应到仓库。
+- 远程内容 DTO 的字段可能缺失；保持空值容忍和缓存回退。
+
+## 9. 文档维护规则
+
+- 功能行为或架构发生变化时，同步更新根 `README.md` 和本文档。
+- 新发现若只是逆向或接口证据，可放入 `Temp/findings/`，但要在根文档中说明它是否已经实现。
+- 已过时文档保留原文，在 `Temp/README.md` 中标记状态，不继续修补旧叙述。
+- 不使用主观完成度百分比。用“已接通、已实测、未验证、未实现”描述每项状态。
