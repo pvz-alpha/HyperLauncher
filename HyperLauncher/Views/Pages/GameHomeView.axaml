@@ -58,6 +58,7 @@
 
     <video:VideoPlayerControl Name="BackgroundVideo"
                               Source="{Binding BackgroundVideoSource}"
+                              Margin="0,0,-2,0"
                               AutoPlay="True"
                               Volume="0"
                               ShowControls="False"

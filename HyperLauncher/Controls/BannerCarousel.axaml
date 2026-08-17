@@ -52,6 +52,12 @@
     <Style Selector="Border.hl-carousel:pointerover Button.hl-carousel-arrow">
       <Setter Property="Opacity" Value="1" />
     </Style>
+    <Style Selector="Button.hl-carousel-arrow:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlScrimHeavyBrush}" />
+    </Style>
+    <Style Selector="Button.hl-carousel-arrow:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Border Name="Frame"
