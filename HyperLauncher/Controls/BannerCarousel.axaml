@@ -79,28 +79,14 @@
       </StackPanel>
 
       <TransitioningContentControl Name="Stage"
-                                   Content="{Binding Current}"
+                                   Content="{Binding CurrentFrame}"
                                    IsVisible="{Binding HasSlides}"
                                    Cursor="Hand"
                                    PointerPressed="OnSlidePressed">
         <TransitioningContentControl.ContentTemplate>
-          <DataTemplate x:DataType="vm:BannerSlide">
-            <Panel>
-              <Image Source="{Binding Image}"
-                     Stretch="UniformToFill"
-                     IsVisible="{Binding HasImage}" />
-
-              <TextBlock IsVisible="{Binding !HasImage}"
-                         Theme="{StaticResource HlTextCaption}"
-                         Margin="{StaticResource HlInset16}"
-                         HorizontalAlignment="Center"
-                         VerticalAlignment="Center"
-                         TextWrapping="Wrap"
-                         TextTrimming="CharacterEllipsis"
-                         MaxLines="3"
-                         Foreground="{DynamicResource HlTextTertiaryBrush}"
-                         Text="{Binding JumpUrl}" />
-            </Panel>
+          <DataTemplate x:DataType="vm:BannerFrame">
+            <Image Source="{Binding Image}"
+                   Stretch="UniformToFill" />
           </DataTemplate>
         </TransitioningContentControl.ContentTemplate>
       </TransitioningContentControl>

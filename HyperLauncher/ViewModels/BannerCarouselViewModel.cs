@@ -26,6 +26,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private DispatcherTimer? _autoplay;
     private TimeSpan _autoplayInterval = TimeSpan.FromSeconds(5);
     private BannerStrings _strings;
+    private BannerFrame? _currentFrame;
     private int _selectedIndex = -1;
     private bool _isPointerOver;
     private bool _isWindowActive = true;
@@ -111,6 +112,12 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         ? Slides[_selectedIndex]
         : null;
 
+    public BannerFrame? CurrentFrame
+    {
+        get => _currentFrame;
+        private set => this.RaiseAndSetIfChanged(ref _currentFrame, value);
+    }
+
     public int SelectedIndex => _selectedIndex;
 
     public bool HasSlides => Slides.Count > 0;
@@ -175,6 +182,8 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(banners);
 
         _imageLoads.Disposable = null;
+        _selectedIndex = -1;
+        ClearCurrentFrame();
         Slides.Clear();
 
         var index = 0;
@@ -207,7 +216,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
 
         foreach (var slide in Slides)
         {
-            _ = slide.LoadImageAsync(cts.Token);
+            _ = slide.LoadImageAsync(cts.Token, OnSlideImageLoaded);
         }
     }
 
@@ -229,8 +238,25 @@ public sealed class BannerCarouselViewModel : ViewModelBase
 
         this.RaisePropertyChanged(nameof(SelectedIndex));
         this.RaisePropertyChanged(nameof(Current));
+        RefreshCurrentFrame();
 
         if (restartAutoplay) RestartAutoplay();
+    }
+
+    private void OnSlideImageLoaded(BannerSlide slide)
+    {
+        if (ReferenceEquals(Current, slide)) RefreshCurrentFrame();
+    }
+
+    private void RefreshCurrentFrame()
+    {
+        CurrentFrame = Current?.Image is { } image ? new BannerFrame(image) : null;
+    }
+
+    private void ClearCurrentFrame()
+    {
+        _currentFrame?.Clear();
+        CurrentFrame = null;
     }
 
     private void RestartAutoplay()
@@ -278,6 +304,24 @@ public sealed class BannerStrings
     public string Previous { get; }
 
     public string Next { get; }
+}
+
+public sealed class BannerFrame : ReactiveObject
+{
+    private Bitmap? _image;
+
+    public BannerFrame(Bitmap image)
+    {
+        _image = image;
+    }
+
+    public Bitmap? Image
+    {
+        get => _image;
+        private set => this.RaiseAndSetIfChanged(ref _image, value);
+    }
+
+    internal void Clear() => Image = null;
 }
 
 public sealed class BannerSlide : ReactiveObject
@@ -331,13 +375,24 @@ public sealed class BannerSlide : ReactiveObject
         set => this.RaiseAndSetIfChanged(ref _isCurrent, value);
     }
 
-    internal async Task LoadImageAsync(CancellationToken cancellationToken)
+    internal async Task LoadImageAsync(
+        CancellationToken cancellationToken,
+        Action<BannerSlide> onLoaded)
     {
+        ArgumentNullException.ThrowIfNull(onLoaded);
+
         var bitmap = await RemoteImage.LoadAsync(ImageUrl, decodeWidth: 520, cancellationToken)
-            .ConfigureAwait(true);
+            .ConfigureAwait(false);
 
         if (bitmap is null || cancellationToken.IsCancellationRequested) return;
-        Image = bitmap;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (cancellationToken.IsCancellationRequested) return;
+
+            Image = bitmap;
+            onLoaded(this);
+        });
     }
 }
 

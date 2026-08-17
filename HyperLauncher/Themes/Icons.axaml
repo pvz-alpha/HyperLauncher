@@ -167,17 +167,7 @@
 
   <StreamGeometry x:Key="IconWindowMinimize">F1 M0,6.8 L14,6.8</StreamGeometry>
 
-  <DrawingImage x:Key="IconArtAnnouncementPin">
-    <DrawingGroup>
-      <GeometryDrawing Brush="Transparent" Geometry="F1 M0,0 L14,0 L14,14 L0,14 Z"/>
-      <GeometryDrawing Brush="#FFFFFFFF" Geometry="F1 M2,0 L12,0 C13.1046,0 14,0.8954 14,2 L14,12 C14,13.1046 13.1046,14 12,14 L2,14 C0.8954,14 0,13.1046 0,12 L0,2 C0,0.8954 0.8954,0 2,0 Z"/>
-      <GeometryDrawing Geometry="F1 M6.9845,5.7693 L10.0205,8.8053 M6.9845,5.7693 L3.9484,8.8053 M6.9845,5.7693 L6.9845,11.323 M3.4857,3.9711 L10.4279,3.9711">
-        <GeometryDrawing.Pen>
-          <Pen Brush="#FF000000" Thickness="1.5" LineCap="Flat" LineJoin="Miter"/>
-        </GeometryDrawing.Pen>
-      </GeometryDrawing>
-    </DrawingGroup>
-  </DrawingImage>
+  <StreamGeometry x:Key="IconAnnouncementPinGlyph">M6.9845,5.7693 L10.0205,8.8053 M6.9845,5.7693 L3.9484,8.8053 M6.9845,5.7693 L6.9845,11.323 M3.4857,3.9711 L10.4279,3.9711</StreamGeometry>
 
   <DrawingImage x:Key="IconArtArknightsDecoBadge">
     <DrawingGroup>
