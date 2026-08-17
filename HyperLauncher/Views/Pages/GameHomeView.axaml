@@ -69,6 +69,8 @@
                               VideoBackground="Transparent"
                               IsHitTestVisible="False"
                               IsVisible="{Binding ShowDynamicWallpaper}"
+                              MediaOpened="OnBackgroundVideoOpened"
+                              MediaFailed="OnBackgroundVideoFailed"
                               MediaEnded="OnBackgroundVideoEnded" />
 
     <Border Height="96"

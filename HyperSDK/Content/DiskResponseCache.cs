@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Games;
 
 namespace HyperSDK.Content;
 
@@ -47,6 +48,9 @@ public sealed class DiskResponseCache : IResponseCache
     }
 
     public string RootDirectory => _directory;
+
+    public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
+        DirectorySize.MeasureAsync(_directory, cancellationToken);
 
     public async ValueTask<string?> GetAsync(string key, CancellationToken cancellationToken = default)
     {

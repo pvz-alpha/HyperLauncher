@@ -534,7 +534,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "Server:",
   "settings.game.verify": "Spielintegrität überprüfen",
-  "settings.general.clear_cache": "Download-Cache löschen",
+  "settings.general.clear_cache": "Cache löschen",
   "settings.launcher_info": "Infos",
   "settings.tab.about": "Infos",
   "singleEnt.title": "Spiele verwalten",

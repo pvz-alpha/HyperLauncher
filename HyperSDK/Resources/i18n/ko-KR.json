@@ -544,7 +544,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "서버: ",
   "settings.game.verify": "게임 무결성 검사",
-  "settings.general.clear_cache": "다운로드 캐시 정리",
+  "settings.general.clear_cache": "캐시 정리",
   "settings.launcher_info": "About",
   "settings.tab.about": "About",
   "singleEnt.title": "게임 관리",

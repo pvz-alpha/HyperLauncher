@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Content;
 using HyperSDK.Models;
 using ReactiveUI;
 using System.Collections.ObjectModel;
@@ -88,6 +90,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         new("avares://HyperLauncher/Assets/Games/popucom/background.webp");
 
     private readonly IContentService _content;
+    private readonly MediaFileCache _mediaCache;
     private readonly IGameRegistry _registry;
     private readonly ISettingsService _settings;
     private readonly ILocalizationService _localization;
@@ -110,11 +113,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private double _displayWidth = 1168;
     private double _artworkWidth = 1440;
     private string _appCode = string.Empty;
+    private string? _videoRemoteSource;
+    private string? _videoCachedSource;
     private string? _availableVideoSource;
+    private int _videoCacheEpoch;
 
     public GameHomeViewModel()
         : this(
             Resolve<IContentService>(),
+            Resolve<MediaFileCache>(),
             Resolve<IGameSelectionService>(),
             Resolve<IGameRegistry>(),
             Resolve<ISettingsService>(),
@@ -128,6 +135,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public GameHomeViewModel(
         IContentService content,
+        MediaFileCache mediaCache,
         IGameSelectionService selection,
         IGameRegistry registry,
         ISettingsService settings,
@@ -138,15 +146,18 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         ITelemetry telemetry)
     {
         ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(mediaCache);
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(localization);
 
         _content = content;
+        _mediaCache = mediaCache;
         _registry = registry;
         _settings = settings;
         _localization = localization;
         _telemetry = telemetry;
+        _mediaCache.Clearing += OnMediaCacheClearing;
 
         _strings = HomeStrings.From(localization);
         _isDynamicWallpaper = settings.Launcher.DynamicWallpaper;
@@ -413,8 +424,57 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<Unit, Unit> ToggleDashboard { get; }
 
+    public bool TryUseCachedVideoAtLoopBoundary()
+    {
+        var cached = Volatile.Read(ref _videoCachedSource);
+        if (string.IsNullOrWhiteSpace(cached)) return false;
+
+        if (!File.Exists(cached))
+        {
+            Interlocked.CompareExchange(ref _videoCachedSource, null, cached);
+            if (string.Equals(cached, _availableVideoSource, StringComparison.Ordinal))
+            {
+                SetAvailableVideoSource(_videoRemoteSource);
+                return true;
+            }
+
+            return false;
+        }
+
+        if (string.Equals(cached, _availableVideoSource, StringComparison.Ordinal)) return false;
+
+        SetAvailableVideoSource(cached);
+        return true;
+    }
+
+    public bool TryRecoverFromCachedVideoFailure(string? failedSource)
+    {
+        var cached = Volatile.Read(ref _videoCachedSource);
+        if (string.IsNullOrWhiteSpace(cached) ||
+            !string.Equals(cached, failedSource, StringComparison.Ordinal) ||
+            Interlocked.CompareExchange(ref _videoCachedSource, null, cached) != cached)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_videoRemoteSource))
+                _mediaCache.Discard(_videoRemoteSource, MediaCacheKind.Video);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[video-cache] discard failed ({ex.GetType().Name}).");
+        }
+
+        if (string.Equals(cached, _availableVideoSource, StringComparison.Ordinal))
+            SetAvailableVideoSource(_videoRemoteSource);
+        return true;
+    }
+
     public void Dispose()
     {
+        _mediaCache.Clearing -= OnMediaCacheClearing;
         _lifetime.Dispose();
         _decodeWidth.Dispose();
         Dashboard.Dispose();
@@ -431,8 +491,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _appCode = game?.AppCode ?? string.Empty;
 
         var images = content?.Images ?? LauncherImageSet.Empty;
-        _availableVideoSource = images.BackgroundVideo?.AbsoluteUri;
-        HasVideo = _availableVideoSource is not null;
+        var videoSource = images.BackgroundVideo?.AbsoluteUri;
+        if (!string.Equals(_videoRemoteSource, videoSource, StringComparison.Ordinal))
+        {
+            _videoRemoteSource = videoSource;
+            Volatile.Write(ref _videoCachedSource, null);
+            SetAvailableVideoSource(ResolveInitialVideoSource(videoSource));
+        }
+
+        HasVideo = videoSource is not null;
         HasBanners = images.VisibleBanners.Count > 0;
         HasNotices = HasAnnouncements(content);
 
@@ -474,11 +541,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         CancellationToken cancellationToken)
     {
         var images = content?.Images ?? LauncherImageSet.Empty;
+        var videoLoad = LoadVideoAsync(images.BackgroundVideo?.AbsoluteUri, cancellationToken);
 
         try
         {
             var remote = images.Background is { } url
-                ? ArtworkCache.GetRemoteAsync(url, width, cancellationToken)
+                ? ArtworkCache.GetRemoteAsync(_mediaCache, url, width, cancellationToken)
                 : Task.FromResult<Bitmap?>(null);
 
             var settled = await Task
@@ -496,6 +564,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 Background = late;
             }
 
+            await videoLoad;
+
         }
         catch (OperationCanceledException)
         {
@@ -512,9 +582,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         var single = content?.SingleEnt?.SingleEnt;
         var images = content?.Images ?? LauncherImageSet.Empty;
 
-        var art = await ArtworkCache.GetRemoteAsync(images.HeroArt, 580, cancellationToken);
-        var button = await ArtworkCache.GetRemoteAsync(images.HeroButton, 320, cancellationToken);
-        var buttonHover = await ArtworkCache.GetRemoteAsync(images.HeroButtonHover, 320, cancellationToken);
+        var art = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroArt, 580, cancellationToken);
+        var button = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButton, 320, cancellationToken);
+        var buttonHover = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButtonHover, 320, cancellationToken);
 
         return new HotspotContent
         {
@@ -534,6 +604,91 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         var version = _registry.Find(game.Uuid)?.Version;
         return string.IsNullOrWhiteSpace(version) ? string.Empty : "v" + version;
+    }
+
+    private string? ResolveInitialVideoSource(string? remoteSource)
+    {
+        if (string.IsNullOrWhiteSpace(remoteSource)) return null;
+
+        try
+        {
+            var cached = _mediaCache.TryGetFresh(remoteSource, MediaCacheKind.Video);
+            if (cached is null) return remoteSource;
+
+            Volatile.Write(ref _videoCachedSource, cached);
+            return cached;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[video-cache] lookup failed ({ex.GetType().Name}).");
+            return remoteSource;
+        }
+    }
+
+    private async Task LoadVideoAsync(string? remoteSource, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(remoteSource) ||
+            Volatile.Read(ref _videoCachedSource) is not null)
+        {
+            return;
+        }
+
+        var cacheEpoch = Volatile.Read(ref _videoCacheEpoch);
+        string? cached;
+        try
+        {
+            cached = await _mediaCache
+                .GetAsync(remoteSource, MediaCacheKind.Video, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[video-cache] download failed ({ex.GetType().Name}).");
+            return;
+        }
+
+        if (cached is null ||
+            cancellationToken.IsCancellationRequested ||
+            cacheEpoch != Volatile.Read(ref _videoCacheEpoch) ||
+            !string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Volatile.Write(ref _videoCachedSource, cached);
+    }
+
+    private void SetAvailableVideoSource(string? source)
+    {
+        if (string.Equals(_availableVideoSource, source, StringComparison.Ordinal)) return;
+
+        _availableVideoSource = source;
+        this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+    }
+
+    private void OnMediaCacheClearing(object? sender, EventArgs e)
+    {
+        Interlocked.Increment(ref _videoCacheEpoch);
+
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(ResetCachedVideoSource);
+            return;
+        }
+
+        ResetCachedVideoSource();
+    }
+
+    private void ResetCachedVideoSource()
+    {
+        var cached = Interlocked.Exchange(ref _videoCachedSource, null);
+        if (cached is not null && string.Equals(cached, _availableVideoSource, StringComparison.Ordinal))
+        {
+            SetAvailableVideoSource(_videoRemoteSource);
+        }
     }
 
     private static Uri? EmbeddedBackground(GameTheme? theme) => theme switch

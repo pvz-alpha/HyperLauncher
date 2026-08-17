@@ -20,6 +20,7 @@ using HyperLauncher.Services;
 using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Content;
 using ReactiveUI;
 
 namespace HyperLauncher.Views.Dialogs;
@@ -422,6 +423,8 @@ public partial class DialogHost : UserControl, IDialogPlatform
             _localization,
             Resolve<ISettingsService>(),
             Resolve<IDownloadCacheService>(),
+            Resolve<MediaFileCache>(),
+            Resolve<DiskResponseCache>(),
             Resolve<BootstrapContext>(),
             this),
 

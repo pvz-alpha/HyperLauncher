@@ -531,7 +531,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "Máy Chủ:",
   "settings.game.verify": "Kiểm tra dữ liệu game",
-  "settings.general.clear_cache": "Xóa bộ nhớ đệm tải xuống",
+  "settings.general.clear_cache": "Xóa bộ nhớ đệm",
   "settings.launcher_info": "Giới thiệu",
   "settings.tab.about": "Giới thiệu",
   "singleEnt.title": "Quản lý game",

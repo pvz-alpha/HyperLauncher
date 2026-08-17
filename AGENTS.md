@@ -31,7 +31,7 @@ dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-当前单元测试主要覆盖游戏能力与启动命令行构造，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+当前单元测试主要覆盖游戏能力、启动命令行构造与媒体缓存，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -64,7 +64,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 ### 业务层
 
 - `HyperSDK/Api/`：启动器生产 HTTP API、DTO、源生成 JSON 和缓存键。
-- `HyperSDK/Content/`：远程内容缓存及主页内容解析。
+- `HyperSDK/Content/`：接口响应缓存、媒体文件缓存及主页内容解析。
 - `HyperSDK/Session/`：账号密码/短信验证码流程、会话和 DPAPI 存储。
 - `HyperSDK/Games/`：官方安装探测、游戏注册和进程启动。
 - `HyperSDK/Download/`：分块下载、恢复、限速及任务状态。
@@ -72,7 +72,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
-- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数与能力门禁。
+- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数、能力门禁与媒体缓存边界。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
 
@@ -109,7 +109,7 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 
 - 三款游戏的已安装探测和游戏启动。
 - 生产公告、轮播图、游戏图标、静态/动态背景、热点和媒体侧栏。
-- 内容磁盘缓存与网络失败回退。
+- 接口响应与实际显示媒体的分层磁盘缓存、容量淘汰和网络失败回退。
 - 主按钮状态编排、下载/安装/校验/修复服务链。
 - 国内账号密码和短信验证码接口、会话恢复和 DPAPI 存储。
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
@@ -130,6 +130,16 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 渲染模式能力统一定义在 `HyperSDK/Games/KnownGames.cs`，仅终末地为真。设置页、主按钮菜单和 `GameLaunchProfile` 都必须使用这份能力，不能只隐藏 UI。
 - `GameSettings.LaunchArguments` 对三款游戏都有效。实际启动与桌面快捷方式都应携带它，不要把它误改成终末地专属。
 - `GameSettings.AutoUpdate` 暂无生产消费者，字段仅用于设置兼容；在完整更新策略落地前不要重新暴露无效开关。
+
+### 媒体缓存约束
+
+- `HyperSDK/Content/MediaFileCache.cs` 只接受绝对 HTTP(S) URL，图片和视频分别保存在 `Cache/Media/Images` 与 `Cache/Media/Videos`。
+- 缓存实际渲染的主背景、热点、轮播和侧栏图片以及动态视频，不预下载接口中未被界面使用的字段。
+- URL SHA-256 是文件身份；默认新鲜期 30 天，图片/视频软预算分别为 `256 MiB` 与 `512 MiB`，按显式更新时间维护 LRU。运行期刚交付的路径保留 1 分钟淘汰保护，并发突发可暂时超预算，启动时会无保护地收敛。
+- 下载使用同目录唯一临时文件并原子替换。空响应、明显错误的内容类型和超过单文件上限的响应不得提交。
+- 过期媒体应立即回退旧文件并后台合并刷新；清理缓存会推进并取消旧缓存代次，清理前启动的任务不得继续传输或在清理完成后重新提交。
+- 视频首次未命中时优先在线播放并后台完整缓存。缓存完成后只记录本地路径，在 `MediaEnded` 循环边界切换，不能在播放中途替换导致画面跳回开头。
+- 设置页统计并清理接口响应、媒体与游戏下载暂存；主按钮菜单的“清理下载缓存”保持只清游戏下载暂存。
 
 ## 7. 拖动排序回弹
 

@@ -531,7 +531,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "เซิร์ฟเวอร์:",
   "settings.game.verify": "ตรวจสอบความสมบูรณ์ของเกม",
-  "settings.general.clear_cache": "ลบแคชดาวน์โหลด",
+  "settings.general.clear_cache": "ล้างแคช",
   "settings.launcher_info": "เกี่ยวกับ",
   "settings.tab.about": "เกี่ยวกับ",
   "singleEnt.title": "จัดการเกม",

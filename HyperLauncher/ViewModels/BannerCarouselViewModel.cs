@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Content;
 using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
@@ -18,6 +19,7 @@ namespace HyperLauncher.ViewModels;
 public sealed class BannerCarouselViewModel : ViewModelBase
 {
     private readonly IContentService _content;
+    private readonly MediaFileCache _mediaCache;
     private readonly ISettingsService _settings;
     private readonly ILocalizationService _localization;
 
@@ -33,20 +35,27 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private bool _reduceMotion;
 
     public BannerCarouselViewModel()
-        : this(Resolve<IContentService>(), Resolve<ISettingsService>(), Resolve<ILocalizationService>())
+        : this(
+            Resolve<IContentService>(),
+            Resolve<MediaFileCache>(),
+            Resolve<ISettingsService>(),
+            Resolve<ILocalizationService>())
     {
     }
 
     public BannerCarouselViewModel(
         IContentService content,
+        MediaFileCache mediaCache,
         ISettingsService settings,
         ILocalizationService localization)
     {
         ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(mediaCache);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(localization);
 
         _content = content;
+        _mediaCache = mediaCache;
         _settings = settings;
         _localization = localization;
         _strings = new BannerStrings(localization);
@@ -191,7 +200,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         {
 
             if (string.IsNullOrWhiteSpace(banner.Url) && !SafeLink.IsAllowed(banner.JumpUrl)) continue;
-            Slides.Add(new BannerSlide(banner, ++index));
+            Slides.Add(new BannerSlide(banner, ++index, _mediaCache));
         }
 
         SelectIndex(Slides.Count > 0 ? 0 : -1, restartAutoplay: true);
@@ -326,13 +335,21 @@ public sealed class BannerFrame : ReactiveObject
 
 public sealed class BannerSlide : ReactiveObject
 {
+    private readonly MediaFileCache _mediaCache;
     private Bitmap? _image;
     private bool _isCurrent;
 
     public BannerSlide(Banner banner, int number)
+        : this(banner, number, Resolve<MediaFileCache>())
+    {
+    }
+
+    internal BannerSlide(Banner banner, int number, MediaFileCache mediaCache)
     {
         ArgumentNullException.ThrowIfNull(banner);
+        ArgumentNullException.ThrowIfNull(mediaCache);
 
+        _mediaCache = mediaCache;
         Id = banner.Id ?? "";
         ImageUrl = banner.Url;
         JumpUrl = banner.JumpUrl;
@@ -381,7 +398,7 @@ public sealed class BannerSlide : ReactiveObject
     {
         ArgumentNullException.ThrowIfNull(onLoaded);
 
-        var bitmap = await RemoteImage.LoadAsync(ImageUrl, decodeWidth: 520, cancellationToken)
+        var bitmap = await RemoteImage.LoadAsync(_mediaCache, ImageUrl, decodeWidth: 520, cancellationToken)
             .ConfigureAwait(false);
 
         if (bitmap is null || cancellationToken.IsCancellationRequested) return;
@@ -394,6 +411,9 @@ public sealed class BannerSlide : ReactiveObject
             onLoaded(this);
         });
     }
+
+    private static T Resolve<T>() where T : notnull =>
+        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
 }
 
 public static partial class Motion
@@ -422,15 +442,15 @@ public static partial class Motion
 
 public static class RemoteImage
 {
-
-    private const int MaxBytes = 8 * 1024 * 1024;
-
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
-
     private static readonly Dictionary<string, Bitmap?> Cache = [];
 
-    public static async Task<Bitmap?> LoadAsync(string? url, int decodeWidth, CancellationToken cancellationToken)
+    public static async Task<Bitmap?> LoadAsync(
+        MediaFileCache mediaCache,
+        string? url,
+        int decodeWidth,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(mediaCache);
         if (string.IsNullOrWhiteSpace(url)) return null;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
 
@@ -443,12 +463,12 @@ public static class RemoteImage
         Bitmap? bitmap = null;
         try
         {
-            using var buffer = await ReadAsync(uri, cancellationToken).ConfigureAwait(false);
-            if (buffer is not null)
+            await using var stream = await OpenReadAsync(mediaCache, uri, cancellationToken).ConfigureAwait(false);
+            if (stream is not null)
             {
                 bitmap = decodeWidth > 0
-                    ? Bitmap.DecodeToWidth(buffer, decodeWidth, BitmapInterpolationMode.HighQuality)
-                    : new Bitmap(buffer);
+                    ? Bitmap.DecodeToWidth(stream, decodeWidth, BitmapInterpolationMode.HighQuality)
+                    : new Bitmap(stream);
             }
         }
         catch (OperationCanceledException)
@@ -468,33 +488,40 @@ public static class RemoteImage
         return bitmap;
     }
 
-    private static async Task<MemoryStream?> ReadAsync(Uri uri, CancellationToken cancellationToken)
+    private static async Task<Stream?> OpenReadAsync(
+        MediaFileCache mediaCache,
+        Uri uri,
+        CancellationToken cancellationToken)
     {
         if (string.Equals(uri.Scheme, "avares", StringComparison.OrdinalIgnoreCase))
         {
-            using var asset = AssetLoader.Open(uri);
-            var copy = new MemoryStream();
-            await asset.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-            copy.Position = 0;
-            return copy;
+            return AssetLoader.Open(uri);
         }
 
         if (uri.IsFile)
         {
-            var bytes = await File.ReadAllBytesAsync(uri.LocalPath, cancellationToken).ConfigureAwait(false);
-            return new MemoryStream(bytes, writable: false);
+            return new FileStream(
+                uri.LocalPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                bufferSize: 64 * 1024,
+                useAsync: true);
         }
 
         if (!SafeLink.IsAllowed(uri.AbsoluteUri)) return null;
 
-        using var response = await Http
-            .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        var path = await mediaCache
+            .GetAsync(uri.AbsoluteUri, MediaCacheKind.Image, cancellationToken)
             .ConfigureAwait(false);
+        if (path is null) return null;
 
-        if (!response.IsSuccessStatusCode) return null;
-        if (response.Content.Headers.ContentLength > MaxBytes) return null;
-
-        var payload = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        return payload.Length is 0 or > MaxBytes ? null : new MemoryStream(payload, writable: false);
+        return new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            bufferSize: 64 * 1024,
+            useAsync: true);
     }
 }

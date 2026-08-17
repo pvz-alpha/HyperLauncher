@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using HyperSDK.Content;
 
 namespace HyperLauncher.Controls;
 
@@ -194,11 +195,6 @@ public static class ArtworkCache
     private static readonly Dictionary<string, Entry> Entries = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Failed = new(StringComparer.Ordinal);
 
-    private static readonly HttpClient Http = new()
-    {
-        Timeout = TimeSpan.FromSeconds(10),
-    };
-
     private static long _bytes;
     private static long _hits;
     private static long _misses;
@@ -247,10 +243,12 @@ public static class ArtworkCache
     }
 
     public static async Task<Bitmap?> GetRemoteAsync(
+        MediaFileCache mediaCache,
         Uri? source,
         int targetWidth,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(mediaCache);
         if (source is null) return null;
 
         var key = Key(source, targetWidth);
@@ -263,11 +261,18 @@ public static class ArtworkCache
 
         try
         {
-            var bytes = await Http
-                .GetByteArrayAsync(source, cancellationToken)
+            var path = await mediaCache
+                .GetAsync(source.AbsoluteUri, MediaCacheKind.Image, cancellationToken)
                 .ConfigureAwait(false);
+            if (path is null) return Reject(key, null);
 
-            using var stream = new MemoryStream(bytes, writable: false);
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                bufferSize: 64 * 1024,
+                useAsync: true);
             return Store(key, Bitmap.DecodeToWidth(stream, targetWidth, BitmapInterpolationMode.HighQuality));
         }
         catch (OperationCanceledException)
@@ -281,6 +286,7 @@ public static class ArtworkCache
     }
 
     public static async Task PreloadAsync(
+        MediaFileCache mediaCache,
         IReadOnlyList<Uri> sources,
         int targetWidth,
         CancellationToken cancellationToken = default)
@@ -288,7 +294,7 @@ public static class ArtworkCache
         foreach (var source in sources)
         {
             if (cancellationToken.IsCancellationRequested) return;
-            await GetRemoteAsync(source, targetWidth, cancellationToken).ConfigureAwait(false);
+            await GetRemoteAsync(mediaCache, source, targetWidth, cancellationToken).ConfigureAwait(false);
         }
     }
 

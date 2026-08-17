@@ -48,8 +48,19 @@ public static class AppHost
 
         services.AddSingleton(_ => LauncherHttpClientFactory.Create(LauncherApiOptions.Default));
 
-        services.AddSingleton<IResponseCache>(sp =>
+        services.AddSingleton(sp =>
+        {
+            var mediaHttp = LauncherHttpClientFactory.Create(LauncherApiOptions.Default);
+            mediaHttp.Timeout = Timeout.InfiniteTimeSpan;
+            return new MediaFileCache(
+                mediaHttp,
+                sp.GetRequiredService<BootstrapContext>(),
+                disposeHttpClient: true);
+        });
+
+        services.AddSingleton(sp =>
             new DiskResponseCache(sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<IResponseCache>(sp => sp.GetRequiredService<DiskResponseCache>());
         services.AddSingleton(sp => new LauncherApiClient(
             sp.GetRequiredService<HttpClient>(),
             LauncherApiOptions.Default,

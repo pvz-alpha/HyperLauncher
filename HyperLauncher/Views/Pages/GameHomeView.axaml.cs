@@ -2,6 +2,7 @@ using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.FFmpegVideoPlayer;
+using FFmpegVideoPlayer.Core;
 using HyperLauncher.ViewModels;
 using ReactiveUI;
 
@@ -18,6 +19,7 @@ public partial class GameHomeView : UserControl
     private readonly GameHomeViewModel? _model;
 
     private IDisposable? _layoutWatch;
+    private string? _openedVideoSource;
 
     public GameHomeView()
     {
@@ -66,12 +68,48 @@ public partial class GameHomeView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
+    private void OnBackgroundVideoOpened(object? sender, MediaOpenedEventArgs e)
+    {
+        if (sender is VideoPlayerControl player) _openedVideoSource = player.Source;
+    }
+
+    private void OnBackgroundVideoFailed(object? sender, MediaFailedEventArgs e)
+    {
+        if (sender is VideoPlayerControl player)
+            _model?.TryRecoverFromCachedVideoFailure(player.Source);
+    }
+
     private void OnBackgroundVideoEnded(object? sender, EventArgs e)
     {
         if (sender is not VideoPlayerControl player || _model?.ShowDynamicWallpaper != true) return;
+        if (player.PlaybackState != PlaybackState.Ended) return;
+        if (!VideoSourcesEqual(_openedVideoSource, _model.BackgroundVideoSource)) return;
+        if (_model.TryUseCachedVideoAtLoopBoundary()) return;
 
         player.Seek(0);
         player.Play();
+    }
+
+    private static bool VideoSourcesEqual(string? opened, string? current)
+    {
+        if (string.Equals(opened, current, StringComparison.Ordinal)) return true;
+        if (string.IsNullOrWhiteSpace(opened) || string.IsNullOrWhiteSpace(current)) return false;
+
+        if (!Uri.TryCreate(opened, UriKind.Absolute, out var openedUri) ||
+            !Uri.TryCreate(current, UriKind.Absolute, out var currentUri))
+        {
+            return string.Equals(opened, current, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (openedUri.IsFile && currentUri.IsFile)
+        {
+            return string.Equals(
+                openedUri.LocalPath,
+                currentUri.LocalPath,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        return openedUri.Equals(currentUri);
     }
 
     private static double RequiredArtworkWidth(Rect bounds, double renderScaling)

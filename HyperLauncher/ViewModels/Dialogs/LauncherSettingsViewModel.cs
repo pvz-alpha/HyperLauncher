@@ -7,6 +7,7 @@ using System.Reactive.Subjects;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
+using HyperSDK.Content;
 using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
@@ -16,7 +17,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
     private const long BytesPerMegabyte = 1024L * 1024L;
 
     private readonly ISettingsService _settings;
-    private readonly IDownloadCacheService _cache;
+    private readonly IDownloadCacheService _downloadCache;
+    private readonly MediaFileCache _mediaCache;
+    private readonly DiskResponseCache _responseCache;
     private readonly BootstrapContext _bootstrap;
     private readonly IDialogPlatform _platform;
     private readonly Subject<Unit> _numericChanged = new();
@@ -41,13 +44,17 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         IDialogService dialogs,
         ILocalizationService localization,
         ISettingsService settings,
-        IDownloadCacheService cache,
+        IDownloadCacheService downloadCache,
+        MediaFileCache mediaCache,
+        DiskResponseCache responseCache,
         BootstrapContext bootstrap,
         IDialogPlatform platform)
         : base(dialogs, localization)
     {
         _settings = settings;
-        _cache = cache;
+        _downloadCache = downloadCache;
+        _mediaCache = mediaCache;
+        _responseCache = responseCache;
         _bootstrap = bootstrap;
         _platform = platform;
 
@@ -66,6 +73,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<ISettingsService>(),
             AppHost.GetForDesign<IDownloadCacheService>(),
+            AppHost.GetForDesign<MediaFileCache>(),
+            AppHost.GetForDesign<DiskResponseCache>(),
             AppHost.GetForDesign<BootstrapContext>(),
             NullDialogPlatform.Instance)
     {
@@ -298,7 +307,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         }
     }
 
-    public string ClearCacheLabel => S["mainBtn.cleanDownloadCache"];
+    public string ClearCacheLabel => S["settings.general.clear_cache"];
 
     public string CacheSizeLabel => S["settings.common.cache_size"];
 
@@ -350,7 +359,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
             .Subscribe(static _ => { }, static _ => { })
             .DisposeWith(disposables);
 
-        Observable.FromAsync(_cache.MeasureAsync)
+        Observable.FromAsync(MeasureCacheAsync)
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .Subscribe(SetCacheSize, static _ => { })
             .DisposeWith(disposables);
@@ -415,7 +424,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
         IsBusy = true;
         try
         {
-            var size = await _cache.MeasureAsync().ConfigureAwait(true);
+            var size = await MeasureCacheAsync().ConfigureAwait(true);
             SetCacheSize(size);
             if (size <= 0) return;
 
@@ -423,21 +432,30 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase, IDisposable
                 ClearCacheLabel,
                 DestructiveMessage.Compose(
                     Tr("settings.common.clear_cache_warning"),
-                    (CacheSizeLabel, Humanise.Bytes(size)),
-                    (CacheLocationLabel, _bootstrap.CacheDirectory)),
+                    (CacheSizeLabel, Humanise.Bytes(size))),
                 ClearCacheLabel,
                 Tr("common.cancel"),
                 destructive: true).ConfigureAwait(true);
 
             if (!confirmed) return;
 
-            var freed = await _cache.ClearAsync().ConfigureAwait(true);
-            SetCacheSize(Math.Max(0, size - freed));
+            await _downloadCache.ClearAsync().ConfigureAwait(true);
+            await _mediaCache.ClearAsync().ConfigureAwait(true);
+            await _responseCache.ClearAsync().ConfigureAwait(true);
+            SetCacheSize(await MeasureCacheAsync().ConfigureAwait(true));
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    private async Task<long> MeasureCacheAsync(CancellationToken cancellationToken = default)
+    {
+        var download = await _downloadCache.MeasureAsync(cancellationToken).ConfigureAwait(false);
+        var media = await _mediaCache.MeasureAsync(cancellationToken).ConfigureAwait(false);
+        var response = await _responseCache.MeasureAsync(cancellationToken).ConfigureAwait(false);
+        return checked(download + media + response);
     }
 }
 

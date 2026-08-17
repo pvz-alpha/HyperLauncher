@@ -544,7 +544,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "Сервер:",
   "settings.game.verify": "Проверить целостность файлов игры",
-  "settings.general.clear_cache": "Очистить буфер загрузки",
+  "settings.general.clear_cache": "Очистить кэш",
   "settings.launcher_info": "О программе",
   "settings.tab.about": "О программе",
   "singleEnt.title": "Управление играми",

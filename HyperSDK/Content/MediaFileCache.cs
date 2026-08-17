@@ -1,0 +1,705 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using HyperSDK.Abstractions;
+
+namespace HyperSDK.Content;
+
+public enum MediaCacheKind
+{
+    Image,
+    Video,
+}
+
+public sealed record MediaFileCacheOptions
+{
+    public long ImageBudgetBytes { get; init; } = 256L * 1024 * 1024;
+
+    public long VideoBudgetBytes { get; init; } = 512L * 1024 * 1024;
+
+    public long MaxImageFileBytes { get; init; } = 16L * 1024 * 1024;
+
+    public long MaxVideoFileBytes { get; init; } = 512L * 1024 * 1024;
+
+    public TimeSpan Freshness { get; init; } = TimeSpan.FromDays(30);
+
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    public TimeSpan EvictionGracePeriod { get; init; } = TimeSpan.FromMinutes(1);
+}
+
+public sealed class MediaFileCache : IDisposable
+{
+    public const string DefaultSubdirectory = "Media";
+
+    private const string ImagesDirectoryName = "Images";
+    private const string VideosDirectoryName = "Videos";
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp",
+    };
+
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".avi", ".m4v", ".mkv", ".mov", ".mp4", ".ts", ".webm",
+    };
+
+    private readonly HttpClient _http;
+    private readonly bool _disposeHttpClient;
+    private readonly string _rootDirectory;
+    private readonly MediaFileCacheOptions _options;
+    private readonly TimeProvider _time;
+    private readonly CancellationTokenSource _disposeCancellation = new();
+    private readonly ConcurrentDictionary<CacheKey, Lazy<Task<string?>>> _downloads = new();
+    private readonly SemaphoreSlim _imageEviction = new(1, 1);
+    private readonly SemaphoreSlim _videoEviction = new(1, 1);
+    private readonly SemaphoreSlim _commitGate = new(1, 1);
+    private readonly object _stateGate = new();
+    private CancellationTokenSource _generationCancellation = new();
+    private int _generation;
+    private int _disposed;
+
+    public MediaFileCache(
+        HttpClient httpClient,
+        BootstrapContext context,
+        MediaFileCacheOptions? options = null,
+        TimeProvider? timeProvider = null,
+        bool disposeHttpClient = false)
+        : this(httpClient, ResolveDirectory(context), options, timeProvider, disposeHttpClient)
+    {
+    }
+
+    public MediaFileCache(
+        HttpClient httpClient,
+        string rootDirectory,
+        MediaFileCacheOptions? options = null,
+        TimeProvider? timeProvider = null,
+        bool disposeHttpClient = false)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
+
+        _http = httpClient;
+        _disposeHttpClient = disposeHttpClient;
+        _rootDirectory = Path.GetFullPath(rootDirectory);
+        _options = options ?? new MediaFileCacheOptions();
+        _time = timeProvider ?? TimeProvider.System;
+        ValidateOptions(_options);
+
+        CleanupTemporaryFiles();
+        EnforceExistingBudgets();
+    }
+
+    public string RootDirectory => _rootDirectory;
+
+    public event EventHandler? Clearing;
+
+    public string? TryGetFresh(string url, MediaCacheKind kind)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ValidateKind(kind);
+        if (BudgetBytes(kind) == 0) return null;
+
+        var canonicalUrl = ValidateAndCanonicalizeUrl(url);
+        var path = PathFor(new CacheKey(kind, canonicalUrl));
+        if (!IsFresh(path)) return null;
+
+        Touch(path);
+        return path;
+    }
+
+    public async Task<string?> GetAsync(
+        string url,
+        MediaCacheKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        ValidateKind(kind);
+        if (BudgetBytes(kind) == 0) return null;
+
+        var canonicalUrl = ValidateAndCanonicalizeUrl(url);
+        var key = new CacheKey(kind, canonicalUrl);
+        var path = PathFor(key);
+
+        if (IsFresh(path))
+        {
+            Touch(path);
+            return path;
+        }
+
+        var shared = StartDownload(key, path);
+
+        if (File.Exists(path))
+        {
+            Touch(path);
+            return path;
+        }
+
+        return await shared.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(() => Measure(cancellationToken), cancellationToken);
+
+    public bool Discard(string url, MediaCacheKind kind)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ValidateKind(kind);
+
+        var canonicalUrl = ValidateAndCanonicalizeUrl(url);
+        var path = PathFor(new CacheKey(kind, canonicalUrl));
+
+        _commitGate.Wait();
+        try
+        {
+            return !File.Exists(path) || TryDelete(path);
+        }
+        finally
+        {
+            _commitGate.Release();
+        }
+    }
+
+    public Task<long> ClearAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        NotifyClearing();
+        return Task.Run(() => Clear(cancellationToken), cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _disposeCancellation.Cancel();
+        if (_disposeHttpClient) _http.Dispose();
+    }
+
+    private Task<string?> StartDownload(CacheKey key, string path)
+    {
+        lock (_stateGate)
+        {
+            Lazy<Task<string?>>? candidate = null;
+            var generation = _generation;
+            var generationToken = _generationCancellation.Token;
+            candidate = new Lazy<Task<string?>>(
+                () => DownloadAndRemoveAsync(
+                    key,
+                    path,
+                    generation,
+                    generationToken,
+                    candidate!),
+                LazyThreadSafetyMode.ExecutionAndPublication);
+            return _downloads.GetOrAdd(key, candidate).Value;
+        }
+    }
+
+    private async Task<string?> DownloadAndRemoveAsync(
+        CacheKey key,
+        string path,
+        int generation,
+        CancellationToken generationToken,
+        Lazy<Task<string?>> owner)
+    {
+        try
+        {
+            return await DownloadAsync(key, path, generation, generationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (_downloads.TryGetValue(key, out var current) && ReferenceEquals(current, owner))
+            {
+                _downloads.TryRemove(key, out _);
+            }
+        }
+    }
+
+    private async Task<string?> DownloadAsync(
+        CacheKey key,
+        string path,
+        int generation,
+        CancellationToken generationToken)
+    {
+        var stalePath = File.Exists(path) ? path : null;
+        var directory = Path.GetDirectoryName(path)!;
+        var temporary = Path.Combine(directory, $"{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        var maxBytes = MaxFileBytes(key.Kind);
+
+        try
+        {
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+                generationToken,
+                _disposeCancellation.Token);
+            var downloadToken = lifetime.Token;
+
+            Directory.CreateDirectory(directory);
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, key.Url);
+            using var response = await SendAsync(request, downloadToken).ConfigureAwait(false);
+
+            response.EnsureSuccessStatusCode();
+            ValidateResponse(response, key.Kind, maxBytes);
+            var expectedLength = response.Content.Headers.ContentLength;
+
+            await using var source = await response.Content
+                .ReadAsStreamAsync(downloadToken)
+                .ConfigureAwait(false);
+            long total = 0;
+            await using (var destination = new FileStream(
+                temporary,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.Read,
+                bufferSize: 81_920,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var buffer = new byte[81_920];
+                while (true)
+                {
+                    var read = await ReadAsync(source, buffer, downloadToken).ConfigureAwait(false);
+                    if (read == 0) break;
+
+                    total = checked(total + read);
+                    if (total > maxBytes)
+                    {
+                        throw new HttpRequestException("媒体文件超过缓存允许的单文件大小。");
+                    }
+
+                    await destination.WriteAsync(
+                        buffer.AsMemory(0, read),
+                        downloadToken).ConfigureAwait(false);
+                }
+
+                await destination.FlushAsync(downloadToken).ConfigureAwait(false);
+            }
+
+            if (total == 0) throw new HttpRequestException("媒体响应不包含有效数据。");
+            if (expectedLength is { } length && total != length)
+                throw new HttpRequestException("媒体响应在完整下载前已中断。");
+
+            var partitionGate = key.Kind == MediaCacheKind.Image ? _imageEviction : _videoEviction;
+            await partitionGate.WaitAsync(downloadToken).ConfigureAwait(false);
+            try
+            {
+                await _commitGate.WaitAsync(downloadToken).ConfigureAwait(false);
+                try
+                {
+                    if (generation != Volatile.Read(ref _generation))
+                    {
+                        return null;
+                    }
+
+                    File.Move(temporary, path, overwrite: true);
+                    SetTimes(path, _time.GetUtcNow());
+                    EvictFiles(
+                        key.Kind,
+                        path,
+                        downloadToken,
+                        preserveRecent: true);
+                }
+                finally
+                {
+                    _commitGate.Release();
+                }
+            }
+            finally
+            {
+                partitionGate.Release();
+            }
+
+            if (generation != Volatile.Read(ref _generation)) return null;
+            return File.Exists(path) ? path : null;
+        }
+        catch (Exception ex) when (ex is not StackOverflowException and not OutOfMemoryException)
+        {
+            TryDelete(temporary);
+
+            if (generation == Volatile.Read(ref _generation) &&
+                stalePath is not null &&
+                File.Exists(stalePath))
+            {
+                Touch(stalePath);
+                return stalePath;
+            }
+
+            if (ex is OperationCanceledException &&
+                (_disposeCancellation.IsCancellationRequested || generationToken.IsCancellationRequested))
+            {
+                return null;
+            }
+
+            Trace.WriteLine($"[media-cache] download failed ({ex.GetType().Name}).");
+            return null;
+        }
+        finally
+        {
+            TryDelete(temporary);
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(_options.RequestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            timeout.Token,
+            cancellationToken);
+        return await _http.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            linked.Token).ConfigureAwait(false);
+    }
+
+    private async ValueTask<int> ReadAsync(
+        Stream source,
+        Memory<byte> buffer,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(_options.RequestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            timeout.Token,
+            cancellationToken);
+        return await source.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
+    }
+
+    private void EvictFiles(
+        MediaCacheKind kind,
+        string? protectedPath,
+        CancellationToken cancellationToken,
+        bool preserveRecent)
+    {
+        var directory = DirectoryFor(kind);
+        if (!Directory.Exists(directory)) return;
+
+        var files = EnumerateMediaFiles(directory).ToArray();
+        var total = files.Sum(static file => file.Length);
+        var budget = BudgetBytes(kind);
+        var recentCutoff = _time.GetUtcNow().UtcDateTime - _options.EvictionGracePeriod;
+
+        foreach (var file in files
+                     .Where(file => !string.Equals(
+                         file.FullName,
+                         protectedPath,
+                         StringComparison.OrdinalIgnoreCase))
+                     .Where(file => !preserveRecent || file.LastAccessTimeUtc <= recentCutoff)
+                     .OrderBy(static file => file.LastAccessTimeUtc))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (total <= budget) break;
+
+            var length = file.Length;
+            if (TryDelete(file.FullName)) total -= length;
+        }
+    }
+
+    private long Measure(CancellationToken cancellationToken)
+    {
+        long total = 0;
+        foreach (var directory in CacheDirectories())
+        {
+            if (!Directory.Exists(directory)) continue;
+
+            try
+            {
+                foreach (var file in EnumerateMediaFiles(directory))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    total = checked(total + file.Length);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[media-cache] measure skipped a directory ({ex.GetType().Name}).");
+            }
+        }
+
+        return total;
+    }
+
+    private long Clear(CancellationToken cancellationToken)
+    {
+        _commitGate.Wait(cancellationToken);
+        long released = 0;
+        try
+        {
+            CancellationTokenSource previousGeneration;
+            lock (_stateGate)
+            {
+                _generation++;
+                previousGeneration = _generationCancellation;
+                _generationCancellation = new CancellationTokenSource();
+                _downloads.Clear();
+            }
+            previousGeneration.Cancel();
+
+            foreach (var directory in CacheDirectories())
+            {
+                if (!Directory.Exists(directory)) continue;
+
+                IEnumerable<string> paths;
+                try
+                {
+                    paths = Directory.EnumerateFiles(directory).ToArray();
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"[media-cache] clear skipped a directory ({ex.GetType().Name}).");
+                    continue;
+                }
+
+                foreach (var path in paths)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var length = new FileInfo(path).Length;
+                        File.Delete(path);
+                        released = checked(released + length);
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.WriteLine($"[media-cache] could not delete an entry ({ex.GetType().Name}).");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _commitGate.Release();
+        }
+
+        return released;
+    }
+
+    private bool IsFresh(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return false;
+            var writtenAt = File.GetLastWriteTimeUtc(path);
+            return _time.GetUtcNow().UtcDateTime - writtenAt <= _options.Freshness;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[media-cache] entry metadata unreadable ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    private void Touch(string path)
+    {
+        try
+        {
+            File.SetLastAccessTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[media-cache] entry access time was not updated ({ex.GetType().Name}).");
+        }
+    }
+
+    private static void SetTimes(string path, DateTimeOffset time)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, time.UtcDateTime);
+            File.SetLastAccessTimeUtc(path, time.UtcDateTime);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[media-cache] entry timestamps were not updated ({ex.GetType().Name}).");
+        }
+    }
+
+    private string PathFor(CacheKey key)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(key.Url));
+        var extension = SafeExtension(key.Url, key.Kind);
+        return Path.Combine(DirectoryFor(key.Kind), Convert.ToHexStringLower(digest) + extension);
+    }
+
+    private string DirectoryFor(MediaCacheKind kind) =>
+        Path.Combine(_rootDirectory, kind == MediaCacheKind.Image ? ImagesDirectoryName : VideosDirectoryName);
+
+    private IEnumerable<string> CacheDirectories()
+    {
+        yield return DirectoryFor(MediaCacheKind.Image);
+        yield return DirectoryFor(MediaCacheKind.Video);
+    }
+
+    private static IEnumerable<FileInfo> EnumerateMediaFiles(string directory) =>
+        Directory.EnumerateFiles(directory)
+            .Where(static path => !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            .Select(static path => new FileInfo(path));
+
+    private void CleanupTemporaryFiles()
+    {
+        foreach (var directory in CacheDirectories())
+        {
+            try
+            {
+                if (!Directory.Exists(directory)) continue;
+                foreach (var path in Directory.EnumerateFiles(directory, "*.tmp")) TryDelete(path);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[media-cache] temporary cleanup did not complete ({ex.GetType().Name}).");
+            }
+        }
+    }
+
+    private void EnforceExistingBudgets()
+    {
+        foreach (var kind in new[] { MediaCacheKind.Image, MediaCacheKind.Video })
+        {
+            try
+            {
+                EvictFiles(kind, protectedPath: null, CancellationToken.None, preserveRecent: false);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[media-cache] startup eviction did not complete ({ex.GetType().Name}).");
+            }
+        }
+    }
+
+    private long BudgetBytes(MediaCacheKind kind) =>
+        kind == MediaCacheKind.Image ? _options.ImageBudgetBytes : _options.VideoBudgetBytes;
+
+    private long MaxFileBytes(MediaCacheKind kind) =>
+        kind == MediaCacheKind.Image ? _options.MaxImageFileBytes : _options.MaxVideoFileBytes;
+
+    private static string ValidateAndCanonicalizeUrl(string url)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new ArgumentException("媒体缓存仅接受绝对 HTTP 或 HTTPS URL。", nameof(url));
+        }
+
+        var builder = new UriBuilder(uri) { Fragment = string.Empty };
+        return builder.Uri.AbsoluteUri;
+    }
+
+    private static void ValidateKind(MediaCacheKind kind)
+    {
+        if (kind is not MediaCacheKind.Image and not MediaCacheKind.Video)
+            throw new ArgumentOutOfRangeException(nameof(kind));
+    }
+
+    private static void ValidateResponse(
+        HttpResponseMessage response,
+        MediaCacheKind kind,
+        long maxBytes)
+    {
+        if (response.Content.Headers.ContentLength is long contentLength)
+        {
+            if (contentLength == 0) throw new HttpRequestException("媒体响应不包含有效数据。");
+            if (contentLength > maxBytes)
+            {
+                throw new HttpRequestException(
+                    "媒体文件超过缓存允许的单文件大小。",
+                    inner: null,
+                    HttpStatusCode.RequestEntityTooLarge);
+            }
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.IsNullOrWhiteSpace(mediaType)) return;
+
+        var matchesKind = kind == MediaCacheKind.Image
+            ? mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            : mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(mediaType, "application/mp4", StringComparison.OrdinalIgnoreCase);
+        var genericBinary =
+            string.Equals(mediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mediaType, "binary/octet-stream", StringComparison.OrdinalIgnoreCase);
+
+        if (!matchesKind && !genericBinary)
+            throw new HttpRequestException("响应的内容类型与媒体类型不匹配。");
+    }
+
+    private static string SafeExtension(string url, MediaCacheKind kind)
+    {
+        var extension = Path.GetExtension(new Uri(url).AbsolutePath);
+        var allowList = kind == MediaCacheKind.Image ? ImageExtensions : VideoExtensions;
+        return allowList.Contains(extension) ? extension.ToLowerInvariant() : string.Empty;
+    }
+
+    private static void ValidateOptions(MediaFileCacheOptions options)
+    {
+        if (options.ImageBudgetBytes < 0 || options.VideoBudgetBytes < 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "缓存总预算不能为负数。");
+        if (options.MaxImageFileBytes <= 0 || options.MaxVideoFileBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "单文件上限必须大于零。");
+        if ((options.ImageBudgetBytes > 0 && options.MaxImageFileBytes > options.ImageBudgetBytes) ||
+            (options.VideoBudgetBytes > 0 && options.MaxVideoFileBytes > options.VideoBudgetBytes))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "单文件上限不能超过对应分区预算。");
+        }
+        if (options.Freshness <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(options), "新鲜期必须大于零。");
+        if (options.RequestTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(options), "请求超时必须大于零。");
+        if (options.EvictionGracePeriod < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(options), "淘汰保护期不能为负数。");
+    }
+
+    private void NotifyClearing()
+    {
+        var handlers = Clearing;
+        if (handlers is null) return;
+
+        foreach (EventHandler handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[media-cache] clearing observer failed ({ex.GetType().Name}).");
+            }
+        }
+    }
+
+    private static bool TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[media-cache] could not delete an entry ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    private static string ResolveDirectory(BootstrapContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (!string.IsNullOrWhiteSpace(context.CacheDirectory))
+            return Path.Combine(context.CacheDirectory, DefaultSubdirectory);
+
+        var dataDirectory = string.IsNullOrWhiteSpace(context.DataDirectory)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HyperLauncher")
+            : context.DataDirectory;
+        return Path.Combine(dataDirectory, "Cache", DefaultSubdirectory);
+    }
+
+    private readonly record struct CacheKey(MediaCacheKind Kind, string Url);
+}

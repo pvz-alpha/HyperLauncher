@@ -634,7 +634,7 @@
   "settings.common.auto_update_launcher": "ランチャーを自動更新する",
   "settings.common.cache_location": "キャッシュの保存先",
   "settings.common.cache_size": "キャッシュサイズ",
-  "settings.common.clear_cache_warning": "一時停止中のダウンロードは、消去した分を取得し直すことになります。",
+  "settings.common.clear_cache_warning": "ページ内容、メディア、一時停止中のダウンロード分は、消去後に再取得されます。",
   "settings.common.close_setting": "終了設定",
   "settings.common.download_concurrency": "同時ダウンロード数",
   "settings.common.download_setting": "ダウンロード",

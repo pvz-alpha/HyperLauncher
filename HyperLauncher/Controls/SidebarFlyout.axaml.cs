@@ -8,6 +8,7 @@ using HyperLauncher.Composition;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Content;
 using ReactiveUI;
 
 namespace HyperLauncher.Controls;
@@ -92,10 +93,15 @@ public partial class SidebarFlyout : UserControl
 
 public sealed class SidebarFlyoutModel : ReactiveObject
 {
+    private readonly MediaFileCache _mediaCache;
     private Bitmap? _picture;
 
-    private SidebarFlyoutModel(SidebarItem item, ILocalizationService loc)
+    private SidebarFlyoutModel(
+        SidebarItem item,
+        ILocalizationService loc,
+        MediaFileCache mediaCache)
     {
+        _mediaCache = mediaCache;
         Channel = item.Media?.Trim() ?? "";
         DisplayType = item.DisplayType ?? SidebarDisplayTypes.Default;
         JumpUrl = item.JumpUrl;
@@ -110,7 +116,7 @@ public sealed class SidebarFlyoutModel : ReactiveObject
         {
             var content = label.Content?.Trim();
             if (string.IsNullOrEmpty(content) && string.IsNullOrEmpty(label.PicUrl)) continue;
-            labels.Add(new SidebarFlyoutLabel(content ?? "", label.JumpUrl, label.PicUrl));
+            labels.Add(new SidebarFlyoutLabel(content ?? "", label.JumpUrl, label.PicUrl, mediaCache));
         }
 
         Labels = labels;
@@ -120,7 +126,10 @@ public sealed class SidebarFlyoutModel : ReactiveObject
     }
 
     public static SidebarFlyoutModel From(SidebarItem? item) =>
-        new(item ?? new SidebarItem(), Resolve<ILocalizationService>());
+        new(
+            item ?? new SidebarItem(),
+            Resolve<ILocalizationService>(),
+            Resolve<MediaFileCache>());
 
     public string Channel { get; }
 
@@ -197,7 +206,7 @@ public sealed class SidebarFlyoutModel : ReactiveObject
     internal async Task LoadImagesAsync(CancellationToken cancellationToken)
     {
 
-        var picture = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 272, cancellationToken)
+        var picture = await RemoteImage.LoadAsync(_mediaCache, PictureUrl, decodeWidth: 272, cancellationToken)
             .ConfigureAwait(true);
 
         if (cancellationToken.IsCancellationRequested) return;
@@ -216,10 +225,16 @@ public sealed class SidebarFlyoutModel : ReactiveObject
 
 public sealed class SidebarFlyoutLabel : ReactiveObject
 {
+    private readonly MediaFileCache _mediaCache;
     private Bitmap? _thumbnail;
 
-    public SidebarFlyoutLabel(string content, string? jumpUrl, string? pictureUrl)
+    public SidebarFlyoutLabel(
+        string content,
+        string? jumpUrl,
+        string? pictureUrl,
+        MediaFileCache mediaCache)
     {
+        _mediaCache = mediaCache;
         Content = content;
         JumpUrl = jumpUrl;
         PictureUrl = pictureUrl;
@@ -247,7 +262,7 @@ public sealed class SidebarFlyoutLabel : ReactiveObject
 
     internal async Task LoadThumbnailAsync(CancellationToken cancellationToken)
     {
-        var bitmap = await RemoteImage.LoadAsync(PictureUrl, decodeWidth: 72, cancellationToken)
+        var bitmap = await RemoteImage.LoadAsync(_mediaCache, PictureUrl, decodeWidth: 72, cancellationToken)
             .ConfigureAwait(true);
 
         if (bitmap is null || cancellationToken.IsCancellationRequested) return;

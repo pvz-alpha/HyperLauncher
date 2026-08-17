@@ -531,7 +531,7 @@
   "settings.game.render_mode_vulkan": "Vulkan",
   "settings.game.server": "Server:",
   "settings.game.verify": "Periksa integritas game",
-  "settings.general.clear_cache": "Hapus cache pengunduhan",
+  "settings.general.clear_cache": "Hapus cache",
   "settings.launcher_info": "Tentang",
   "settings.tab.about": "Tentang",
   "singleEnt.title": "Kelola Game",
