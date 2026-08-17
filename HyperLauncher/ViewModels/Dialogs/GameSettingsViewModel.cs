@@ -203,7 +203,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         Uninstall.ThrownExceptions,
     ];
 
-    protected override void OnActivated(ActivationDisposable disposables)
+    protected override void OnActivated(MultipleDisposable disposables)
     {
         _registry.Installed
             .ObserveOn(AvaloniaScheduler.Instance)

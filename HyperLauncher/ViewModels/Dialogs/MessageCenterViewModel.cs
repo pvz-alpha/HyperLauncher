@@ -116,7 +116,7 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
         MarkAllRead.ThrownExceptions,
     ];
 
-    protected override void OnActivated(ActivationDisposable disposables)
+    protected override void OnActivated(MultipleDisposable disposables)
     {
         _content.Content
             .ObserveOn(AvaloniaScheduler.Instance)

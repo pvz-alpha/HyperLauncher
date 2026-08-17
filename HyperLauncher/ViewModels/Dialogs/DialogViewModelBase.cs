@@ -72,7 +72,7 @@ public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewMode
 
     protected virtual IEnumerable<IObservable<Exception>> CommandFailures => [];
 
-    protected virtual void OnActivated(ActivationDisposable disposables)
+    protected virtual void OnActivated(MultipleDisposable disposables)
     {
     }
 

@@ -208,7 +208,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         SignOut.ThrownExceptions,
     ];
 
-    protected override void OnActivated(ActivationDisposable disposables)
+    protected override void OnActivated(MultipleDisposable disposables)
     {
         _account.User
             .ObserveOn(AvaloniaScheduler.Instance)

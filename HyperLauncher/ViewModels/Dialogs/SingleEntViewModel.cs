@@ -84,7 +84,7 @@ public sealed class SingleEntViewModel : DialogViewModelBase
         SignIn.ThrownExceptions,
     ];
 
-    protected override void OnActivated(ActivationDisposable disposables)
+    protected override void OnActivated(MultipleDisposable disposables)
     {
         _content.Content
             .ObserveOn(AvaloniaScheduler.Instance)

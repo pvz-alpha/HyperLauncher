@@ -141,7 +141,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         OpenAccountCentre.ThrownExceptions,
     ];
 
-    protected override void OnActivated(ActivationDisposable disposables)
+    protected override void OnActivated(MultipleDisposable disposables)
     {
         _account.User
             .ObserveOn(AvaloniaScheduler.Instance)

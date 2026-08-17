@@ -765,7 +765,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         CopyUid.Dispose();
     }
 
-    private void OnActivated(ActivationDisposable disposables)
+    private void OnActivated(MultipleDisposable disposables)
     {
         Signal.Interval(TickInterval, TaskPoolSequencer.Instance)
             .ObserveOn(AvaloniaScheduler.Instance)

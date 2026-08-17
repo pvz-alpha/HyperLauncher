@@ -24,7 +24,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
     {
         InitializeComponent();
 
-        this.WhenActivated((ActivationDisposable disposables) =>
+        this.WhenActivated((MultipleDisposable disposables) =>
         {
             if (ViewModel is not { } vm) return;
 
