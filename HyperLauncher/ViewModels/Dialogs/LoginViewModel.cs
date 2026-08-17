@@ -212,7 +212,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         SignOut.ThrownExceptions,
     ];
 
-    protected override void OnActivated(CompositeDisposable disposables)
+    protected override void OnActivated(ActivationDisposable disposables)
     {
         _account.User
             .ObserveOn(RxSchedulers.MainThreadScheduler)

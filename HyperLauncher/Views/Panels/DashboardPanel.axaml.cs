@@ -11,7 +11,7 @@ using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using ReactiveUI;
-using ReactiveUI.Avalonia;
+using ReactiveUI.Avalonia.Reactive;
 
 namespace HyperLauncher.Views.Panels;
 
@@ -27,7 +27,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
     {
         InitializeComponent();
 
-        this.WhenActivated((CompositeDisposable disposables) =>
+        this.WhenActivated((ActivationDisposable disposables) =>
         {
             if (ViewModel is not { } vm) return;
 

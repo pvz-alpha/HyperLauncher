@@ -770,7 +770,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         CopyUid.Dispose();
     }
 
-    private void OnActivated(CompositeDisposable disposables)
+    private void OnActivated(ActivationDisposable disposables)
     {
         Observable.Interval(TickInterval, RxSchedulers.TaskpoolScheduler)
             .ObserveOn(RxSchedulers.MainThreadScheduler)

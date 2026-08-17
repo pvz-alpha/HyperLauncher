@@ -104,7 +104,7 @@ public sealed class MicrocodeNoticeViewModel : DialogViewModelBase
         Acknowledge.ThrownExceptions,
     ];
 
-    protected override void OnActivated(CompositeDisposable disposables)
+    protected override void OnActivated(ActivationDisposable disposables)
     {
         Observable
             .FromAsync(ct => _microcode.CheckAsync(ct))

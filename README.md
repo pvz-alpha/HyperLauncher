@@ -41,12 +41,12 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 
 - .NET SDK `10.0.400`，目标框架 `net10.0`
 - Windows x64，自包含发布
-- Avalonia `12.1.0`
-- ReactiveUI.Avalonia `12.0.3`
+- Avalonia `12.1.1`
+- ReactiveUI.Avalonia.Reactive `12.1.1`（保留 `System.Reactive` 兼容发行线）
 - FFmpegVideoPlayer.Avalonia `3.0.2`
 - AngleSharp `1.5.0`
 - Microsoft.Extensions.DependencyInjection `10.0.0`
-- System.Reactive `6.0.1`
+- System.Reactive `7.0.0`
 
 ## 构建与运行
 

@@ -340,7 +340,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         ShowAbout.ThrownExceptions,
     ];
 
-    protected override void OnActivated(CompositeDisposable disposables)
+    protected override void OnActivated(ActivationDisposable disposables)
     {
 
         _settings.LauncherChanged

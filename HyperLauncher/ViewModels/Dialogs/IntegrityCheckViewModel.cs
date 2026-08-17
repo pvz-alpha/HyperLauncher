@@ -151,7 +151,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         RepairNow.ThrownExceptions,
     ];
 
-    protected override void OnActivated(CompositeDisposable disposables)
+    protected override void OnActivated(ActivationDisposable disposables)
     {
         Disposable.Create(Stop).DisposeWith(disposables);
 

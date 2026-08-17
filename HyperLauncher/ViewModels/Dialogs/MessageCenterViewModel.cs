@@ -120,7 +120,7 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
         MarkAllRead.ThrownExceptions,
     ];
 
-    protected override void OnActivated(CompositeDisposable disposables)
+    protected override void OnActivated(ActivationDisposable disposables)
     {
         _content.Content
             .ObserveOn(RxSchedulers.MainThreadScheduler)
