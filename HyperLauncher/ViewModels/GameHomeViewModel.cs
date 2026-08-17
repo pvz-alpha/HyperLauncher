@@ -219,7 +219,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
             selection.Current
                 .Select(game => string.IsNullOrWhiteSpace(game?.AppCode)
-                    ? Signal.Return<MainContent?>(null)
+                    ? Signal.Emit<MainContent?>(null)
                     : Signal.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
                 .Switch()
                 .Subscribe(

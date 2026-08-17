@@ -38,7 +38,7 @@ public partial class GameHomeView : UserControl
 
         var topLevel = TopLevel.GetTopLevel(this);
         var renderScaling = topLevel is null
-            ? Signal.Return(1d)
+            ? Signal.Emit(1d)
             : Signal
                 .FromEventPattern(
                     handler => topLevel.ScalingChanged += handler,
