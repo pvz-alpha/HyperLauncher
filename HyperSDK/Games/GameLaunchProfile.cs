@@ -31,8 +31,13 @@ public sealed record GameLaunchProfile
         _ => null,
     };
 
-    public bool AllowsRenderMode(string? appCode) =>
-        RenderModeAppCodes is null || (appCode is not null && RenderModeAppCodes.Contains(appCode));
+    public bool AllowsRenderMode(string? appCode)
+    {
+        if (RenderModeAppCodes is null) return KnownGames.SupportsRenderMode(appCode);
+
+        return appCode is not null && RenderModeAppCodes.Any(
+            allowed => string.Equals(allowed, appCode, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

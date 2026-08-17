@@ -2,10 +2,10 @@ using System.Reactive;
 using System.Reactive.Disposables;
 using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
-using System.Reactive.Subjects;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 using ReactiveUI;
 
@@ -13,23 +13,20 @@ namespace HyperLauncher.ViewModels.Dialogs;
 
 public sealed record IntegrityCheckRequest(string Uuid, bool RepairWhenDamaged = false);
 
-public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
+public sealed class GameSettingsViewModel : DialogViewModelBase
 {
     private readonly ISettingsService _settings;
-    private readonly IGameSelectionService _selection;
     private readonly IGameRegistry _registry;
     private readonly IGameActionService _actions;
     private readonly IShortcutService _shortcuts;
     private readonly IToastService _toasts;
     private readonly IDialogPlatform _platform;
-    private readonly Subject<string?> _argumentsChanged = new();
 
     private bool _applying;
-    private string _uuid;
+    private readonly string _uuid;
     private InstalledGame? _installed;
     private string? _installPath;
     private string? _installedVersion;
-    private bool _autoUpdate;
     private bool _useDirectX11;
     private string? _launchArguments;
     private bool _busy;
@@ -39,6 +36,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
         ILocalizationService localization,
         ISettingsService settings,
         IGameSelectionService selection,
+        IGameCatalogService catalog,
         IGameRegistry registry,
         IGameActionService actions,
         IShortcutService shortcuts,
@@ -48,15 +46,20 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
         : base(dialogs, localization)
     {
         _settings = settings;
-        _selection = selection;
         _registry = registry;
         _actions = actions;
         _shortcuts = shortcuts;
         _toasts = toasts;
         _platform = platform;
 
-        _uuid = uuid ?? selection.CurrentGame?.Uuid ?? "";
-        GameName = selection.CurrentGame?.DisplayName ?? selection.CurrentGame?.GameName ?? "";
+        var selected = selection.CurrentGame;
+        _uuid = uuid ?? selected?.Uuid ?? "";
+
+        var game = string.IsNullOrEmpty(_uuid) ? null : catalog.Find(_uuid);
+        if (game is null && string.Equals(selected?.Uuid, _uuid, StringComparison.Ordinal)) game = selected;
+
+        GameName = game?.DisplayName ?? game?.GameName ?? "";
+        SupportsRenderMode = KnownGames.ByUuid(_uuid)?.SupportsRenderMode == true;
 
         Reload();
 
@@ -75,6 +78,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<ISettingsService>(),
             AppHost.GetForDesign<IGameSelectionService>(),
+            AppHost.GetForDesign<IGameCatalogService>(),
             AppHost.GetForDesign<IGameRegistry>(),
             AppHost.GetForDesign<IGameActionService>(),
             AppHost.GetForDesign<IShortcutService>(),
@@ -88,6 +92,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
     public override string? Subtitle => string.IsNullOrEmpty(GameName) ? null : GameName;
 
     public string GameName { get; }
+
+    public bool SupportsRenderMode { get; }
 
     public bool IsInstalled => _installed is not null;
 
@@ -131,13 +137,12 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
 
     public string ArgumentsPlaceholder => S["gamesetting.endfield.leave_field_empty_unless_absolutely_necessary"];
 
-    public string AutoUpdateLabel => S["gamesetting.auto_update_game"];
-
     public bool UseDirectX11
     {
         get => _useDirectX11;
         set
         {
+            if (!SupportsRenderMode) return;
             if (_useDirectX11 == value) return;
             this.RaiseAndSetIfChanged(ref _useDirectX11, value);
             this.RaisePropertyChanged(nameof(UseVulkan));
@@ -164,19 +169,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
             if (string.Equals(_launchArguments, value, StringComparison.Ordinal)) return;
             this.RaiseAndSetIfChanged(ref _launchArguments, value);
 
-            if (!_applying) _argumentsChanged.OnNext(value);
-        }
-    }
-
-    public bool AutoUpdate
-    {
-        get => _autoUpdate;
-        set
-        {
-            if (_autoUpdate == value) return;
-            this.RaiseAndSetIfChanged(ref _autoUpdate, value);
-
-            if (!_applying) PersistGame(g => g with { AutoUpdate = value });
+            if (!_applying) PersistGame(g => g with { LaunchArguments = value });
         }
     }
 
@@ -216,11 +209,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
 
     protected override void OnActivated(CompositeDisposable disposables)
     {
-        _selection.Current
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
-            .Subscribe(OnSelectionChanged)
-            .DisposeWith(disposables);
-
         _registry.Installed
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .Subscribe(_ => Reload())
@@ -231,23 +219,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .Subscribe(ReadFrom)
             .DisposeWith(disposables);
-
-        _argumentsChanged
-            .Throttle(TimeSpan.FromMilliseconds(400), RxSchedulers.TaskpoolScheduler)
-            .SelectMany(text => Observable.FromAsync(ct =>
-                _settings.UpdateGameAsync(_uuid, g => g with { LaunchArguments = text }, ct)))
-            .Subscribe(static _ => { }, static _ => { })
-            .DisposeWith(disposables);
-    }
-
-    public void Dispose() => _argumentsChanged.Dispose();
-
-    private void OnSelectionChanged(Game? game)
-    {
-        if (game is null || string.Equals(game.Uuid, _uuid, StringComparison.Ordinal)) return;
-
-        _uuid = game.Uuid;
-        Reload();
     }
 
     private void Reload()
@@ -263,7 +234,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
         {
             InstallPath = game.InstallPath ?? _installed?.InstallPath;
             _installedVersion = game.InstalledVersion ?? _installed?.Version;
-            AutoUpdate = game.AutoUpdate;
             UseDirectX11 = game.RenderMode == RenderMode.DirectX11;
             LaunchArguments = game.LaunchArguments;
         }
@@ -331,8 +301,12 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
 
     private async Task CreateShortcutAsync()
     {
-        var target = _installed?.ExecutablePath ?? _installed?.InstallPath;
-        if (string.IsNullOrWhiteSpace(target)) return;
+        var target = _installed?.ExecutablePath;
+        if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
+        {
+            _toasts.Show(Tr("game.network_data_exception_start_game_failed"), ToastKind.Error);
+            return;
+        }
 
         var name = string.IsNullOrEmpty(GameName) ? _uuid : GameName;
         var created = await _shortcuts
@@ -364,7 +338,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase, IDisposable
         try
         {
             await _actions.UninstallAsync(_uuid).ConfigureAwait(true);
-            await _registry.UnregisterAsync(_uuid).ConfigureAwait(true);
+
+            if (_registry.Find(_uuid) is not null)
+            {
+                _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
+                return;
+            }
+
             _toasts.Show(Tr("gameresource.uninstallation_successful"), ToastKind.Success);
             RequestClose();
         }

@@ -9,6 +9,8 @@ public sealed record KnownGame
     public required string ProductName { get; init; }
 
     public required string OfficialFolderName { get; init; }
+
+    public bool SupportsRenderMode { get; init; }
 }
 
 public static class KnownGames
@@ -28,6 +30,7 @@ public static class KnownGames
             AppCode = "6LL0KJuqHBVz33WK",
             ProductName = "Endfield",
             OfficialFolderName = "Endfield Game",
+            SupportsRenderMode = true,
         },
         new KnownGame
         {
@@ -55,4 +58,7 @@ public static class KnownGames
 
     public static KnownGame? ByIdentifier(string? value) =>
         ByUuid(value) ?? ByAppCode(value) ?? ByProductName(value);
+
+    public static bool SupportsRenderMode(string? identifier) =>
+        ByIdentifier(identifier)?.SupportsRenderMode == true;
 }

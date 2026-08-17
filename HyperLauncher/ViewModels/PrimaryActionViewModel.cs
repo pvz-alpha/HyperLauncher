@@ -9,6 +9,7 @@ using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using ReactiveUI;
@@ -21,6 +22,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
     private readonly ISettingsService _settings;
+    private readonly IGameRegistry _registry;
     private readonly IDownloadCacheService _cache;
     private readonly IShortcutService _shortcuts;
     private readonly IDialogService _dialogs;
@@ -49,6 +51,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             Resolve<IGameSelectionService>(),
             Resolve<ILocalizationService>(),
             Resolve<ISettingsService>(),
+            Resolve<IGameRegistry>(),
             Resolve<IDownloadCacheService>(),
             Resolve<IShortcutService>(),
             Resolve<IDialogService>(),
@@ -61,6 +64,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IGameSelectionService selection,
         ILocalizationService localization,
         ISettingsService settings,
+        IGameRegistry registry,
         IDownloadCacheService cache,
         IShortcutService shortcuts,
         IDialogService dialogs,
@@ -70,6 +74,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         _selection = selection;
         _localization = localization;
         _settings = settings;
+        _registry = registry;
         _cache = cache;
         _shortcuts = shortcuts;
         _dialogs = dialogs;
@@ -389,12 +394,14 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             entries.Add(new ActionMenuEntry(_localization["mainBtn.gameSettings"], OpenGameSettings));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.adddShortcut"], AddDesktopShortcut));
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.renderMode"], ToggleRenderMode)
+            if (KnownGames.ByUuid(CurrentUuid)?.SupportsRenderMode == true)
             {
-                IsCheckable = true,
-                IsChecked = CurrentUuid.Length > 0
-                            && _settings.GetGame(CurrentUuid).RenderMode == RenderMode.DirectX11,
-            });
+                entries.Add(new ActionMenuEntry(_localization["mainBtn.renderMode"], ToggleRenderMode)
+                {
+                    IsCheckable = true,
+                    IsChecked = _settings.GetGame(CurrentUuid).RenderMode == RenderMode.DirectX11,
+                });
+            }
             entries.Add(new ActionMenuEntry(_localization["mainBtn.goToStore"], GoToStore)
             {
                 StartsGroup = true,
@@ -440,15 +447,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
         var settings = _settings.GetGame(uuid);
         var name = _game?.DisplayName ?? _game?.GameName ?? uuid;
-        var target = settings.InstallPath;
+        var target = _registry.Find(uuid)?.ExecutablePath;
 
-        if (string.IsNullOrWhiteSpace(target))
+        if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
         {
             _toasts.Show(_localization["mainBtn.toast.shortcutFailed"], ToastKind.Warning);
             return;
         }
 
-        var created = await _shortcuts.CreateDesktopShortcutAsync(name, target).ConfigureAwait(true);
+        var created = await _shortcuts
+            .CreateDesktopShortcutAsync(name, target, settings.LaunchArguments)
+            .ConfigureAwait(true);
         _toasts.Show(
             _localization[created ? "mainBtn.toast.shortcutCreated" : "mainBtn.toast.shortcutFailed"],
             created ? ToastKind.Success : ToastKind.Warning);
@@ -457,7 +466,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private async Task ToggleRenderModeAsync()
     {
         var uuid = CurrentUuid;
-        if (uuid.Length == 0) return;
+        if (KnownGames.ByUuid(uuid)?.SupportsRenderMode != true) return;
 
         var next = _settings.GetGame(uuid).RenderMode == RenderMode.DirectX11
             ? RenderMode.Vulkan

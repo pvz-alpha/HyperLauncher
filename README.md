@@ -23,7 +23,7 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 - 下载、安装、更新和修复涉及大文件、权限、磁盘空间及不同历史版本，尚无系统化自动测试覆盖。
 - HDiff 增量补丁尚未实现；相关场景目前需要回退到完整文件下载。
 - 托盘、开机启动和启动器自更新目前主要存在设置字段或界面，完整系统行为仍需补齐。
-- 解决方案内没有正式测试工程，`dotnet test` 当前不会执行测试用例。
+- 已有启动命令行与游戏能力的单元测试，但下载、安装和 UI 仍缺少系统化自动测试。
 - UI 仍处于持续对照官方启动器调整的阶段，不能用完成度百分比替代逐项实测。
 
 ## 项目结构
@@ -32,6 +32,7 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 |---|---|
 | `HyperLauncher/` | Avalonia 桌面应用，包括窗口、页面、控件、主题、视图模型和 UI 服务。 |
 | `HyperSDK/` | 不依赖 Avalonia 的业务层，包括 API、内容缓存、账号、设置、下载、安装、校验、游戏探测和进程启动。 |
+| `HyperSDK.Tests/` | HyperSDK 的单元测试，目前覆盖游戏能力与启动命令行构造。 |
 | `Temp/` | 官方启动器研究材料、抓取结果和历史交接文档，不参与构建。其中文档状态见 `Temp/README.md`。 |
 | `Directory.Build.props` | 全局目标框架、平台、AOT/裁剪分析和运行时特性开关。 |
 | `HyperLauncher.slnx` | 解决方案入口。 |
@@ -54,6 +55,7 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 ```powershell
 dotnet restore HyperLauncher.slnx
 dotnet build HyperLauncher.slnx -c Debug
+dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
@@ -69,7 +71,13 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 HyperLauncher\bin\Release\net10.0\win-x64\publish\
 ```
 
-当前解决方案没有测试工程。验证改动时至少应完成 Debug 构建，并实际运行对应界面；涉及 AOT、裁剪、JSON、COM 或原生库的改动还应执行 Release 发布。
+验证改动时至少应完成 Debug 构建和单元测试，并实际运行对应界面；涉及 AOT、裁剪、JSON、COM 或原生库的改动还应执行 Release 发布。现有单元测试不能替代真实账号、游戏下载和 UI 交互验证。
+
+## 游戏设置边界
+
+- DirectX 11/Vulkan 渲染模式仅适用于终末地；界面、快捷菜单和实际启动命令均使用同一能力定义。
+- 自定义启动命令行是三款游戏的通用设置，会进入实际游戏启动参数和桌面快捷方式。
+- 游戏自动更新目前没有执行链路，因此不在游戏设置界面中展示；模型字段仅为兼容已有设置保留。
 
 ## 窗口与界面基线
 

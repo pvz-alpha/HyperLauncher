@@ -47,7 +47,7 @@
 
       <TextBlock Classes="dialog-section" Text="{Binding LaunchHeader}" />
 
-      <Border Classes="dialog-row">
+      <Border Classes="dialog-row" IsVisible="{Binding SupportsRenderMode}">
         <StackPanel Spacing="8">
           <TextBlock Classes="dialog-label" Text="{Binding RenderModeLabel}" />
           <StackPanel Spacing="6">
@@ -64,7 +64,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="dialog-row">
+      <Border Classes="dialog-row last">
         <StackPanel Spacing="8">
           <TextBlock Classes="dialog-label" Text="{Binding ArgumentsLabel}" />
           <TextBox Classes="dialog"
@@ -72,16 +72,6 @@
                    PlaceholderText="{Binding ArgumentsPlaceholder}"
                    AutomationProperties.Name="{Binding ArgumentsLabel}" />
         </StackPanel>
-      </Border>
-
-      <Border Classes="dialog-row last">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding AutoUpdateLabel}" />
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsChecked="{Binding AutoUpdate, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding AutoUpdateLabel}" />
-        </Grid>
       </Border>
 
       <TextBlock Classes="dialog-section" Text="{Binding MaintenanceHeader}" />

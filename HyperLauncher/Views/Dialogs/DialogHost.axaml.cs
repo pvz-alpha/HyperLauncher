@@ -430,6 +430,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             _localization,
             Resolve<ISettingsService>(),
             Resolve<IGameSelectionService>(),
+            Resolve<IGameCatalogService>(),
             Resolve<IGameRegistry>(),
             Resolve<IGameActionService>(),
             Resolve<IShortcutService>(),

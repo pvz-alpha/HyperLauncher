@@ -27,10 +27,11 @@ git diff --check
 ```powershell
 dotnet restore HyperLauncher.slnx
 dotnet build HyperLauncher.slnx -c Debug
+dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-当前没有测试工程，`dotnet test` 没有用例可执行。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+当前单元测试主要覆盖游戏能力与启动命令行构造，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -71,6 +72,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
+- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数与能力门禁。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
 
@@ -112,6 +114,7 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 国内账号密码和短信验证码接口、会话恢复和 DPAPI 存储。
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
 - 设置、消息、个人中心、角色看板及多种操作对话框。
+- 终末地专属渲染模式，以及三款游戏通用的自定义启动命令行。
 
 ### 仍需谨慎声明
 
@@ -120,7 +123,13 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
 - HDiff 增量补丁未实现，当前依赖完整文件回退。
 - 托盘、开机启动和启动器自更新未形成完整行为闭环。
-- 当前没有单元测试或 UI 自动化测试工程。
+- 单元测试目前只覆盖少量纯逻辑；仍没有 UI 自动化和下载、安装端到端测试。
+
+### 游戏设置约束
+
+- 渲染模式能力统一定义在 `HyperSDK/Games/KnownGames.cs`，仅终末地为真。设置页、主按钮菜单和 `GameLaunchProfile` 都必须使用这份能力，不能只隐藏 UI。
+- `GameSettings.LaunchArguments` 对三款游戏都有效。实际启动与桌面快捷方式都应携带它，不要把它误改成终末地专属。
+- `GameSettings.AutoUpdate` 暂无生产消费者，字段仅用于设置兼容；在完整更新策略落地前不要重新暴露无效开关。
 
 ## 7. 拖动排序回弹
 
