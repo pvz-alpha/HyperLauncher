@@ -416,16 +416,9 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     private DashboardStrings _strings;
     private DashboardPanelState _state = DashboardPanelState.SignedOut;
-    private DashboardSnapshot? _snapshot;
     private DateTimeOffset _now = DateTimeOffset.Now;
-    private bool _isAvailable;
-    private bool _isPickerOpen;
-    private bool _isPickerBusy;
     private IReadOnlyList<CharacterOptionViewModel> _characters = [];
-    private CharacterOptionViewModel? _selectedCharacter;
     private IReadOnlyList<string> _servers = [];
-    private string? _serverFilter;
-
     public DashboardViewModel()
         : this(
             AppHost.GetForDesign<IAccountService>(),
@@ -610,14 +603,14 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     public bool IsAvailable
     {
-        get => _isAvailable;
-        private set => this.RaiseAndSetIfChanged(ref _isAvailable, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public DashboardSnapshot? Snapshot
     {
-        get => _snapshot;
-        private set => this.RaiseAndSetIfChanged(ref _snapshot, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public DateTimeOffset Now
@@ -628,14 +621,14 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     public bool IsPickerOpen
     {
-        get => _isPickerOpen;
-        set => this.RaiseAndSetIfChanged(ref _isPickerOpen, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool IsPickerBusy
     {
-        get => _isPickerBusy;
-        private set => this.RaiseAndSetIfChanged(ref _isPickerBusy, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public IReadOnlyList<CharacterOptionViewModel> Characters
@@ -646,8 +639,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     public CharacterOptionViewModel? SelectedCharacter
     {
-        get => _selectedCharacter;
-        set => this.RaiseAndSetIfChanged(ref _selectedCharacter, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public IReadOnlyList<string> Servers
@@ -658,8 +651,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     public string? ServerFilter
     {
-        get => _serverFilter;
-        set => this.RaiseAndSetIfChanged(ref _serverFilter, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool IsSignedOut => _isSignedOut.Value;

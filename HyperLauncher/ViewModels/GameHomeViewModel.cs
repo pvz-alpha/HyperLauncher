@@ -93,39 +93,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly StateSignal<int> _decodeWidth;
     private readonly MultipleDisposable _lifetime = new();
 
-    private HomeStrings _strings;
-    private IImage? _background;
-    private HotspotContent _hotspot = HotspotContent.Empty;
-    private bool _hasVideo;
-    private bool _isDynamicWallpaper;
-    private bool _isMotionReduced;
-    private bool _hasBanners;
-    private bool _hasNotices;
-    private bool _hasMediaLinks;
-    private bool _isDashboardOpen;
-    private bool _isCompact;
-    private double _displayWidth = 1168;
-    private double _artworkWidth = 1440;
     private string _appCode = string.Empty;
     private string? _videoRemoteSource;
     private string? _videoCachedSource;
     private string? _availableVideoSource;
     private int _videoCacheEpoch;
-
-    public GameHomeViewModel()
-        : this(
-            Resolve<IContentService>(),
-            Resolve<MediaFileCache>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<ISettingsService>(),
-            Resolve<ILocalizationService>(),
-            Resolve<IAccountService>(),
-            Resolve<IDialogService>(),
-            Resolve<IToastService>(),
-            Resolve<ITelemetry>())
-    {
-    }
 
     public GameHomeViewModel(
         IContentService content,
@@ -137,7 +109,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         IAccountService account,
         IDialogService dialogs,
         IToastService toasts,
-        ITelemetry telemetry)
+        ITelemetry telemetry,
+        PrimaryActionViewModel action)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(mediaCache);
@@ -153,13 +126,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _telemetry = telemetry;
         _mediaCache.Clearing += OnMediaCacheClearing;
 
-        _strings = HomeStrings.From(localization);
-        _isDynamicWallpaper = settings.Launcher.DynamicWallpaper;
-        _isMotionReduced = settings.Launcher.ReduceMotion;
-        _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(_artworkWidth));
+        Strings = HomeStrings.From(localization);
+        IsDynamicWallpaper = settings.Launcher.DynamicWallpaper;
+        IsMotionReduced = settings.Launcher.ReduceMotion;
+        _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(ArtworkWidth));
 
         Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, dialogs);
-        Action = new PrimaryActionViewModel();
+        Action = action;
 
         UseDynamicWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: true));
         UseStaticWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: false));
@@ -254,34 +227,34 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public HomeStrings Strings
     {
-        get => _strings;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _strings, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(DashboardToggleLabel));
         }
     }
 
     public IImage? Background
     {
-        get => _background;
-        private set => this.RaiseAndSetIfChanged(ref _background, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public HotspotContent Hotspot
     {
-        get => _hotspot;
-        private set => this.RaiseAndSetIfChanged(ref _hotspot, value);
-    }
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = HotspotContent.Empty;
 
     public ObservableCollection<MediaLink> MediaLinks { get; } = [];
 
     public bool HasMediaLinks
     {
-        get => _hasMediaLinks;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _hasMediaLinks, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsMediaRailVisible));
             this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
         }
@@ -293,10 +266,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsDashboardOpen
     {
-        get => _isDashboardOpen;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _isDashboardOpen, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
             this.RaisePropertyChanged(nameof(DashboardToggleLabel));
             this.RaisePropertyChanged(nameof(FooterMargin));
@@ -316,10 +289,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool HasVideo
     {
-        get => _hasVideo;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _hasVideo, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
         }
@@ -331,10 +304,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsDynamicWallpaper
     {
-        get => _isDynamicWallpaper;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _isDynamicWallpaper, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
         }
@@ -342,29 +315,29 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsMotionReduced
     {
-        get => _isMotionReduced;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _isMotionReduced, value);
+            this.RaiseAndSetIfChanged(ref field, value);
         }
     }
 
     public bool HasBanners
     {
-        get => _hasBanners;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _hasBanners, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             RaiseFooterChanged();
         }
     }
 
     public bool HasNotices
     {
-        get => _hasNotices;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _hasNotices, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             RaiseFooterChanged();
         }
     }
@@ -377,37 +350,37 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsCompact
     {
-        get => _isCompact;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _isCompact, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowBanners));
         }
     }
 
     public double DisplayWidth
     {
-        get => _displayWidth;
+        get;
         set
         {
             if (double.IsNaN(value) || value <= 0) return;
 
-            this.RaiseAndSetIfChanged(ref _displayWidth, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             IsCompact = value < CompactWidth;
         }
-    }
+    } = 1168;
 
     public double ArtworkWidth
     {
-        get => _artworkWidth;
+        get;
         set
         {
             if (double.IsNaN(value) || value <= 0) return;
 
-            this.RaiseAndSetIfChanged(ref _artworkWidth, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             _decodeWidth.OnNext(ArtworkCache.Bucket(value));
         }
-    }
+    } = 1440;
 
     public ReactiveCommand<RxVoid, RxVoid> UseDynamicWallpaper { get; }
 
@@ -763,6 +736,5 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
     }
 
-    private static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+
 }

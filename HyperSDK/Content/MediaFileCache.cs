@@ -57,7 +57,7 @@ public sealed class MediaFileCache : IDisposable
     private readonly SemaphoreSlim _imageEviction = new(1, 1);
     private readonly SemaphoreSlim _videoEviction = new(1, 1);
     private readonly SemaphoreSlim _commitGate = new(1, 1);
-    private readonly object _stateGate = new();
+    private readonly Lock _stateGate = new();
     private CancellationTokenSource _generationCancellation = new();
     private int _generation;
     private int _disposed;

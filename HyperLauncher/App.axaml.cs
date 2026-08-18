@@ -7,7 +7,6 @@ using HyperLauncher.ViewModels;
 using HyperLauncher.Views;
 using HyperSDK.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
-using ReactiveUI;
 
 namespace HyperLauncher
 {
@@ -31,7 +30,7 @@ namespace HyperLauncher
                 settings.LoadAsync().GetAwaiter().GetResult();
                 ReconcileRunAtLoginRegistration(services, settings.Launcher);
 
-                var mainViewModel = new MainViewModel();
+                var mainViewModel = services.GetRequiredService<MainViewModel>();
                 var mainWindow = new MainWindow
                 {
                     DataContext = mainViewModel,

@@ -1,7 +1,6 @@
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
-using HyperSDK.Fakes;
 using HyperSDK.Games;
 using HyperSDK.Localization;
 using HyperSDK.Orchestration;
@@ -10,6 +9,8 @@ using HyperSDK.Selection;
 using HyperSDK.Session;
 using HyperSDK.Storage;
 using Microsoft.Extensions.DependencyInjection;
+
+using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Composition;
 
@@ -26,21 +27,27 @@ public static class AppHost
     public static IServiceProvider Build(BootstrapContext bootstrap, ISingleInstanceGuard? guard = null)
     {
         var services = new ServiceCollection();
+        AddServices(services, bootstrap, guard);
+        AddViewModels(services);
+        _services = services.BuildServiceProvider();
+        return _services;
+    }
 
+    private static void AddServices(
+        IServiceCollection services,
+        BootstrapContext bootstrap,
+        ISingleInstanceGuard? guard)
+    {
         services.AddSingleton(bootstrap);
 
         if (guard is not null) services.AddSingleton(guard);
 
-        services.AddSingleton<ITelemetry>(sp =>
-            new FileTelemetry(sp.GetRequiredService<BootstrapContext>()));
-        services.AddSingleton<IHardwareInfo>(sp =>
-            new HardwareInfo(sp.GetRequiredService<ITelemetry>()));
-        services.AddSingleton<IMicrocodeService>(sp => new MicrocodeService(
-            sp.GetRequiredService<BootstrapContext>(), sp.GetRequiredService<ITelemetry>()));
-        services.AddSingleton<IShortcutService>(sp =>
-            new ShortcutService(sp.GetRequiredService<ITelemetry>()));
-        services.AddSingleton<IRunAtLoginService>(sp =>
-            new WindowsRunAtLoginService(sp.GetRequiredService<ITelemetry>()));
+
+        services.AddSingleton<ITelemetry, FileTelemetry>();
+        services.AddSingleton<IHardwareInfo, HardwareInfo>();
+        services.AddSingleton<IMicrocodeService, MicrocodeService>();
+        services.AddSingleton<IShortcutService, ShortcutService>();
+        services.AddSingleton<IRunAtLoginService, WindowsRunAtLoginService>();
 
         services.AddSingleton<ISettingsService>(sp => new SettingsService(
             sp.GetRequiredService<BootstrapContext>(), importOfficialOnFirstRun: true));
@@ -60,23 +67,16 @@ public static class AppHost
                 disposeHttpClient: true);
         });
 
-        services.AddSingleton(sp =>
-            new DiskResponseCache(sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<DiskResponseCache>();
         services.AddSingleton<IResponseCache>(sp => sp.GetRequiredService<DiskResponseCache>());
         services.AddSingleton(sp => new LauncherApiClient(
             sp.GetRequiredService<HttpClient>(),
             LauncherApiOptions.Default,
             sp.GetRequiredService<IResponseCache>()));
 
-        services.AddSingleton<ITokenStore>(sp =>
-            new TokenStore(sp.GetRequiredService<BootstrapContext>()));
-        services.AddSingleton<IAccountService>(sp => new AccountService(
-            sp.GetRequiredService<LauncherApiClient>(),
-            sp.GetRequiredService<HttpClient>(),
-            sp.GetRequiredService<ITokenStore>(),
-            sp.GetRequiredService<BootstrapContext>()));
-        services.AddSingleton<IContentService>(sp =>
-            new ContentService(sp.GetRequiredService<LauncherApiClient>()));
+        services.AddSingleton<ITokenStore, TokenStore>();
+        services.AddSingleton<IAccountService, AccountService>();
+        services.AddSingleton<IContentService, ContentService>();
 
         services.AddSingleton<IGameRegistry>(sp => new GameRegistry(
             sp.GetRequiredService<BootstrapContext>(),
@@ -105,53 +105,18 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(),
             sp.GetRequiredService<ITelemetry>()));
 
-        services.AddSingleton<GameCatalogService>(sp => new GameCatalogService(
-            sp.GetRequiredService<IGameRegistry>(),
-            null,
-            sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<GameCatalogService>();
         services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
         services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());
 
-        services.AddSingleton<IGameSelectionService>(sp => new GameSelectionService(
-            sp.GetRequiredService<IGameCatalogService>(),
-            sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<ITelemetry>()));
+        services.AddSingleton<IGameSelectionService, GameSelectionService>();
 
-        services.AddSingleton<IIntegrityService>(sp => new IntegrityService(
-            sp.GetRequiredService<IGameRegistry>(),
-            sp.GetRequiredService<DownloadHost>(),
-            sp.GetRequiredService<IGameContentResolver>(),
-            sp.GetRequiredService<IGameSelectionService>(),
-            sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<ITelemetry>(),
-            sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<IIntegrityService, IntegrityService>();
 
-        services.AddSingleton<GameActionService>(sp => new GameActionService(
-            sp.GetRequiredService<IGameSelectionService>(),
-            sp.GetRequiredService<IGameRegistry>(),
-            sp.GetRequiredService<DownloadHost>(),
-            sp.GetRequiredService<IGameContentResolver>(),
-            sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<ILocalizationService>(),
-            sp.GetRequiredService<IAccountService>(),
-            sp.GetRequiredService<IGameProcessLauncher>(),
-            sp.GetRequiredService<IGameStateSink>(),
-            sp.GetRequiredService<IIntegrityService>(),
-            sp.GetRequiredService<ITelemetry>(),
-            sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
 
-        services.AddSingleton<PreDownloadService>(sp => new PreDownloadService(
-            sp.GetRequiredService<IGameSelectionService>(),
-            sp.GetRequiredService<IGameRegistry>(),
-            sp.GetRequiredService<DownloadHost>(),
-            sp.GetRequiredService<IGameContentResolver>(),
-            sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<ILocalizationService>(),
-            sp.GetRequiredService<IGameStateSink>(),
-            sp.GetRequiredService<ITelemetry>(),
-            sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<PreDownloadService>();
         services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());
 
         services.AddSingleton<IDownloadCacheService>(sp => new DownloadCacheService(
@@ -161,12 +126,19 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(),
             [sp.GetRequiredService<GameActionService>(), sp.GetRequiredService<PreDownloadService>()]));
 
-        services.AddSingleton<Services.IToastService>(_ => new Services.ToastService());
-        services.AddSingleton<Services.IDialogService>(_ => new Services.DialogService());
-        services.AddSingleton<Services.INavigationService>(_ => new Services.NavigationService());
+        services.AddSingleton<Services.IToastService, Services.ToastService>();
+        services.AddSingleton<Services.IDialogService, Services.DialogService>();
+        services.AddSingleton<Services.INavigationService, Services.NavigationService>();
+    }
 
-        _services = services.BuildServiceProvider();
-        return _services;
+    private static void AddViewModels(IServiceCollection services)
+    {
+        services.AddSingleton<MainViewModel>();
+        services.AddSingleton<GameHomeViewModel>();
+        services.AddSingleton<AllGamesViewModel>();
+        services.AddSingleton<GameRailViewModel>();
+        services.AddSingleton<NoticePanelViewModel>();
+        services.AddSingleton<PrimaryActionViewModel>();
     }
 
     public static T Get<T>() where T : notnull => Services.GetRequiredService<T>();

@@ -22,13 +22,13 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private const int BufferCount = 2;
     private const int MaxVideoDimension = 8192;
 
-    private static readonly object NetworkInitGate = new();
-    private static int _networkInitialized;
+    private static readonly Lock LibraryPathGate = new();
+    private static int _libraryPathReady;
 
     // 内存视频源注册表：远程 URL → 视频字节。
     // 用于清除缓存后本次会话内继续从内存循环播放，避免远程 HTTP seek 卡顿。
     private static readonly Dictionary<string, byte[]> MemorySources = [];
-    private static readonly object MemorySourcesGate = new();
+    private static readonly Lock MemorySourcesGate = new();
     private static readonly avio_alloc_context_read_packet MemoryReadCallback = MemoryRead;
     private static readonly avio_alloc_context_seek MemorySeekCallback = MemorySeek;
 
@@ -334,18 +334,18 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         return position;
     }
 
-    private static void EnsureNetworkInitialized()
+    private static void EnsureLibraryPath()
     {
-        if (Volatile.Read(ref _networkInitialized) != 0) return;
+        if (Volatile.Read(ref _libraryPathReady) != 0) return;
 
-        lock (NetworkInitGate)
+        lock (LibraryPathGate)
         {
-            if (_networkInitialized != 0) return;
+            if (_libraryPathReady != 0) return;
             // 原生 FFmpeg 库按 .NET 运行时约定输出到 runtimes\win-x64\native。
+            // 网络库不再需要显式 avformat_network_init，FFmpeg 会按需自动初始化。
             ffmpeg.RootPath = Path.Combine(
                 AppContext.BaseDirectory, "runtimes", "win-x64", "native");
-            ffmpeg.avformat_network_init();
-            Interlocked.Exchange(ref _networkInitialized, 1);
+            Interlocked.Exchange(ref _libraryPathReady, 1);
         }
     }
 
@@ -353,7 +353,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         try
         {
-            EnsureNetworkInitialized();
+            EnsureLibraryPath();
 
             if (!TryOpen(source, generation, cancellationToken, out var width, out var height, out var stride))
             {

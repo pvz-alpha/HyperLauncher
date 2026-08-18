@@ -24,19 +24,15 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     private bool _applying;
 
     private LocaleInfo? _selectedLanguage;
-    private string? _installRoot;
     private int _maxParallelDownloads = 8;
     private bool _speedLimited;
     private double _speedLimitMegabytes = 10;
     private bool _closeToTray;
     private bool _runAtLogin;
-    private bool _runAtLoginBusy;
     private bool _immersionMode;
     private bool _reduceMotion;
     private bool _dynamicWallpaper = true;
     private long _cacheBytes = -1;
-    private bool _busy;
-
     public LauncherSettingsViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
@@ -126,8 +122,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string? InstallRoot
     {
-        get => _installRoot;
-        private set => this.RaiseAndSetIfChanged(ref _installRoot, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string EffectiveInstallRoot =>
@@ -254,8 +250,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public bool IsRunAtLoginBusy
     {
-        get => _runAtLoginBusy;
-        private set => this.RaiseAndSetIfChanged(ref _runAtLoginBusy, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string ImmersionLabel => S["settings.common.immersion_mode"];
@@ -314,8 +310,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public bool IsBusy
     {
-        get => _busy;
-        private set => this.RaiseAndSetIfChanged(ref _busy, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public ReactiveCommand<RxVoid, RxVoid> ClearCache { get; }

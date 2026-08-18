@@ -22,10 +22,6 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     private string _password = "";
     private string _phoneCode = "";
     private string _activityText = "";
-    private string? _error;
-    private int _selectedMode;
-    private int _remainingSeconds;
-    private bool _busy;
     private bool _disposed;
 
     public LoginViewModel(
@@ -89,8 +85,8 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public int SelectedMode
     {
-        get => _selectedMode;
-        set => this.RaiseAndSetIfChanged(ref _selectedMode, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string Phone
@@ -131,10 +127,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public bool IsBusy
     {
-        get => _busy;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _busy, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsIdle));
             this.RaisePropertyChanged(nameof(AllowLightDismiss));
             RaiseFormState();
@@ -145,10 +141,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public int RemainingSeconds
     {
-        get => _remainingSeconds;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _remainingSeconds, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(RequestCodeLabel));
             this.RaisePropertyChanged(nameof(CanRequestPhoneCode));
         }
@@ -162,10 +158,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public string? Error
     {
-        get => _error;
+        get;
         private set
         {
-            this.RaiseAndSetIfChanged(ref _error, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(HasError));
         }
     }

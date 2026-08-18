@@ -188,7 +188,7 @@ public static class ArtworkCache
 
     private const long BudgetBytes = 64L * 1024 * 1024;
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static readonly Dictionary<string, Entry> Entries = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Failed = new(StringComparer.Ordinal);
 

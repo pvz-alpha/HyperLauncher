@@ -22,20 +22,6 @@ public class MainViewModel : ViewModelBase
     private readonly ObservableAsPropertyHelper<ChromeStrings> _strings;
 
     private bool _isImmersion;
-    private bool _isWindowMaximized;
-
-    public MainViewModel()
-        : this(
-            Resolve<INavigationService>(),
-            Resolve<IDialogService>(),
-            Resolve<ISettingsService>(),
-            Resolve<ILocalizationService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IAccountService>(),
-            Resolve<IContentService>())
-    {
-    }
-
     public MainViewModel(
         INavigationService navigation,
         IDialogService dialogs,
@@ -135,8 +121,8 @@ public class MainViewModel : ViewModelBase
 
     public bool IsWindowMaximized
     {
-        get => _isWindowMaximized;
-        set => this.RaiseAndSetIfChanged(ref _isWindowMaximized, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public ReactiveCommand<RxVoid, RxVoid> ShowAccount { get; }
@@ -165,8 +151,7 @@ public class MainViewModel : ViewModelBase
 
     private static void LaunchBrowser(string? url) => SafeLink.Open(url);
 
-    private static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+
 }
 
 public sealed record ChromeStrings(
@@ -194,8 +179,6 @@ public sealed record ChromeStrings(
 
 public sealed class MediaLink : ReactiveObject
 {
-    private bool _isFlyoutOpen;
-
     private MediaLink(SidebarItem item)
     {
         Item = item;
@@ -232,8 +215,8 @@ public sealed class MediaLink : ReactiveObject
 
     public bool IsFlyoutOpen
     {
-        get => _isFlyoutOpen;
-        set => this.RaiseAndSetIfChanged(ref _isFlyoutOpen, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public static MediaLink From(SidebarItem item) => new(item);

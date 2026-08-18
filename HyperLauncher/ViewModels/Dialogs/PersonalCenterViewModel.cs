@@ -27,8 +27,6 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     private readonly IDialogPlatform _platform;
 
     private UserInfo? _user;
-    private bool _loadingCharacters;
-
     public PersonalCenterViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
@@ -119,8 +117,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public bool IsLoadingCharacters
     {
-        get => _loadingCharacters;
-        private set => this.RaiseAndSetIfChanged(ref _loadingCharacters, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");

@@ -18,11 +18,6 @@ public sealed class NoticePanelViewModel : ViewModelBase
     private NoticeTab? _selectedTab;
     private NoticeStrings _strings;
 
-    public NoticePanelViewModel()
-        : this(Resolve<IContentService>(), Resolve<ILocalizationService>())
-    {
-    }
-
     public NoticePanelViewModel(IContentService content, ILocalizationService localization)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -155,14 +150,11 @@ public sealed class NoticePanelViewModel : ViewModelBase
         SelectedTab = tab;
     }
 
-    private static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+
 }
 
 public sealed class NoticeTab : ReactiveObject
 {
-    private bool _isSelected;
-
     public NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items)
     {
         Id = id;
@@ -178,8 +170,8 @@ public sealed class NoticeTab : ReactiveObject
 
     public bool IsSelected
     {
-        get => _isSelected;
-        set => this.RaiseAndSetIfChanged(ref _isSelected, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 }
 

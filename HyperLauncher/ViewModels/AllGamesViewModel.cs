@@ -22,18 +22,6 @@ public sealed class AllGamesViewModel : GameListViewModel
     private double _cardWidth = MinimumCardWidth;
     private double _viewportWidth;
 
-    public AllGamesViewModel()
-        : this(
-            Resolve<IGameCatalogService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<ISettingsService>(),
-            Resolve<ILocalizationService>(),
-            Resolve<INavigationService>(),
-            Resolve<IGameActionService>())
-    {
-    }
-
     public AllGamesViewModel(
         IGameCatalogService catalog,
         IGameRegistry registry,

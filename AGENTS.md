@@ -47,7 +47,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperLauncher/App.axaml.cs`：构建服务、加载设置、创建主窗口、初始化托盘并触发账号/游戏刷新。
 - `HyperLauncher/Services/TrayLifecycleService.cs`：关闭到托盘、托盘菜单、双击恢复和第二实例唤醒。
 - `HyperLauncher/Composition/LauncherBootstrap.cs`：数据目录、设备 ID、渠道和启动器身份。
-- `HyperLauncher/Composition/AppHost.cs`：所有真实服务的显式 DI 工厂。
+- `HyperLauncher/Composition/AppHost.cs`：服务和 ViewModel 的 DI 注册（`AddServices` 与 `AddViewModels` 分开）。
 
 `AppHost` 目前注册真实服务，不要因为 `HyperSDK/Fakes/` 仍存在就误判运行时使用假数据。设计时和个别样例可以使用 Fake，实现代码仍应保持可替换接口。
 
@@ -98,7 +98,7 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - `Directory.Build.props` 开启 AOT、裁剪和单文件分析，项目自身的 `IL2xxx`/`IL3xxx` 诊断在普通构建中视为错误。
 - JSON 必须使用 `JsonSerializerContext` 源生成元数据，不能依赖反射序列化。
 - XAML 使用编译绑定。新增绑定时设置正确的 `x:DataType`，避免运行时反射路径。
-- DI 使用 `AppHost` 中的显式工厂，不引入依赖构造函数反射。
+- DI 中服务按需使用泛型 `AddSingleton<T>()`（AOT 下由源生成器生成构造代码）或显式工厂；ViewModel 统一注册到 `AddViewModels`，不再各自持有静态 `Resolve<T>()`。
 - 原生互操作优先使用源生成方案，并保持 Native AOT 可用。
 - 响应式代码使用 lean `ReactiveUI.Avalonia` 与 `ReactiveUI.Primitives`。不得重新引入 `System.Reactive`、
   `ReactiveUI.Avalonia.Reactive` 或其他 `.Reactive` 兼容包，也不得在同一管线混用两套类型。

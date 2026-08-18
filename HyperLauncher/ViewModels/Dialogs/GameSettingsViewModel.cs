@@ -25,8 +25,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private string? _installedVersion;
     private bool _useDirectX11;
     private string? _launchArguments;
-    private bool _busy;
-
     public GameSettingsViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
@@ -181,8 +179,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public bool IsBusy
     {
-        get => _busy;
-        private set => this.RaiseAndSetIfChanged(ref _busy, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public ReactiveCommand<RxVoid, RxVoid> Verify { get; }

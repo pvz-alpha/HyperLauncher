@@ -20,12 +20,9 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     private CancellationTokenSource? _run;
     private IntegrityReport? _report;
-    private double _ratio;
     private long _filesDone;
     private long _filesTotal;
     private bool _running;
-    private bool _repairing;
-
     public IntegrityCheckViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
@@ -83,14 +80,14 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     public bool IsRepairing
     {
-        get => _repairing;
-        private set => this.RaiseAndSetIfChanged(ref _repairing, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public double Ratio
     {
-        get => _ratio;
-        private set => this.RaiseAndSetIfChanged(ref _ratio, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string PercentText =>

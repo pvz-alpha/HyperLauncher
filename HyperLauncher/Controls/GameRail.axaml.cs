@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using HyperLauncher.Composition;
 using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Controls;
@@ -22,7 +23,7 @@ public partial class GameRail : UserControl
     {
         InitializeComponent();
 
-        Root.DataContext = new GameRailViewModel();
+        Root.DataContext = AppHost.Get<GameRailViewModel>();
 
         _reorder = new ReorderGesture(
             surface: TileSurface,

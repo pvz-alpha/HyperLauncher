@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using HyperLauncher.Composition;
 using HyperLauncher.ViewModels;
 using HyperSDK.Models;
 
@@ -19,7 +20,7 @@ public partial class NoticePanel : UserControl
     {
         InitializeComponent();
 
-        DataContext = new NoticePanelViewModel();
+        DataContext = AppHost.Get<NoticePanelViewModel>();
         UpdateAccentPseudoClasses(Accent);
     }
 

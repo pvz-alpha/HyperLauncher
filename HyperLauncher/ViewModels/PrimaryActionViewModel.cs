@@ -31,28 +31,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private MainButtonState _state = MainButtonState.DownloadGame;
     private string _label = "";
-    private string? _tooltip;
-    private string? _subLine;
-    private string? _readout;
-    private double _ratio;
-    private bool _isIndeterminate;
     private bool _isMenuVisible = true;
     private GameTheme _accent = GameTheme.Endfield;
     private IReadOnlyList<ActionMenuEntry> _menu = [];
-
-    public PrimaryActionViewModel()
-        : this(
-            Resolve<IGameActionService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<ILocalizationService>(),
-            Resolve<ISettingsService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<IDownloadCacheService>(),
-            Resolve<IShortcutService>(),
-            Resolve<IDialogService>(),
-            Resolve<IToastService>())
-    {
-    }
 
     public PrimaryActionViewModel(
         IGameActionService action,
@@ -193,32 +174,32 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public string? Tooltip
     {
-        get => _tooltip;
-        private set => this.RaiseAndSetIfChanged(ref _tooltip, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string? SubLine
     {
-        get => _subLine;
-        private set => this.RaiseAndSetIfChanged(ref _subLine, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string? Readout
     {
-        get => _readout;
-        private set => this.RaiseAndSetIfChanged(ref _readout, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public double Ratio
     {
-        get => _ratio;
-        private set => this.RaiseAndSetIfChanged(ref _ratio, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool IsIndeterminate
     {
-        get => _isIndeterminate;
-        private set => this.RaiseAndSetIfChanged(ref _isIndeterminate, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool IsMenuVisible
@@ -484,8 +465,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true })?.Dispose();
     }
 
-    private static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+
 }
 
 public static class ActionPolicy

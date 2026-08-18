@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.ViewModels;
 
@@ -23,7 +24,7 @@ public partial class GameHomeView : UserControl
     {
         InitializeComponent();
 
-        _model = new GameHomeViewModel();
+        _model = AppHost.Get<GameHomeViewModel>();
         Root.DataContext = _model;
     }
 

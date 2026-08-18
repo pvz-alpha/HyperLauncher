@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using HyperLauncher.Controls;
+using HyperLauncher.Composition;
 using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Views.Pages;
@@ -16,7 +17,7 @@ public partial class AllGamesView : UserControl
     {
         InitializeComponent();
 
-        Root.DataContext = new AllGamesViewModel();
+        Root.DataContext = AppHost.Get<AllGamesViewModel>();
 
         _reorder = new ReorderGesture(
             surface: GridSurface,

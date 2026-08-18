@@ -33,16 +33,6 @@ public sealed class GameTileViewModel : ReactiveObject
     private string _actionLabel = "";
     private string _sizeText = "";
     private string _progressText = "";
-    private GameBadgeKind _badge;
-    private Geometry? _badgeIcon;
-    private IBrush? _badgeFill;
-    private IBrush? _badgeStroke;
-    private double _badgeStrokeThickness;
-    private double _progress;
-    private bool _hasProgress;
-    private bool _isSelected;
-    private bool _canQuickAction;
-
     public GameTileViewModel(string uuid, GameTheme? theme)
     {
         Uuid = uuid;
@@ -74,8 +64,8 @@ public sealed class GameTileViewModel : ReactiveObject
 
     public GameBadgeKind Badge
     {
-        get => _badge;
-        private set => this.RaiseAndSetIfChanged(ref _badge, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string BadgeLabel
@@ -92,26 +82,26 @@ public sealed class GameTileViewModel : ReactiveObject
 
     public Geometry? BadgeIcon
     {
-        get => _badgeIcon;
-        private set => this.RaiseAndSetIfChanged(ref _badgeIcon, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public IBrush? BadgeFill
     {
-        get => _badgeFill;
-        private set => this.RaiseAndSetIfChanged(ref _badgeFill, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public IBrush? BadgeStroke
     {
-        get => _badgeStroke;
-        private set => this.RaiseAndSetIfChanged(ref _badgeStroke, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public double BadgeStrokeThickness
     {
-        get => _badgeStrokeThickness;
-        private set => this.RaiseAndSetIfChanged(ref _badgeStrokeThickness, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string ActionLabel
@@ -128,14 +118,14 @@ public sealed class GameTileViewModel : ReactiveObject
 
     public double Progress
     {
-        get => _progress;
-        private set => this.RaiseAndSetIfChanged(ref _progress, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool HasProgress
     {
-        get => _hasProgress;
-        private set => this.RaiseAndSetIfChanged(ref _hasProgress, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string ProgressText
@@ -146,14 +136,14 @@ public sealed class GameTileViewModel : ReactiveObject
 
     public bool IsSelected
     {
-        get => _isSelected;
-        internal set => this.RaiseAndSetIfChanged(ref _isSelected, value);
+        get;
+        internal set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool CanQuickAction
     {
-        get => _canQuickAction;
-        private set => this.RaiseAndSetIfChanged(ref _canQuickAction, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     internal void Update(Game game, InstalledGame? installed, GameCatalogStrings strings)
@@ -425,8 +415,6 @@ public abstract class GameListViewModel : ViewModelBase
     private IReadOnlyList<string> _order;
     private string? _selectedUuid;
     private GameCatalogStrings _strings;
-    private bool _hasGames;
-
     protected GameListViewModel(
         IGameCatalogService catalog,
         IGameRegistry registry,
@@ -510,8 +498,8 @@ public abstract class GameListViewModel : ViewModelBase
 
     public bool HasGames
     {
-        get => _hasGames;
-        private set => this.RaiseAndSetIfChanged(ref _hasGames, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public ReactiveCommand<GameTileViewModel, RxVoid> OpenGame { get; }
@@ -641,8 +629,7 @@ public abstract class GameListViewModel : ViewModelBase
         return sorted;
     }
 
-    protected static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
+
 }
 
 internal static class CatalogPadding
@@ -708,18 +695,6 @@ public sealed class GameRailViewModel : GameListViewModel
 {
     private readonly INavigationService _navigation;
     private readonly ObservableAsPropertyHelper<bool> _isAllGamesOpen;
-
-    public GameRailViewModel()
-        : this(
-            Resolve<IGameCatalogService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<ISettingsService>(),
-            Resolve<ILocalizationService>(),
-            Resolve<INavigationService>(),
-            Resolve<IGameActionService>())
-    {
-    }
 
     public GameRailViewModel(
         IGameCatalogService catalog,

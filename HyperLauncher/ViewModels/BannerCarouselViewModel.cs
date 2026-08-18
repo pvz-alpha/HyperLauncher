@@ -333,8 +333,6 @@ public sealed class BannerSlide : ReactiveObject
 {
     private readonly MediaFileCache _mediaCache;
     private Bitmap? _image;
-    private bool _isCurrent;
-
     public BannerSlide(Banner banner, int number)
         : this(banner, number, Resolve<MediaFileCache>())
     {
@@ -384,8 +382,8 @@ public sealed class BannerSlide : ReactiveObject
 
     public bool IsCurrent
     {
-        get => _isCurrent;
-        set => this.RaiseAndSetIfChanged(ref _isCurrent, value);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     internal async Task LoadImageAsync(
