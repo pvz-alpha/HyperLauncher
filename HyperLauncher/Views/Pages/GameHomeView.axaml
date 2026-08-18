@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:HyperLauncher.Controls"
              xmlns:panels="using:HyperLauncher.Views.Panels"
-             xmlns:video="clr-namespace:Avalonia.FFmpegVideoPlayer;assembly=Avalonia.FFmpegVideoPlayer"
+             xmlns:video="using:HyperLauncher.Controls"
              xmlns:vm="using:HyperLauncher.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -56,22 +56,28 @@
     <controls:BackgroundArt Source="{Binding Background}"
                             IsMotionReduced="{Binding IsMotionReduced}" />
 
-    <video:VideoPlayerControl Name="BackgroundVideo"
+    <!-- FFmpeg 实现 -->
+    <video:FfmpegVideoSurface Name="BackgroundVideo"
                               Source="{Binding BackgroundVideoSource}"
                               Margin="0,0,-2,0"
-                              AutoPlay="True"
-                              Volume="0"
-                              ShowControls="False"
-                              ShowOpenButton="False"
-                              ShowFullscreenButton="False"
-                              EnableKeyboardShortcuts="False"
-                              VideoStretch="UniformToFill"
-                              VideoBackground="Transparent"
+                              Stretch="UniformToFill"
+                              Opacity="0"
                               IsHitTestVisible="False"
                               IsVisible="{Binding ShowDynamicWallpaper}"
+                              MediaOpening="OnBackgroundVideoOpening"
                               MediaOpened="OnBackgroundVideoOpened"
+                              FirstFramePresented="OnBackgroundVideoFirstFramePresented"
                               MediaFailed="OnBackgroundVideoFailed"
-                              MediaEnded="OnBackgroundVideoEnded" />
+                              MediaEnded="OnBackgroundVideoEnded">
+      <video:FfmpegVideoSurface.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity"
+                            Duration="0:0:0.8"
+                            Easing="0.42,0,0.58,1" />
+        </Transitions>
+      </video:FfmpegVideoSurface.Transitions>
+    </video:FfmpegVideoSurface>
+
 
     <Border Height="96"
             VerticalAlignment="Top"

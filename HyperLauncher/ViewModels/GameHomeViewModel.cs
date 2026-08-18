@@ -9,7 +9,6 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
-using ReactiveUI;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -684,13 +683,40 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         if (cached is not null && string.Equals(cached, _availableVideoSource, StringComparison.Ordinal))
         {
             SetAvailableVideoSource(_videoRemoteSource);
+
+            // 清除缓存后，把远程视频下载到内存（不落盘），本次会话内循环从内存读取。
+            if (_videoRemoteSource is not null)
+                _ = DownloadVideoToMemoryAsync(_videoRemoteSource, _videoCacheEpoch);
+        }
+    }
+
+    private async Task DownloadVideoToMemoryAsync(string url, int cacheEpoch)
+    {
+        try
+        {
+            var bytes = await _mediaCache
+                .GetBytesAsync(url, MediaCacheKind.Video)
+                .ConfigureAwait(false);
+
+            if (bytes is null || bytes.Length == 0) return;
+            if (cacheEpoch != Volatile.Read(ref _videoCacheEpoch) ||
+                !string.Equals(url, _videoRemoteSource, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            FfmpegVideoSurface.RegisterMemorySource(url, bytes);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[video-cache] 内存下载失败: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
     private static Uri? EmbeddedBackground(GameTheme? theme) => theme switch
     {
-        GameTheme.Endfield => EndfieldBackground,
         GameTheme.Arknights => ArknightsBackground,
+        GameTheme.Endfield => EndfieldBackground,
         GameTheme.Popucom => PopucomBackground,
         _ => null,
     };

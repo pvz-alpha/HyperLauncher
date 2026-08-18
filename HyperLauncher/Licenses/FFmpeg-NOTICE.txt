@@ -1,0 +1,24 @@
+FFmpeg (dynamic libraries)
+
+This product bundles FFmpeg native libraries for video decoding.
+
+Source distribution:
+  BtbN/FFmpeg-Builds (LGPL shared build, win-x64)
+  Release: Latest Auto-Build (2026-08-17 13:05)
+  https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest
+  Commit: d5e1920c45f0cdc418a39754e33dedd9483063a6
+
+Upstream project:
+  https://ffmpeg.org
+  Copyright (c) 2000-2026 the FFmpeg developers
+
+License:
+  GNU Lesser General Public License version 3 or later (LGPL-3.0-or-later).
+  The full license text is in FFmpeg-LGPL-3.0.txt.
+
+The FFmpeg libraries are provided as separate dynamic link libraries (DLLs).
+They are not modified by this product and may be replaced by the recipient.
+
+Corresponding source for the libraries is available from the upstream
+FFmpeg repository. A written offer for source can be obtained from the
+BtbN/FFmpeg-Builds project or the FFmpeg project itself.

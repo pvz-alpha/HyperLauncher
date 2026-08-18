@@ -1,9 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.FFmpegVideoPlayer;
-using FFmpegVideoPlayer.Core;
+using Avalonia.Threading;
+using HyperLauncher.Controls;
 using HyperLauncher.ViewModels;
-using ReactiveUI;
 
 namespace HyperLauncher.Views.Pages;
 
@@ -67,26 +66,64 @@ public partial class GameHomeView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnBackgroundVideoOpened(object? sender, MediaOpenedEventArgs e)
+    private void OnBackgroundVideoOpening(object? sender, EventArgs e)
     {
-        if (sender is VideoPlayerControl player) _openedVideoSource = player.Source;
+        if (sender is not FfmpegVideoSurface player) return;
+
+        _openedVideoSource = null;
+        SetVideoOpacityWithoutTransition(player, 0);
     }
 
-    private void OnBackgroundVideoFailed(object? sender, MediaFailedEventArgs e)
+    private void OnBackgroundVideoOpened(object? sender, EventArgs e)
     {
-        if (sender is VideoPlayerControl player)
+        if (sender is FfmpegVideoSurface player) _openedVideoSource = player.Source;
+    }
+
+    private void OnBackgroundVideoFirstFramePresented(object? sender, EventArgs e)
+    {
+        if (sender is not FfmpegVideoSurface player) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_model?.ShowDynamicWallpaper != true ||
+                !VideoSourcesEqual(player.Source, _model.BackgroundVideoSource))
+            {
+                return;
+            }
+
+            if (_model.IsMotionReduced)
+            {
+                SetVideoOpacityWithoutTransition(player, 1);
+                return;
+            }
+
+            player.Opacity = 1;
+        });
+    }
+
+    private void OnBackgroundVideoFailed(object? sender, EventArgs e)
+    {
+        if (sender is FfmpegVideoSurface player)
             _model?.TryRecoverFromCachedVideoFailure(player.Source);
     }
 
     private void OnBackgroundVideoEnded(object? sender, EventArgs e)
     {
-        if (sender is not VideoPlayerControl player || _model?.ShowDynamicWallpaper != true) return;
-        if (player.PlaybackState != PlaybackState.Ended) return;
+        if (sender is not FfmpegVideoSurface player || _model?.ShowDynamicWallpaper != true) return;
+        if (!player.IsEnded) return;
         if (!VideoSourcesEqual(_openedVideoSource, _model.BackgroundVideoSource)) return;
+
         if (_model.TryUseCachedVideoAtLoopBoundary()) return;
 
-        player.Seek(0);
         player.Play();
+    }
+
+    private static void SetVideoOpacityWithoutTransition(FfmpegVideoSurface player, double opacity)
+    {
+        var transitions = player.Transitions;
+        player.Transitions = null;
+        player.Opacity = opacity;
+        player.Transitions = transitions;
     }
 
     private static bool VideoSourcesEqual(string? opened, string? current)
@@ -116,5 +153,4 @@ public partial class GameHomeView : UserControl
         var coverWidth = Math.Max(bounds.Width, bounds.Height * BackgroundAspectRatio);
         return coverWidth * Math.Max(1, renderScaling) * BackgroundOverscan * DecodeQualityMargin;
     }
-
 }

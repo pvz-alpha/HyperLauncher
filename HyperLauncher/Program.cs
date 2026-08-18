@@ -1,5 +1,4 @@
 using Avalonia;
-using FFmpegVideoPlayer.Core;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
@@ -16,7 +15,6 @@ namespace HyperLauncher
         [STAThread]
         public static int Main(string[] args)
         {
-            FFmpegInitializer.Initialize();
             Bootstrap = LauncherBootstrap.Create();
 
             var guard = new SingleInstanceGuard(Bootstrap);

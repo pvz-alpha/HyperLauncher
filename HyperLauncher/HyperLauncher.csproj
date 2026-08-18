@@ -1,10 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Brand\app.ico</ApplicationIcon>
-
     <PublishAot>true</PublishAot>
   </PropertyGroup>
 
@@ -27,11 +26,21 @@
     </PackageReference>
     <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.1" />
 
-    <PackageReference Include="FFmpegVideoPlayer.Avalonia" Version="3.0.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.1.1" />
 
-    <PackageReference Include="AngleSharp" Version="1.5.0" />
+    <!-- FFmpeg.AutoGen 视频解码绑定，原生库由 runtimes 目录提供。 -->
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
 
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 项目自带的 FFmpeg 原生库，按 .NET 运行时目录约定复制到 runtimes\win-x64\native。 -->
+    <Content Include="runtimes\win-x64\native\*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+    <!-- 第三方许可证与声明，随编译产物分发。 -->
+    <Content Include="Licenses\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

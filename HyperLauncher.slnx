@@ -6,10 +6,10 @@
   <Project Path="HyperLauncher/HyperLauncher.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
-  <Project Path="HyperSDK/HyperSDK.csproj">
+  <Project Path="HyperSDK.Tests/HyperSDK.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
-  <Project Path="HyperSDK.Tests/HyperSDK.Tests.csproj">
+  <Project Path="HyperSDK/HyperSDK.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
 </Solution>

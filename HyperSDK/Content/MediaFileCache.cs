@@ -143,6 +143,59 @@ public sealed class MediaFileCache : IDisposable
         return await shared.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 下载媒体到内存字节，不落盘。用于清除缓存后本次会话内继续循环播放，
+    /// 避免重新写回磁盘缓存，同时避免远程 HTTP seek 卡顿。
+    /// </summary>
+    public async Task<byte[]?> GetBytesAsync(
+        string url,
+        MediaCacheKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        ValidateKind(kind);
+
+        var canonicalUrl = ValidateAndCanonicalizeUrl(url);
+        var maxBytes = MaxFileBytes(kind);
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _disposeCancellation.Token);
+        var downloadToken = lifetime.Token;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, canonicalUrl);
+        using var response = await SendAsync(request, downloadToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        ValidateResponse(response, kind, maxBytes);
+
+        await using var source = await response.Content
+            .ReadAsStreamAsync(downloadToken)
+            .ConfigureAwait(false);
+
+        using var memory = new MemoryStream();
+        var buffer = new byte[81_920];
+        long total = 0;
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer, downloadToken).ConfigureAwait(false);
+            if (read <= 0) break;
+
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new HttpRequestException(
+                    "媒体文件超过缓存允许的单文件大小。",
+                    inner: null,
+                    HttpStatusCode.RequestEntityTooLarge);
+            }
+
+            memory.Write(buffer, 0, read);
+        }
+
+        return memory.Length == 0 ? null : memory.ToArray();
+    }
+
     public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
         Task.Run(() => Measure(cancellationToken), cancellationToken);
 
