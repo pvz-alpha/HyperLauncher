@@ -1,0 +1,558 @@
+using System.Diagnostics;
+using System.Text.Json;
+using HyperSDK.Content;
+using HyperSDK.Models;
+
+namespace HyperSDK.Install;
+
+public sealed partial class GameInstaller
+{
+    private async Task<InstallResult> UpdateOfficialAsync(
+        UpdateRequest request,
+        string root,
+        string staging,
+        InstallStateStore store,
+        InstallStateDocument? state,
+        long started,
+        IProgress<InstallProgress>? progress,
+        CancellationToken ct)
+    {
+        var package = request.OfficialPatch!;
+        if (!string.Equals(package.TargetVersion, request.TargetVersion, StringComparison.Ordinal))
+            throw new InstallException("The official patch target version does not match the update request.");
+
+        RequireCleanManifest(request.TargetManifest);
+        var estimated = checked(package.Parts.Sum(static part => part.Size) +
+                                Math.Max(0, package.ExpandedSize));
+        Preflight(staging, root, estimated);
+
+        var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
+        var pending = new PendingOperation
+        {
+            Operation = InstallOperation.Update,
+            TargetVersion = request.TargetVersion,
+            FromVersion = state?.Version ?? package.SourceVersion,
+            Phase = DownloadPhase.Download,
+            StartedAt = DateTimeOffset.UtcNow,
+            ProcessId = Environment.ProcessId,
+            StagingDirectory = staging,
+            OwnsRoot = false,
+            Journalled = true,
+        };
+        var baseline = (state ?? new InstallStateDocument()) with
+        {
+            InstallRoot = root,
+            Branch = request.Branch ?? state?.Branch,
+            Pending = pending,
+        };
+
+        await store.SaveAsync(baseline, ct).ConfigureAwait(false);
+        Fault(InstallFaultPoint.PendingWritten, root);
+        var journal = InstallJournal.Create(root);
+
+        try
+        {
+            var workspace = PrepareOfficialWorkspace(staging);
+            var downloaded = await DownloadOfficialPayloadAsync(
+                package, request.PreDownloadStagingRoot, workspace, pump, ct).ConfigureAwait(false);
+            Fault(InstallFaultPoint.DownloadComplete, root);
+
+            var patchManifest = await ReadOfficialPatchManifestAsync(
+                downloaded.PatchInfo, package, ct).ConfigureAwait(false);
+            var verifyManifest = await ReadOfficialVerifyManifestAsync(
+                downloaded.VerifyFiles, package, ct).ConfigureAwait(false);
+            if (verifyManifest.Count == 0)
+                throw new InstallException("The official verify_files manifest is empty.");
+            if (verifyManifest.Rejected.Count != 0)
+                throw new InstallException("The official verify_files manifest contains unsafe paths.");
+            if (verifyManifest.Files.Any(static file => !file.HasHash))
+                throw new InstallException("The official verify_files manifest contains files without a valid MD5.");
+            Fault(InstallFaultPoint.CheckComplete, root);
+
+            var extractedFiles = await ExtractOfficialArchiveAsync(
+                downloaded.Volumes, package, workspace.Extracted, pump, ct).ConfigureAwait(false);
+
+            var staged = await PrepareOfficialFilesAsync(
+                request, patchManifest, verifyManifest, root, workspace, pump, ct).ConfigureAwait(false);
+            var removals = ReadOfficialRemovals(
+                workspace.Extracted, request.TargetManifest, staged.Keys);
+            Fault(InstallFaultPoint.DecompressComplete, root);
+
+            pump.Begin(DownloadPhase.Copy, staged.Count + removals.Count);
+            foreach (var (relative, source) in staged.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                ct.ThrowIfCancellationRequested();
+                await journal.PlaceAsync(relative, source, ct).ConfigureAwait(false);
+                Fault(InstallFaultPoint.FilePlaced, relative);
+                pump.Add(1, relative);
+            }
+
+            foreach (var relative in removals)
+            {
+                ct.ThrowIfCancellationRequested();
+                await journal.RemoveAsync(relative, ct).ConfigureAwait(false);
+                pump.Add(1, relative);
+            }
+            pump.Complete();
+
+            Fault(InstallFaultPoint.BeforeCommit, root);
+            await CommitAsync(
+                store, baseline, journal, request.TargetManifest, request.TargetVersion, staging,
+                InstallOperation.Update, ct).ConfigureAwait(false);
+            if (request.PreDownloadStagingRoot is { Length: > 0 } preDownload)
+                DurableFile.TryDeleteDirectory(preDownload);
+
+            return new InstallResult
+            {
+                Operation = InstallOperation.Update,
+                Status = InstallStatus.Completed,
+                Version = request.TargetVersion,
+                FilesDownloaded = downloaded.DownloadedFiles,
+                FilesPatched = staged.Values.Count(static path =>
+                    path.Contains("official-patched", StringComparison.OrdinalIgnoreCase)),
+                FilesPlaced = staged.Count,
+                FilesRemoved = removals.Count,
+                FilesSkipped = Math.Max(0, verifyManifest.Count - staged.Count),
+                FilesExtracted = extractedFiles,
+                BytesTransferred = downloaded.DownloadedBytes,
+                Duration = Stopwatch.GetElapsedTime(started),
+            };
+        }
+        catch (Exception ex)
+        {
+            await AbortAsync(store, baseline, journal, root, InstallOperation.Update, ex).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            await journal.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static OfficialWorkspace PrepareOfficialWorkspace(string staging)
+    {
+        var root = Path.Combine(staging, "official-v2");
+        var extracted = Path.Combine(root, "extracted");
+        var patched = Path.Combine(root, "official-patched");
+        if (DurableFile.DirectoryExists(extracted) && !DurableFile.TryDeleteDirectory(extracted))
+            throw new InstallException("The previous official patch extraction directory could not be cleared.");
+        if (DurableFile.DirectoryExists(patched) && !DurableFile.TryDeleteDirectory(patched))
+            throw new InstallException("The previous official patch output directory could not be cleared.");
+
+        var workspace = new OfficialWorkspace(
+            root,
+            Path.Combine(root, "archives"),
+            Path.Combine(root, "metadata"),
+            extracted,
+            patched,
+            InstallPaths.PayloadDirectory(staging));
+        DurableFile.EnsureDirectory(workspace.Archives);
+        DurableFile.EnsureDirectory(workspace.Metadata);
+        DurableFile.EnsureDirectory(workspace.Extracted);
+        DurableFile.EnsureDirectory(workspace.Patched);
+        DurableFile.EnsureDirectory(workspace.Payload);
+        return workspace;
+    }
+
+    private async Task<OfficialDownloads> DownloadOfficialPayloadAsync(
+        OfficialPatchPackage package,
+        string? preDownloadStaging,
+        OfficialWorkspace workspace,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        var total = checked(package.Parts.Sum(static part => part.Size) +
+                            (package.PatchInfo?.Size ?? 0) +
+                            (package.VerifyFiles?.Size ?? 0));
+        pump.Begin(DownloadPhase.Download, total);
+
+        var volumes = new List<string>(package.Parts.Count);
+        long transferred = 0;
+        var files = 0;
+        foreach (var part in package.Parts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var reusable = preDownloadStaging is null
+                ? null
+                : Path.Combine(InstallPaths.PayloadDirectory(preDownloadStaging), part.FileName);
+
+            if (reusable is not null && await MatchesOfficialAsync(reusable, part.Size, part.Md5, ct).ConfigureAwait(false))
+            {
+                volumes.Add(reusable);
+                pump.Add(part.Size, part.FileName);
+                continue;
+            }
+
+            var destination = Path.Combine(workspace.Archives, part.FileName);
+            if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
+            {
+                await _downloader.DownloadAsync(
+                    new FileDownloadRequest
+                    {
+                        Source = part.Url,
+                        DestinationPath = destination,
+                        ExpectedSize = part.Size,
+                        ExpectedMd5 = part.Md5,
+                        AllowResume = true,
+                        RelativePath = part.FileName,
+                    }, pump.ByteSink(part.FileName), ct).ConfigureAwait(false);
+                transferred += part.Size;
+                files++;
+            }
+            else
+            {
+                pump.Add(part.Size, part.FileName);
+            }
+
+            if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
+                throw new InstallException($"Official archive volume '{part.FileName}' failed verification.");
+            volumes.Add(destination);
+        }
+
+        var patchInfo = await DownloadOfficialMetadataAsync(
+            package.PatchInfo, Path.Combine(workspace.Metadata, "patch.json"), pump, ct).ConfigureAwait(false);
+        var verifyFiles = await DownloadOfficialMetadataAsync(
+            package.VerifyFiles, Path.Combine(workspace.Metadata, "verify_files"), pump, ct).ConfigureAwait(false);
+        transferred += package.PatchInfo?.Size ?? 0;
+        transferred += package.VerifyFiles?.Size ?? 0;
+        files += 2;
+        pump.Complete();
+
+        return new OfficialDownloads(volumes, patchInfo, verifyFiles, files, transferred);
+    }
+
+    private async Task<string> DownloadOfficialMetadataAsync(
+        OfficialRemoteFile? file, string destination, ProgressPump pump, CancellationToken ct)
+    {
+        if (file is null) throw new InstallException("The official patch metadata is incomplete.");
+        if (!await MatchesOfficialAsync(destination, file.Size, file.Md5, ct).ConfigureAwait(false))
+        {
+            await _downloader.DownloadAsync(
+                new FileDownloadRequest
+                {
+                    Source = file.Url,
+                    DestinationPath = destination,
+                    ExpectedSize = file.Size,
+                    ExpectedMd5 = file.Md5,
+                    AllowResume = true,
+                    RelativePath = Path.GetFileName(destination),
+                }, pump.ByteSink(Path.GetFileName(destination)), ct).ConfigureAwait(false);
+        }
+        else
+        {
+            pump.Add(file.Size, Path.GetFileName(destination));
+        }
+
+        if (!await MatchesOfficialAsync(destination, file.Size, file.Md5, ct).ConfigureAwait(false))
+            throw new InstallException($"Official metadata '{Path.GetFileName(destination)}' failed verification.");
+        return destination;
+    }
+
+    private static async Task<OfficialPatchManifest> ReadOfficialPatchManifestAsync(
+        string path, OfficialPatchPackage package, CancellationToken ct)
+    {
+        var bytes = await File.ReadAllBytesAsync(LongPath.Io(path), ct).ConfigureAwait(false);
+        try
+        {
+            var manifest = JsonSerializer.Deserialize(bytes, InstallJsonContext.Default.OfficialPatchManifest)
+                           ?? throw new InstallException("The official patch.json is empty.");
+            if (!string.Equals(manifest.Version, package.TargetVersion, StringComparison.Ordinal))
+                throw new InstallException("The official patch.json version does not match the target version.");
+            if (manifest.Files is null || manifest.Files.Any(static file => file is null))
+                throw new InstallException("The official patch.json has no usable file list.");
+            return manifest;
+        }
+        catch (JsonException ex)
+        {
+            throw new InstallException("The official patch.json is invalid.", ex);
+        }
+    }
+
+    private static async Task<GameManifest> ReadOfficialVerifyManifestAsync(
+        string path, OfficialPatchPackage package, CancellationToken ct)
+    {
+        var cipher = await File.ReadAllBytesAsync(LongPath.Io(path), ct).ConfigureAwait(false);
+        if (!ManifestCrypto.Md5Matches(cipher, package.VerifyFiles?.Md5))
+            throw new InstallException("The official verify_files hash changed after download.");
+
+        var plain = ManifestCrypto.TryDecrypt(cipher)
+                    ?? throw new InstallException("The official verify_files payload could not be decrypted.");
+        return ManifestParser.Parse(plain);
+    }
+
+    private static async Task<int> ExtractOfficialArchiveAsync(
+        IReadOnlyList<string> volumes,
+        OfficialPatchPackage package,
+        string extracted,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        pump.Begin(DownloadPhase.Decompress, Math.Max(1, package.ExpandedSize));
+        long last = 0;
+        var adapter = new InlineProgress<ArchiveEntryProgress>(value =>
+        {
+            var delta = value.BytesWritten - Interlocked.Exchange(ref last, value.BytesWritten);
+            if (delta > 0) pump.Add(delta, value.EntryName);
+        });
+        var report = await EncryptedArchiveExtractor.ExtractAsync(
+            volumes, package.Password, extracted, ZipSlipPolicy.Fail, adapter, ct).ConfigureAwait(false);
+        pump.Complete();
+        return report.FilesWritten;
+    }
+
+    private async Task<Dictionary<string, string>> PrepareOfficialFilesAsync(
+        UpdateRequest request,
+        OfficialPatchManifest patchManifest,
+        GameManifest verifyManifest,
+        string installRoot,
+        OfficialWorkspace workspace,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        var staged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await CollectExtractedFilesAsync(
+            request.TargetManifest, verifyManifest, workspace, staged, ct).ConfigureAwait(false);
+
+        pump.Begin(
+            DownloadPhase.Decompress,
+            patchManifest.Files.Sum(static file => Math.Max(0, file.Size)));
+        foreach (var file in patchManifest.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = JoinOfficialPath(
+                patchManifest.VfsBasePath, file.TargetPathPrefix, file.TargetPath);
+            var expected = verifyManifest.Find(target) ?? request.TargetManifest.Find(target) ?? new ManifestFile
+            {
+                Path = target,
+                Md5 = NormaliseOfficialMd5(file.Md5),
+                Size = file.Size,
+                Section = ManifestSection.Patch,
+            };
+            var patchProgress = new CappedByteProgress(pump, target, Math.Max(0, expected.Size));
+
+            if (file.LocalPath is { Length: > 0 })
+            {
+                var local = ResolveOfficialPath(workspace.Extracted, file.LocalPath);
+                if (await MatchesAsync(local, expected, sizeOnly: false, ct).ConfigureAwait(false))
+                    staged[target] = local;
+            }
+
+            if (!staged.ContainsKey(target))
+            {
+                foreach (var step in file.Patches ?? [])
+                {
+                    var baseRelative = JoinOfficialPath(
+                        patchManifest.VfsBasePath, step.BaseFilePathPrefix, step.BaseFile);
+                    var basePath = FinalPathFor(installRoot, baseRelative);
+                    if (!await MatchesOfficialAsync(basePath, step.BaseSize, step.BaseMd5, ct).ConfigureAwait(false))
+                        continue;
+
+                    var diffRelative = JoinOfficialPath(
+                        "vfs_files/vfs_patch", step.PatchPathPrefix, step.PatchPath);
+                    var diffPath = ResolveOfficialPath(workspace.Extracted, diffRelative);
+                    if (DurableFile.LengthOf(diffPath) != step.PatchSize) continue;
+
+                    var output = ResolveOfficialPath(workspace.Patched, target);
+                    var descriptor = new PatchDescriptor
+                    {
+                        RelativePath = target,
+                        BasePath = basePath,
+                        PatchPath = diffPath,
+                        BaseMd5 = step.BaseMd5,
+                        BaseSize = step.BaseSize,
+                        TargetMd5 = expected.Md5,
+                        TargetSize = expected.Size,
+                        PatchSize = step.PatchSize,
+                        DiffType = file.DiffType,
+                    };
+                    var result = await _patchApplier.ApplyAsync(
+                        descriptor, output, patchProgress, ct).ConfigureAwait(false);
+                    if (result.Applied &&
+                        await MatchesAsync(output, expected, sizeOnly: false, ct).ConfigureAwait(false))
+                    {
+                        staged[target] = output;
+                        break;
+                    }
+
+                    DurableFile.TryDelete(output);
+                }
+            }
+
+            patchProgress.Complete();
+        }
+        pump.Complete();
+
+        pump.Begin(DownloadPhase.Check, verifyManifest.TotalSize);
+        var fallback = new List<ManifestFile>();
+        foreach (var expected in verifyManifest.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (staged.TryGetValue(expected.Path, out var source) &&
+                await MatchesAsync(source, expected, sizeOnly: false, ct).ConfigureAwait(false))
+            {
+                pump.Add(expected.Size, expected.Path);
+                continue;
+            }
+
+            var installed = FinalPathFor(installRoot, expected.Path);
+            if (await MatchesAsync(installed, expected, sizeOnly: false, ct).ConfigureAwait(false))
+            {
+                staged.Remove(expected.Path);
+                pump.Add(expected.Size, expected.Path);
+                continue;
+            }
+
+            fallback.Add(expected);
+            pump.Add(expected.Size, expected.Path);
+        }
+        pump.Complete();
+
+        if (fallback.Count > 0)
+        {
+            pump.Begin(DownloadPhase.Download, fallback.Sum(static file => file.Size));
+        }
+
+        foreach (var expected in fallback)
+        {
+            ct.ThrowIfCancellationRequested();
+            var destination = ResolveOfficialPath(workspace.Payload, expected.Path);
+            await _downloader.DownloadAsync(
+                new FileDownloadRequest
+                {
+                    Source = UrlOf(request.FileUrlPrefix, expected.Path),
+                    DestinationPath = destination,
+                    ExpectedSize = expected.Size,
+                    ExpectedMd5 = expected.Md5,
+                    AllowResume = true,
+                    RelativePath = expected.Path,
+                }, pump.ByteSink(expected.Path), ct).ConfigureAwait(false);
+            if (!await MatchesAsync(destination, expected, sizeOnly: false, ct).ConfigureAwait(false))
+                throw new InstallException($"The fallback file '{expected.Path}' failed verification.");
+            staged[expected.Path] = destination;
+        }
+
+        if (fallback.Count > 0) pump.Complete();
+        return staged;
+    }
+
+    private static async Task CollectExtractedFilesAsync(
+        GameManifest targetManifest,
+        GameManifest verifyManifest,
+        OfficialWorkspace workspace,
+        Dictionary<string, string> staged,
+        CancellationToken ct)
+    {
+        var root = LongPath.Full(workspace.Extracted);
+        foreach (var sourceIo in Directory.EnumerateFiles(LongPath.Io(root), "*", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            var source = LongPath.Strip(sourceIo);
+            var relative = Path.GetRelativePath(root, source).Replace('\\', '/');
+            if (!PathSafety.TryNormalise(relative, out relative, out _)) continue;
+            if (relative.Equals("patch.json", StringComparison.OrdinalIgnoreCase) ||
+                relative.Equals("delete_files.txt", StringComparison.OrdinalIgnoreCase) ||
+                relative.Equals("package_files", StringComparison.OrdinalIgnoreCase) ||
+                relative.StartsWith("vfs_files/vfs_patch/", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            const string filesPrefix = "vfs_files/files/";
+            var target = relative.StartsWith(filesPrefix, StringComparison.OrdinalIgnoreCase)
+                ? relative[filesPrefix.Length..]
+                : relative;
+            var expected = verifyManifest.Find(target) ?? targetManifest.Find(target);
+            if (expected is null) continue;
+            if (await MatchesAsync(source, expected, sizeOnly: false, ct).ConfigureAwait(false))
+                staged[target] = source;
+        }
+    }
+
+    private static IReadOnlyList<string> ReadOfficialRemovals(
+        string extractedRoot, GameManifest targetManifest, IEnumerable<string> replacements)
+    {
+        var path = Path.Combine(extractedRoot, "delete_files.txt");
+        if (!DurableFile.Exists(path)) return [];
+
+        var replaced = replacements.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var removals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadLines(LongPath.Io(path), DurableFile.Utf8NoBom))
+        {
+            var candidate = line.Trim();
+            if (candidate.Length == 0) continue;
+            if (!PathSafety.TryNormalise(candidate, out var relative, out var reason) ||
+                InstallPaths.IsBookkeeping(relative))
+                throw new InstallException($"Unsafe delete_files.txt path '{candidate}' ({reason}).");
+            if (targetManifest.Contains(relative))
+                throw new InstallException(
+                    $"delete_files.txt attempts to remove target-version file '{relative}'.");
+            if (!replaced.Contains(relative)) removals.Add(relative);
+        }
+
+        return [.. removals.Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static async Task<bool> MatchesOfficialAsync(
+        string path, long size, string? md5, CancellationToken ct)
+    {
+        if (DurableFile.LengthOf(path) != size) return false;
+        if (md5 is not { Length: 32 }) return true;
+        var actual = await DurableFile.TryComputeMd5Async(path, null, ct).ConfigureAwait(false);
+        return string.Equals(actual, md5, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string JoinOfficialPath(params string?[] parts)
+    {
+        var candidate = string.Join('/', parts
+            .Where(static part => !string.IsNullOrWhiteSpace(part))
+            .Select(static part => part!.Trim().Trim('/', '\\')));
+        if (!PathSafety.TryNormalise(candidate, out var relative, out var reason))
+            throw new InstallException($"Unsafe official patch path '{candidate}' ({reason}).");
+        return relative;
+    }
+
+    private static string ResolveOfficialPath(string root, string relative)
+    {
+        if (!PathSafety.TryResolve(root, relative, out var full, out _, out var reason))
+            throw new InstallException($"Unsafe official patch path '{relative}' ({reason}).");
+        return full;
+    }
+
+    private static string? NormaliseOfficialMd5(string? md5) =>
+        md5 is { Length: 32 } ? md5.ToLowerInvariant() : null;
+
+    private sealed record OfficialWorkspace(
+        string Root, string Archives, string Metadata, string Extracted,
+        string Patched, string Payload);
+
+    private sealed record OfficialDownloads(
+        IReadOnlyList<string> Volumes,
+        string PatchInfo,
+        string VerifyFiles,
+        int DownloadedFiles,
+        long DownloadedBytes);
+
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    private sealed class CappedByteProgress(ProgressPump pump, string file, long total) : IProgress<long>
+    {
+        private long _reported;
+
+        public void Report(long value)
+        {
+            if (value <= 0) return;
+            var accepted = Math.Min(value, Math.Max(0, total - _reported));
+            if (accepted <= 0) return;
+            _reported += accepted;
+            pump.Add(accepted, file);
+        }
+
+        public void Complete()
+        {
+            var remaining = Math.Max(0, total - _reported);
+            if (remaining > 0) pump.Add(remaining, file);
+            _reported = total;
+        }
+    }
+}

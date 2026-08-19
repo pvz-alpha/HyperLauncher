@@ -31,7 +31,8 @@ dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-当前单元测试主要覆盖游戏能力、启动命令行构造、媒体缓存、默认安装目录、下载设置与开机注册逻辑，不能替代 UI 和真实下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+当前单元测试覆盖游戏能力、启动命令行、媒体缓存、默认安装目录、下载设置、开机注册，以及官方更新的 AES 分卷、
+`HDIFFSF20` 和小型隔离事务链，仍不能替代 UI 和真实大文件下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -73,7 +74,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
-- `HyperSDK.Tests/`：HyperSDK 单元测试，目前重点覆盖三款游戏的启动参数、能力门禁、媒体缓存、默认安装目录、下载设置与开机注册边界。
+- `HyperSDK.Tests/`：HyperSDK 单元测试，覆盖三款游戏的启动参数、能力门禁、缓存/设置边界，以及官方更新的格式和隔离事务链。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
 
@@ -127,6 +128,14 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 生产公告、轮播图、游戏图标、静态/动态背景、热点和媒体侧栏。
 - 接口响应与实际显示媒体的分层磁盘缓存、容量淘汰和网络失败回退。
 - 主按钮状态编排、下载/安装/校验/修复服务链。
+- 官方 v2 游戏更新：内容解析保留正式 `patch` 与 `pre_patch` 分卷元数据，预下载只保存加密分卷；正式更新校验并
+  复用分卷，以 SharpCompress 解压 WinZip AES-256，解析 `patch.json` 和加密 `verify_files`，托管应用无压缩/
+  zlib `HDIFFSF20`，最终目标逐项校验后经 `InstallJournal` 提交。补丁格式不支持、基础文件不匹配或结果校验失败时
+  从完整文件 CDN 回退并恢复下载阶段进度；归档路径和 `delete_files.txt` 都必须经过 `PathSafety`。事务日志先于
+  文件位移持久化，`installed_files.json` 与游戏文件一同回滚；回滚未能恢复全部文件时保留 pending、日志和备份，
+  解除占用后可重试。终末地 `1.3.3 -> 1.4.4` 已按 Range
+  提取三份真实补丁完成托管 patch、隔离事务和目标校验，并用临时上游 HDiffPatch 窄 wrapper 交叉验证；没有下载
+  完整 16.6 GB 更新包，原生实现尚未接入产品。
 - 国内账号密码和短信验证码接口、会话恢复和 DPAPI 存储。
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
 - 设置、消息、个人中心、角色看板及多种操作对话框；下载并发、限速、沉浸模式、动态效果、动态壁纸、开机启动和关闭到托盘均已有实际消费者。
@@ -138,7 +147,10 @@ UI 调整时优先对照正在运行的官方启动器和 `Temp/render/site/`、
 - 真实账号登录受安全验证挑战和服务端策略影响，不能只用模拟数据证明成功。
 - 国际服账号流程尚未完整实现和验证。
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
-- HDiff 增量补丁未实现，当前依赖完整文件回退。
+- 官方 v2 更新已有三份真实终末地文件的 patch 和隔离事务验证，但完整多 GB 更新安装、预下载到正式更新复用、
+  暂停恢复、权限、磁盘不足和回滚尚未端到端验证。托管补丁器只支持 `HDIFFSF20` 的无压缩和 zlib；其他 HDiff/
+  压缩格式仍依赖完整文件回退。原生 HDiffPatch 仅完成同样本的临时交叉测试，方案评估见
+  `Temp/findings/R19-hdiff-native-vs-managed.md`。
 - 启动器自更新未实现；关于页不得在没有实际检查时声称“已是最新版本”。
 - 单元测试目前只覆盖少量纯逻辑；仍没有 UI 自动化和下载、安装端到端测试。
 - 渠道配置、差异规划和本地 `config.ini` 识别已有单元测试；明日方舟授权安装目录已实测官服到哔哩哔哩服的大文件切换，反向切换、其他游戏、权限、回滚和渠道登录仍未端到端验证。只有目标清单成功获取后才允许删除，无法获取目标清单时禁止切换。

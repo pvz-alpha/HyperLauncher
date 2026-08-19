@@ -53,6 +53,7 @@ This product bundles the following third-party components. The full license text
 - **SkiaSharp.NativeAssets.macOS** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
 - **SkiaSharp.NativeAssets.WebAssembly** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
 - **SkiaSharp.NativeAssets.Win32** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
+- **SharpCompress** 0.50.4 — MIT — Copyright (c) 2014 Adam Hathcock
 - **Splat** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **Splat.Builder** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **Splat.Core** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors

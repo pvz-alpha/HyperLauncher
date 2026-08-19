@@ -296,19 +296,27 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             return;
         }
 
-        var manifest = await _content.GetManifestAsync(version, job.Cts.Token).ConfigureAwait(false);
-        if (manifest is null || manifest.Count == 0)
-        {
-            Fail(job.Uuid, $"no usable manifest for the {job.Uuid} pre-load", "error.manifestUnavailable");
-            SetStatus(job, OperationStatus.Faulted);
-            return;
-        }
-
         var staging = InstallLocations.PreDownloadStagingRoot(root);
         var payload = InstallPaths.PayloadDirectory(staging);
 
-        if (!await StageAsync(job, version, manifest, root, payload).ConfigureAwait(false)) return;
-        if (!CheckStaged(job, manifest, root, payload)) return;
+        if (version.OfficialPreDownload is { } official)
+        {
+            if (!await StageOfficialAsync(job, version, official, root, payload).ConfigureAwait(false)) return;
+            if (!await CheckOfficialStagedAsync(job, official, payload).ConfigureAwait(false)) return;
+        }
+        else
+        {
+            var manifest = await _content.GetManifestAsync(version, job.Cts.Token).ConfigureAwait(false);
+            if (manifest is null || manifest.Count == 0)
+            {
+                Fail(job.Uuid, $"no usable manifest for the {job.Uuid} pre-load", "error.manifestUnavailable");
+                SetStatus(job, OperationStatus.Faulted);
+                return;
+            }
+
+            if (!await StageAsync(job, version, manifest, root, payload).ConfigureAwait(false)) return;
+            if (!CheckStaged(job, manifest, root, payload)) return;
+        }
 
         await WriteMarkerAsync(staging, version.Version, job.Cts.Token).ConfigureAwait(false);
 
@@ -389,6 +397,104 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 _progress.PostNow(null);
                 return false;
         }
+    }
+
+    private async Task<bool> StageOfficialAsync(
+        Job job,
+        GameVersionInfo version,
+        OfficialPreDownloadPackage package,
+        string root,
+        string payload)
+    {
+        var items = package.Parts.Select(static part => new DownloadItem
+        {
+            RelativePath = part.FileName,
+            Url = part.Url,
+            Size = part.Size,
+            Md5 = part.Md5,
+        }).ToArray();
+
+        SetStatus(job, OperationStatus.Running);
+        var session = new DownloadSession
+        {
+            SessionId = TransferPlan.SessionIdFor(job.Uuid, version) + "-official-v2",
+            InstallRoot = payload,
+            StateDirectory = InstallPaths.StateDirectory(root),
+            Items = items,
+        };
+
+        using var engine = _host.CreateEngine();
+        job.Engine = engine;
+        DownloadResult result;
+        try
+        {
+            result = await engine
+                .RunAsync(session, new JobProgress(this, job), job.Cts.Token)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            job.Engine = null;
+        }
+
+        switch (result.Outcome)
+        {
+            case DownloadOutcome.Completed:
+                return true;
+            case DownloadOutcome.Paused:
+                SetStatus(job, OperationStatus.Paused);
+                _progress.PostNow(null);
+                return false;
+            case DownloadOutcome.Canceled:
+                SetStatus(job, OperationStatus.Idle);
+                _progress.PostNow(null);
+                return false;
+            default:
+                Fail(job.Uuid, result.Failures.Count > 0
+                    ? result.Failures[0].ToString()
+                    : "the official pre-load failed with no reported cause");
+                SetStatus(job, OperationStatus.Faulted);
+                _progress.PostNow(null);
+                return false;
+        }
+    }
+
+    private async Task<bool> CheckOfficialStagedAsync(
+        Job job, OfficialPreDownloadPackage package, string payload)
+    {
+        var total = package.Parts.Sum(static part => part.Size);
+        long verified = 0;
+        foreach (var part in package.Parts)
+        {
+            job.Cts.Token.ThrowIfCancellationRequested();
+            var path = Path.Combine(payload, part.FileName);
+            if (DurableFile.LengthOf(path) != part.Size)
+            {
+                Fail(job.Uuid, $"the official pre-load volume '{part.FileName}' has the wrong size");
+                SetStatus(job, OperationStatus.Faulted);
+                _progress.PostNow(null);
+                return false;
+            }
+
+            if (part.Md5 is { Length: 32 })
+            {
+                var actual = await DurableFile.TryComputeMd5Async(
+                    path, null, job.Cts.Token).ConfigureAwait(false);
+                if (!string.Equals(actual, part.Md5, StringComparison.OrdinalIgnoreCase))
+                {
+                    Fail(job.Uuid, $"the official pre-load volume '{part.FileName}' failed MD5 verification");
+                    SetStatus(job, OperationStatus.Faulted);
+                    _progress.PostNow(null);
+                    return false;
+                }
+            }
+
+            verified += part.Size;
+            ReportCheck(job, verified, total);
+        }
+
+        ReportCheck(job, total, total);
+        return true;
     }
 
     private bool CheckStaged(Job job, GameManifest manifest, string root, string payload)

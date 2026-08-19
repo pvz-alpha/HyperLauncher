@@ -147,6 +147,10 @@ public sealed record UpdateRequest
 
     public IReadOnlyList<PackageEntry>? Packages { get; init; }
 
+    public OfficialPatchPackage? OfficialPatch { get; init; }
+
+    public string? PreDownloadStagingRoot { get; init; }
+
     public string? StagingRoot { get; init; }
 
     public bool RemoveObsoleteFiles { get; init; } = true;

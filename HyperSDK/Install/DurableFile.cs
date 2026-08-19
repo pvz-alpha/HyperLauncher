@@ -164,6 +164,36 @@ public static class DurableFile
 
     public static bool Exists(string path) => File.Exists(LongPath.Io(path));
 
+    internal static bool TryGetFilePresence(string path, out bool exists)
+    {
+        try
+        {
+            _ = File.GetAttributes(LongPath.Io(path));
+            exists = true;
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            exists = false;
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            exists = false;
+            return true;
+        }
+        catch (IOException)
+        {
+            exists = false;
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            exists = false;
+            return false;
+        }
+    }
+
     public static bool DirectoryExists(string path) => Directory.Exists(LongPath.Io(path));
 
     public static long LengthOf(string path)

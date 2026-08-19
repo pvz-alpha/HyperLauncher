@@ -18,6 +18,10 @@ public sealed record GameVersionInfo
 
     public IReadOnlyList<PatchEntry>? Patches { get; init; }
 
+    public OfficialPatchPackage? OfficialPatch { get; init; }
+
+    public OfficialPreDownloadPackage? OfficialPreDownload { get; init; }
+
     public long TotalBytes { get; init; }
 
     public bool IsPreDownload { get; init; }

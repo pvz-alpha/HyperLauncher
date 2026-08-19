@@ -455,7 +455,18 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         if (inspection.RequiresRecovery)
         {
             var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
-            await installer.RecoverAsync(root, RecoveryDecision.Automatic, job.Cts.Token).ConfigureAwait(false);
+            var recovery = await installer
+                .RecoverAsync(root, RecoveryDecision.Automatic, job.Cts.Token)
+                .ConfigureAwait(false);
+            if (!recovery.IsConsistent)
+            {
+                Fail(
+                    job.Uuid,
+                    "the interrupted operation could not be rolled back because game files remain in use",
+                    "error.file_in_use");
+                SetStatus(job, OperationStatus.Faulted);
+                return;
+            }
         }
 
         var staging = InstallPaths.DefaultStagingRoot(root);
@@ -489,6 +500,9 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     private async Task<bool> PrefetchAsync(
         Job job, GameVersionInfo version, GameManifest manifest, string root, string payload)
     {
+        // 官方 v2 更新的传输单位是加密分卷，不能在这里预取完整目标文件树。
+        if (job.Operation == LauncherOperation.Update && version.OfficialPatch is not null) return true;
+
         var items = TransferPlan.Build(manifest, version.FileUrlPrefix, root, payload);
         if (items.Count == 0) return true;
 
@@ -546,7 +560,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
         job.Downloader = downloader;
 
-        var installer = new GameInstaller(downloader, null, _host.CreateInstallerOptions());
+        var installer = new GameInstaller(
+            downloader, new ManagedSingleStreamPatchApplier(), _host.CreateInstallerOptions());
         var progress = ProgressFor<InstallProgress>(job);
 
         try
@@ -563,6 +578,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                         PatchUrlPrefix = version.PatchUrlPrefix,
                         Patches = version.Patches,
                         Packages = version.Packages,
+                        OfficialPatch = version.OfficialPatch,
+                        PreDownloadStagingRoot = InstallLocations.PreDownloadStagingRoot(root),
                         StagingRoot = staging,
                         Branch = version.Branch,
                     },

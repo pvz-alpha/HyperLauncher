@@ -121,13 +121,13 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var version = Trimmed(pre.Version);
         if (version is null) return null;
 
-        if (!TryFileUrlPrefix(pre.FilePath, out var prefix))
+        if (!TryArchiveParts(pre.Patches, out var parts)) return null;
+
+        if (!TryFileUrlPrefix(pre.FilePath, out var prefix) &&
+            !TryFileUrlPrefix(build.Response.Package?.FilePath, out prefix))
         {
-            _telemetry?.Log(
-                TelemetryLevel.Info,
-                $"[{uuid}] a pre-load of {version} is offered but carries no file tree; " +
-                "only signed archives, which this installer cannot consume. Skipping it.");
-            return null;
+            // v2 预下载只消费分卷；FileUrlPrefix 在该分支不会用于逐文件下载。
+            prefix = new Uri(parts[0].Url, ".");
         }
 
         return new GameVersionInfo
@@ -135,7 +135,12 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             Uuid = uuid,
             Version = version,
             FileUrlPrefix = prefix,
-            TotalBytes = pre.TotalSize,
+            TotalBytes = pre.PackageSize,
+            OfficialPreDownload = new OfficialPreDownloadPackage
+            {
+                TargetVersion = version,
+                Parts = parts,
+            },
             IsPreDownload = true,
         };
     }
@@ -401,6 +406,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             Packages = null,
             Patches = null,
             PatchUrlPrefix = null,
+            OfficialPatch = TryOfficialPatch(response, version),
             Branch = null,
 
             FileUrlPrefix = prefix,
@@ -428,6 +434,107 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         prefix = uri;
         return true;
+    }
+
+    private static OfficialPatchPackage? TryOfficialPatch(GetLatestGameResponse response, string targetVersion)
+    {
+        var patch = response.Patch;
+        var sourceVersion = Trimmed(response.RequestVersion);
+        var password = Trimmed(patch?.CdKey);
+
+        if (patch is null || sourceVersion is null || password is null ||
+            !TryArchiveParts(patch.Patches, out var parts) ||
+            !TryRemoteFile(patch.PatchInfoUrl, patch.PatchInfoSize, patch.PatchInfoMd5, out var patchInfo) ||
+            !TryRemoteFile(patch.VerifyFilesUrl, patch.VerifyFilesSize, patch.VerifyFilesMd5, out var verifyFiles))
+        {
+            return null;
+        }
+
+        return new OfficialPatchPackage
+        {
+            SourceVersion = sourceVersion,
+            TargetVersion = targetVersion,
+            Parts = parts,
+            ExpandedSize = patch.TotalSize,
+            Password = password,
+            PatchInfo = patchInfo,
+            VerifyFiles = verifyFiles,
+            VerifyCategories = patch.VerifyCategories ?? [],
+        };
+    }
+
+    private static bool TryArchiveParts(
+        IReadOnlyList<PackInfo>? source,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IReadOnlyList<OfficialArchivePart>? parts)
+    {
+        parts = null;
+        if (source is not { Count: > 0 }) return false;
+
+        var result = new List<OfficialArchivePart>(source.Count);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in source)
+        {
+            var md5 = NormalisedMd5(item.Md5);
+            if (!TryHttpUri(item.Url, out var url) || item.PackageSize <= 0 || md5 is null) return false;
+
+            var fileName = Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
+            if (string.IsNullOrWhiteSpace(fileName) ||
+                fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                !names.Add(fileName))
+                return false;
+
+            result.Add(new OfficialArchivePart
+            {
+                Url = url,
+                FileName = fileName,
+                Size = item.PackageSize,
+                Md5 = md5,
+            });
+        }
+
+        parts = result;
+        return true;
+    }
+
+    private static bool TryRemoteFile(
+        string? rawUrl,
+        long size,
+        string? md5,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out OfficialRemoteFile? file)
+    {
+        file = null;
+        var normalisedMd5 = NormalisedMd5(md5);
+        if (!TryHttpUri(rawUrl, out var url) || size <= 0 || normalisedMd5 is null) return false;
+
+        file = new OfficialRemoteFile
+        {
+            Url = url,
+            Size = size,
+            Md5 = normalisedMd5,
+        };
+        return true;
+    }
+
+    private static string? NormalisedMd5(string? value)
+    {
+        var candidate = Trimmed(value);
+        if (candidate is not { Length: 32 }) return null;
+        foreach (var c in candidate)
+        {
+            if (c is not (>= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F')) return null;
+        }
+
+        return candidate.ToLowerInvariant();
+    }
+
+    private static bool TryHttpUri(
+        string? value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    {
+        uri = null;
+        var trimmed = Trimmed(value);
+        return trimmed is not null &&
+               Uri.TryCreate(trimmed, UriKind.Absolute, out uri) &&
+               uri.Scheme is "https" or "http";
     }
 
     private static DateTimeOffset? OldestSignature(GetLatestGameResponse response)

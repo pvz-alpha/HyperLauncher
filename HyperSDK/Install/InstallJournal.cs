@@ -6,10 +6,11 @@ public sealed class InstallJournal : IAsyncDisposable
 {
     private readonly string _installRoot;
     private readonly string _rollbackDirectory;
-    private readonly FileStream? _stream;
+    private FileStream? _stream;
     private readonly List<JournalRecord> _records = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _backupCounter;
+    private int _gateDisposed;
 
     private InstallJournal(string installRoot, FileStream? stream)
     {
@@ -71,8 +72,7 @@ public sealed class InstallJournal : IAsyncDisposable
         var target = Resolve(relativePath);
         var existed = DurableFile.Exists(target);
 
-        string? backup = null;
-        if (existed) backup = await DisplaceAsync(target, ct).ConfigureAwait(false);
+        var backup = existed ? NextBackupName() : null;
 
         await AppendAsync(new JournalRecord
         {
@@ -80,6 +80,9 @@ public sealed class InstallJournal : IAsyncDisposable
             Path = relativePath,
             Backup = backup,
         }, ct).ConfigureAwait(false);
+
+        if (backup is not null)
+            await DisplaceAsync(target, backup, ct).ConfigureAwait(false);
 
         return await DurableFile.ReplaceAsync(stagedFile, target, ct).ConfigureAwait(false);
     }
@@ -89,7 +92,7 @@ public sealed class InstallJournal : IAsyncDisposable
         var target = Resolve(relativePath);
         if (!DurableFile.Exists(target)) return;
 
-        var backup = await DisplaceAsync(target, ct).ConfigureAwait(false);
+        var backup = NextBackupName();
 
         await AppendAsync(new JournalRecord
         {
@@ -98,15 +101,24 @@ public sealed class InstallJournal : IAsyncDisposable
             Backup = backup,
         }, ct).ConfigureAwait(false);
 
+        await DisplaceAsync(target, backup, ct).ConfigureAwait(false);
         DurableFile.PruneEmptyDirectories(Path.GetDirectoryName(target)!, _installRoot);
     }
 
     public static async Task<int> UnwindAsync(
         string installRoot, IReadOnlyList<JournalRecord> records, CancellationToken ct)
     {
+        var result = await TryUnwindAsync(installRoot, records, ct).ConfigureAwait(false);
+        return result.Undone;
+    }
+
+    internal static async Task<JournalUnwindResult> TryUnwindAsync(
+        string installRoot, IReadOnlyList<JournalRecord> records, CancellationToken ct)
+    {
         var root = LongPath.Full(installRoot);
         var rollback = InstallPaths.RollbackDirectory(root);
         var undone = 0;
+        var complete = true;
 
         for (var i = records.Count - 1; i >= 0; i--)
         {
@@ -119,21 +131,45 @@ public sealed class InstallJournal : IAsyncDisposable
             {
                 case JournalOp.Place:
                     if (DurableFile.TryDelete(target)) undone++;
+                    if (!DurableFile.TryGetFilePresence(target, out var placedStillExists) || placedStillExists)
+                    {
+                        complete = false;
+                        break;
+                    }
+
                     DurableFile.PruneEmptyDirectories(Path.GetDirectoryName(target)!, root);
                     break;
 
                 case JournalOp.Replace:
                 case JournalOp.Remove:
-                    if (record.Backup is null) break;
+                    if (record.Backup is null)
+                    {
+                        complete = false;
+                        break;
+                    }
+
                     var saved = Path.Combine(rollback, record.Backup);
-                    if (!DurableFile.Exists(saved)) break;
+                    if (!DurableFile.TryGetFilePresence(saved, out var backupExists))
+                    {
+                        complete = false;
+                        break;
+                    }
+
+                    if (!backupExists)
+                    {
+                        if (!DurableFile.TryGetFilePresence(target, out var originalStillExists) ||
+                            !originalStillExists)
+                            complete = false;
+                        break;
+                    }
+
                     try
                     {
                         await DurableFile.ReplaceAsync(saved, target, ct).ConfigureAwait(false);
                         undone++;
                     }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    catch (IOException) { complete = false; }
+                    catch (UnauthorizedAccessException) { complete = false; }
                     break;
 
                 case JournalOp.Mkdir:
@@ -142,23 +178,30 @@ public sealed class InstallJournal : IAsyncDisposable
             }
         }
 
-        return undone;
+        return new JournalUnwindResult(undone, complete);
     }
 
     public async ValueTask CommitAsync()
     {
-        await DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await DisposeAsync().ConfigureAwait(false);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
         DurableFile.TryDelete(InstallPaths.JournalFile(_installRoot));
         DurableFile.TryDeleteDirectory(_rollbackDirectory);
     }
 
-    private async Task<string> DisplaceAsync(string target, CancellationToken ct)
+    private string NextBackupName() =>
+        $"{Interlocked.Increment(ref _backupCounter):D6}.bak";
+
+    private async Task DisplaceAsync(string target, string backup, CancellationToken ct)
     {
-        var name = $"{Interlocked.Increment(ref _backupCounter):D6}.bak";
-        var destination = Path.Combine(_rollbackDirectory, name);
+        var destination = Path.Combine(_rollbackDirectory, backup);
         DurableFile.EnsureDirectory(_rollbackDirectory);
         await DurableFile.ReplaceAsync(target, destination, ct).ConfigureAwait(false);
-        return name;
     }
 
     private async Task AppendAsync(JournalRecord record, CancellationToken ct)
@@ -189,7 +232,16 @@ public sealed class InstallJournal : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_stream is not null) await _stream.DisposeAsync().ConfigureAwait(false);
-        _gate.Dispose();
+        var stream = Interlocked.Exchange(ref _stream, null);
+        try
+        {
+            if (stream is not null) await stream.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (Interlocked.Exchange(ref _gateDisposed, 1) == 0) _gate.Dispose();
+        }
     }
 }
+
+internal readonly record struct JournalUnwindResult(int Undone, bool IsComplete);

@@ -12,6 +12,7 @@ namespace HyperSDK.Install;
     NumberHandling = JsonNumberHandling.AllowReadingFromString,
     WriteIndented = true)]
 [JsonSerializable(typeof(VerifyManifest))]
+[JsonSerializable(typeof(OfficialPatchManifest))]
 [JsonSerializable(typeof(InstallStateDocument))]
 internal sealed partial class InstallJsonContext : JsonSerializerContext;
 

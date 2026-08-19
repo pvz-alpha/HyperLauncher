@@ -5,7 +5,7 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Install;
 
-public sealed class GameInstaller
+public sealed partial class GameInstaller
 {
     private readonly IFileDownloader _downloader;
     private readonly IPatchApplier _patchApplier;
@@ -46,22 +46,24 @@ public sealed class GameInstaller
             };
         }
 
-        using (var probe = store.TryAcquireLock())
+        using var probe = store.TryAcquireLock();
+        if (probe is null)
         {
-            if (probe is null)
+            return new InstallInspection
             {
-                return new InstallInspection
-                {
-                    InstallRoot = root,
-                    Condition = InstallCondition.Busy,
-                    Recommended = RecoveryAction.None,
-                    State = state,
-                };
-            }
+                InstallRoot = root,
+                Condition = InstallCondition.Busy,
+                Recommended = RecoveryAction.None,
+                State = state,
+            };
         }
 
         if (state.Pending is not { } pending)
         {
+            // 完成状态是事务提交点；崩溃若发生在其后的清理阶段，只需丢弃残留回滚数据。
+            DurableFile.TryDelete(InstallPaths.JournalFile(root));
+            DurableFile.TryDeleteDirectory(InstallPaths.RollbackDirectory(root));
+
             return new InstallInspection
             {
                 InstallRoot = root,
@@ -130,20 +132,30 @@ public sealed class GameInstaller
         var restored = 0;
         var deleted = 0;
         var stagingPreserved = false;
+        var recoveryComplete = true;
         string? version = state.Version;
 
         switch (action)
         {
             case RecoveryAction.Resume:
+                if (pending.Journalled)
+                {
+                    var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
+                    var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
+                    restored = unwind.Undone;
+                    recoveryComplete = unwind.IsComplete;
+                }
                 stagingPreserved = HasStagedWork(pending);
                 break;
 
             case RecoveryAction.RollBack:
             {
                 var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
-                restored = await InstallJournal.UnwindAsync(root, records, ct).ConfigureAwait(false);
+                var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
+                restored = unwind.Undone;
+                recoveryComplete = unwind.IsComplete;
                 version = pending.FromVersion ?? state.Version;
-                DiscardStaging(pending);
+                if (recoveryComplete) DiscardStaging(pending);
                 break;
             }
 
@@ -152,33 +164,43 @@ public sealed class GameInstaller
                 if (pending.Journalled)
                 {
                     var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
-                    restored = await InstallJournal.UnwindAsync(root, records, ct).ConfigureAwait(false);
+                    var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
+                    restored = unwind.Undone;
+                    recoveryComplete = unwind.IsComplete;
                 }
                 else if (pending.OwnsRoot)
                 {
                     deleted = DeleteEverythingExceptBookkeeping(root);
+                    recoveryComplete = IsEffectivelyEmpty(root);
                 }
 
                 version = pending.FromVersion;
-                DiscardStaging(pending);
+                if (recoveryComplete) DiscardStaging(pending);
                 break;
             }
         }
 
-        DurableFile.TryDelete(InstallPaths.JournalFile(root));
-        DurableFile.TryDeleteDirectory(InstallPaths.RollbackDirectory(root));
+        if (recoveryComplete)
+        {
+            DurableFile.TryDelete(InstallPaths.JournalFile(root));
+            DurableFile.TryDeleteDirectory(InstallPaths.RollbackDirectory(root));
+        }
 
         var next = state with
         {
             Version = version,
-            Pending = null,
+            Pending = recoveryComplete ? null : pending,
             LastResult = new OperationOutcome
             {
                 Operation = pending.Operation,
-                Status = action == RecoveryAction.Resume ? InstallStatus.Cancelled : InstallStatus.RolledBack,
+                Status = recoveryComplete && action != RecoveryAction.Resume
+                    ? InstallStatus.RolledBack
+                    : InstallStatus.Cancelled,
                 At = DateTimeOffset.UtcNow,
                 Version = version,
-                Error = $"recovered from an interrupted {pending.Operation} ({action})",
+                Error = recoveryComplete
+                    ? $"recovered from an interrupted {pending.Operation} ({action})"
+                    : $"recovery of an interrupted {pending.Operation} could not restore every file",
             },
         };
 
@@ -192,7 +214,7 @@ public sealed class GameInstaller
             FilesDeleted = deleted,
             StagingPreserved = stagingPreserved,
             Version = version,
-            IsConsistent = true,
+            IsConsistent = recoveryComplete,
         };
     }
 
@@ -484,6 +506,12 @@ public sealed class GameInstaller
         using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
         var state = await store.LoadAsync(ct).ConfigureAwait(false);
         RequireResumableOrClean(root, state, InstallOperation.Update, request.TargetVersion);
+
+        if (request.OfficialPatch is not null)
+        {
+            return await UpdateOfficialAsync(
+                request, root, staging, store, state, started, progress, ct).ConfigureAwait(false);
+        }
 
         var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct).ConfigureAwait(false);
         var packages = request.Packages ?? [];
@@ -1350,15 +1378,14 @@ public sealed class GameInstaller
         InstallOperation operation,
         CancellationToken ct)
     {
-        await journal.CommitAsync().ConfigureAwait(false);
-
         var wire = manifest.ToVerifyManifest();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(wire, InstallJsonContext.Default.VerifyManifest);
-        await DurableFile
-            .WriteAllBytesAtomicAsync(InstallPaths.InstalledManifestFile(store.InstallRoot), bytes, ct)
-            .ConfigureAwait(false);
-
-        DurableFile.TryDeleteDirectory(staging);
+        var stagedManifest = Path.Combine(staging, "commit", InstallPaths.InstalledManifestFileName);
+        await DurableFile.WriteAllBytesAtomicAsync(stagedManifest, bytes, ct).ConfigureAwait(false);
+        await journal.PlaceAsync(
+            $"{InstallPaths.StateDirectoryName}/{InstallPaths.InstalledManifestFileName}",
+            stagedManifest,
+            ct).ConfigureAwait(false);
 
         await store.SaveAsync(baseline with
         {
@@ -1375,6 +1402,9 @@ public sealed class GameInstaller
                 Version = version,
             },
         }, ct).ConfigureAwait(false);
+
+        await journal.CommitAsync().ConfigureAwait(false);
+        DurableFile.TryDeleteDirectory(staging);
     }
 
     private static async Task AbortAsync(
@@ -1386,11 +1416,15 @@ public sealed class GameInstaller
         Exception cause)
     {
         var cancelled = cause is OperationCanceledException;
+        var rollbackComplete = false;
 
         try
         {
-            await InstallJournal.UnwindAsync(root, journal.Records, CancellationToken.None).ConfigureAwait(false);
-            await journal.CommitAsync().ConfigureAwait(false);
+            var unwind = await InstallJournal
+                .TryUnwindAsync(root, journal.Records, CancellationToken.None)
+                .ConfigureAwait(false);
+            rollbackComplete = unwind.IsComplete;
+            if (rollbackComplete) await journal.CommitAsync().ConfigureAwait(false);
         }
         catch (IOException) {   }
         catch (UnauthorizedAccessException) { }
@@ -1399,7 +1433,7 @@ public sealed class GameInstaller
         {
             await store.SaveAsync(baseline with
             {
-                Pending = null,
+                Pending = rollbackComplete ? null : baseline.Pending,
                 LastResult = new OperationOutcome
                 {
                     Operation = operation,
@@ -1437,7 +1471,8 @@ public sealed class GameInstaller
 
         var sameWork = pending.Operation == operation &&
                        string.Equals(pending.TargetVersion, version, StringComparison.Ordinal);
-        if (sameWork) return;
+        // 有日志的更新/修复没有事务级续作语义，必须先恢复，否则新日志会覆盖旧备份。
+        if (sameWork && !pending.Journalled) return;
 
         var (condition, recommended) = pending.Operation switch
         {
