@@ -376,11 +376,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         if (string.IsNullOrWhiteSpace(_uuid) || !IsInstalled)
         {
             _currentChannel = null;
-            _availableChannels = [];
-            SelectedChannel = null;
+            SetAvailableChannels([]);
             this.RaisePropertyChanged(nameof(CurrentChannelText));
-            this.RaisePropertyChanged(nameof(AvailableChannels));
-            this.RaisePropertyChanged(nameof(CanSwitchChannel));
             return;
         }
 
@@ -398,24 +395,33 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
                 choices.Insert(0, new ChannelChoice(detected, ChannelName(detected)));
             }
 
-            _availableChannels = choices;
-            SelectedChannel = AvailableChannels.FirstOrDefault(choice =>
-                string.Equals(choice.Channel.Id, _currentChannel?.Id, StringComparison.Ordinal));
+            SetAvailableChannels(choices);
             RaiseChannelProperties();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ChannelSwitchException)
         {
             _currentChannel = null;
-            _availableChannels = [];
-            SelectedChannel = null;
+            SetAvailableChannels([]);
             RaiseChannelProperties();
         }
+    }
+
+    private void SetAvailableChannels(IReadOnlyList<ChannelChoice> choices)
+    {
+        // 必须先发布列表再发布选中项，否则 ComboBox 会按旧的空列表把选中项回写成 null。
+        _selectedChannel = null;
+        _availableChannels = choices;
+        this.RaisePropertyChanged(nameof(AvailableChannels));
+
+        _selectedChannel = choices.FirstOrDefault(choice =>
+            string.Equals(choice.Channel.Id, _currentChannel?.Id, StringComparison.Ordinal));
+        this.RaisePropertyChanged(nameof(SelectedChannel));
+        this.RaisePropertyChanged(nameof(CanSwitchChannel));
     }
 
     private void RaiseChannelProperties()
     {
         this.RaisePropertyChanged(nameof(CurrentChannelText));
-        this.RaisePropertyChanged(nameof(AvailableChannels));
         this.RaisePropertyChanged(nameof(CanSwitchChannel));
         this.RaisePropertyChanged(nameof(HasPendingChannelPlan));
         this.RaisePropertyChanged(nameof(ShowChannelSelector));

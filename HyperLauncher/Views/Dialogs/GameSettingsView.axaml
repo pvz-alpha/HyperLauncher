@@ -90,6 +90,11 @@
                   <TextBlock Text="{Binding DisplayName}" />
                 </DataTemplate>
               </ComboBox.ItemTemplate>
+              <ComboBox.SelectionBoxItemTemplate>
+                <DataTemplate x:DataType="vm:ChannelChoice">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.SelectionBoxItemTemplate>
             </ComboBox>
             <Button Classes="dialog-inline"
                     Content="{Binding ChannelSwitchLabel}"
