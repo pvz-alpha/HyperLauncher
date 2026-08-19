@@ -60,6 +60,9 @@ public class PrimaryActionButton : TemplatedControl
     public static readonly StyledProperty<string?> MenuTooltipProperty =
         AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(MenuTooltip));
 
+    public static readonly StyledProperty<bool> IsMotionReducedProperty =
+        AvaloniaProperty.Register<PrimaryActionButton, bool>(nameof(IsMotionReduced));
+
     public static readonly DirectProperty<PrimaryActionButton, double> PillMinWidthProperty =
         AvaloniaProperty.RegisterDirect<PrimaryActionButton, double>(
             nameof(PillMinWidth), o => o.PillMinWidth);
@@ -164,6 +167,12 @@ public class PrimaryActionButton : TemplatedControl
     {
         get => GetValue(MenuTooltipProperty);
         set => SetValue(MenuTooltipProperty, value);
+    }
+
+    public bool IsMotionReduced
+    {
+        get => GetValue(IsMotionReducedProperty);
+        set => SetValue(IsMotionReducedProperty, value);
     }
 
     public double PillMinWidth

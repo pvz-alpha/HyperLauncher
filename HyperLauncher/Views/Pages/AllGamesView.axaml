@@ -30,7 +30,7 @@
           Background="{DynamicResource HlSurfaceBrush}"
           Padding="40,28,40,24">
 
-  <Grid RowDefinitions="Auto,*">
+  <Grid Name="MotionContent" RowDefinitions="Auto,*">
 
     <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*" Margin="0,0,0,20">
 

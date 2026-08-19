@@ -147,13 +147,23 @@ public sealed class FakeTokenStore : ITokenStore
 public sealed class FakeContentService : IContentService
 {
     private readonly StateSignal<MainContent?> _content = new(MainContent.Empty);
+    private readonly StateSignal<ContentUpdate> _updates =
+        new(new ContentUpdate(string.Empty, MainContent.Empty));
 
     public IObservable<MainContent?> Content => _content;
 
+    public IObservable<ContentUpdate> Updates => _updates;
+
     public MainContent? CurrentContent => _content.Value;
 
-    public Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default) =>
-        Task.FromResult<MainContent?>(_content.Value);
+    public ContentUpdate CurrentUpdate => _updates.Value;
+
+    public Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _updates.OnNext(new ContentUpdate(appCode, _content.Value));
+        return Task.FromResult<MainContent?>(_content.Value);
+    }
 
     public Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,

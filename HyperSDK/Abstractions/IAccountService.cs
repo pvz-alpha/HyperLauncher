@@ -41,7 +41,11 @@ public interface IContentService
 
     IObservable<MainContent?> Content { get; }
 
+    IObservable<ContentUpdate> Updates { get; }
+
     MainContent? CurrentContent { get; }
+
+    ContentUpdate CurrentUpdate { get; }
 
     Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default);
 
@@ -54,3 +58,5 @@ public interface IContentService
         string appCode,
         CancellationToken cancellationToken = default);
 }
+
+public readonly record struct ContentUpdate(string AppCode, MainContent? Content);

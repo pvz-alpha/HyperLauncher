@@ -51,8 +51,10 @@ public partial class BannerCarousel : UserControl
         if (!_attached) return;
 
         Deactivate();
+        _windowHooks.Clear();
         ApplyThemeInterval();
         ApplyMotionPreference();
+        HookWindowActivation(TopLevel.GetTopLevel(this) as WindowBase);
         Activate();
     }
 
@@ -93,7 +95,7 @@ public partial class BannerCarousel : UserControl
 
         stage.PageTransition = reduced
             ? null
-            : new CrossFade(TimeSpan.FromMilliseconds(250));
+            : new PageSlide(TimeSpan.FromMilliseconds(360), PageSlide.SlideAxis.Horizontal);
     }
 
     private void HookWindowActivation(WindowBase? window)

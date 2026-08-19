@@ -19,7 +19,7 @@
       <Setter Property="Background" Value="{DynamicResource HlOverlay55Brush}" />
       <Setter Property="Transitions">
         <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.15" />
+          <BrushTransition Property="Background" Duration="0:0:0.3" />
         </Transitions>
       </Setter>
     </Style>
@@ -44,7 +44,7 @@
       <Setter Property="FontSize" Value="{DynamicResource HlFontSizeCaption}" />
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
         </Transitions>
       </Setter>
     </Style>
@@ -86,6 +86,7 @@
 
       <TransitioningContentControl Name="Stage"
                                    Content="{Binding CurrentFrame}"
+                                   IsTransitionReversed="{Binding IsTransitionReversed}"
                                    IsVisible="{Binding HasSlides}"
                                    Cursor="Hand"
                                    PointerPressed="OnSlidePressed">

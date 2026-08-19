@@ -53,7 +53,8 @@
 
     <Border Background="{DynamicResource HlSurfaceBrush}" />
 
-    <controls:BackgroundArt Source="{Binding Background}"
+    <controls:BackgroundArt Name="BackgroundArt"
+                            Source="{Binding Background}"
                             IsMotionReduced="{Binding IsMotionReduced}" />
 
     <!-- FFmpeg 实现 -->
@@ -140,12 +141,17 @@
             Name="FooterArea"
             ColumnDefinitions="Auto,*,Auto"
             VerticalAlignment="Bottom"
+            Opacity="1"
             Margin="{Binding FooterMargin}">
         <Grid.Transitions>
           <Transitions>
             <ThicknessTransition Property="Margin"
                                  Duration="0:0:0.3"
                                  Easing="0.25,0.1,0.35,1" />
+            <DoubleTransition Property="Opacity"
+                              Duration="0:0:0.3" />
+            <TransformOperationsTransition Property="RenderTransform"
+                                           Duration="0:0:0.3" />
           </Transitions>
         </Grid.Transitions>
 
@@ -162,13 +168,11 @@
             <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
                                      Height="{StaticResource HlBannerBlockHeight}"
                                      IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
-            <Border Width="1"
-                    Background="{DynamicResource HlDividerBrush}"
-                    IsVisible="{Binding ShowBanners}" />
             <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
                                   Height="{StaticResource HlAnnouncementPanelHeight}"
                                   Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
-                                  IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasBanners}" />
+                                  IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
+                                  IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasNotices}" />
           </StackPanel>
         </Border>
 
@@ -213,6 +217,7 @@
                                       MenuItems="{Binding Action.Menu}"
                                       IsMenuVisible="{Binding Action.IsMenuVisible}"
                                       MenuTooltip="{Binding Action.MenuTooltip}"
+                                      IsMotionReduced="{Binding IsMotionReduced}"
                                       Command="{Binding Action.Primary}"
                                       ToolTip.Tip="{Binding Action.Tooltip}" />
       </Grid>
@@ -224,9 +229,24 @@
       <panels:DashboardPanel DataContext="{Binding Dashboard}" />
     </Grid>
 
-    <controls:HotspotPanel Margin="0,188,0,0" />
+    <controls:HotspotPanel Name="HotspotArea"
+                           Margin="0,188,0,0">
+      <controls:HotspotPanel.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+        </Transitions>
+      </controls:HotspotPanel.Transitions>
+    </controls:HotspotPanel>
 
-    <controls:MediaRail />
+    <controls:MediaRail Name="MediaRailArea">
+      <controls:MediaRail.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+        </Transitions>
+      </controls:MediaRail.Transitions>
+    </controls:MediaRail>
 
   </Panel>
 </UserControl>

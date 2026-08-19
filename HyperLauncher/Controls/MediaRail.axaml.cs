@@ -21,12 +21,17 @@ public partial class MediaRail : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CloseFlyouts();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    public void CloseFlyouts()
+    {
         CancelClose();
         _activeLink = null;
         _isPointerOverTarget = false;
         _isPointerOverFlyout = false;
         CloseAllFlyouts();
-        base.OnDetachedFromVisualTree(e);
     }
 
     private void OnMediaPointerEntered(object? sender, PointerEventArgs e)

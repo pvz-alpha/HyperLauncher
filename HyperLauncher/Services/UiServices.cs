@@ -1,4 +1,8 @@
 
+using Avalonia.Threading;
+using HyperLauncher.ViewModels;
+using HyperSDK.Abstractions;
+
 namespace HyperLauncher.Services;
 
 public enum AppPage
@@ -15,22 +19,74 @@ public interface INavigationService
 {
     IObservable<AppPage> Current { get; }
 
+    IObservable<NavigationTransition> Transitioning { get; }
+
     AppPage CurrentPage { get; }
 
     void NavigateTo(AppPage page);
 }
 
-public sealed class NavigationService : INavigationService
+public readonly record struct NavigationTransition(AppPage From, AppPage To);
+
+public sealed class NavigationService : INavigationService, IDisposable
 {
+    private static readonly TimeSpan AllGamesExitDuration = TimeSpan.FromMilliseconds(100);
+
+    private readonly ISettingsService _settings;
     private readonly StateSignal<AppPage> _current = new(AppPage.GameHome);
+    private readonly Signal<NavigationTransition> _transitioning = new();
+
+    private IDisposable? _pendingNavigation;
+    private AppPage? _pendingPage;
+    private int _navigationGeneration;
+
+    public NavigationService(ISettingsService settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+    }
 
     public IObservable<AppPage> Current => _current;
+
+    public IObservable<NavigationTransition> Transitioning => _transitioning;
 
     public AppPage CurrentPage => _current.Value;
 
     public void NavigateTo(AppPage page)
     {
-        if (_current.Value != page) _current.OnNext(page);
+        var from = _current.Value;
+        if (_pendingNavigation is not null && _pendingPage == page) return;
+        if (from == page) return;
+
+        _pendingNavigation?.Dispose();
+        _pendingNavigation = null;
+        _pendingPage = null;
+        var generation = Interlocked.Increment(ref _navigationGeneration);
+
+        if (from != AppPage.AllGames || Motion.IsReduced(_settings.Launcher.ReduceMotion))
+        {
+            _current.OnNext(page);
+            return;
+        }
+
+        _transitioning.OnNext(new NavigationTransition(from, page));
+        _pendingPage = page;
+        _pendingNavigation = DispatcherTimer.RunOnce(() =>
+        {
+            _pendingNavigation = null;
+            _pendingPage = null;
+            if (generation == Volatile.Read(ref _navigationGeneration))
+                _current.OnNext(page);
+        }, AllGamesExitDuration);
+    }
+
+    public void Dispose()
+    {
+        _pendingNavigation?.Dispose();
+        _pendingNavigation = null;
+        _pendingPage = null;
+        _transitioning.Dispose();
+        _current.Dispose();
     }
 }
 

@@ -48,6 +48,7 @@
                                     Width="{TemplateBinding MenuSize}"
                                     Height="{TemplateBinding MenuSize}"
                                     Items="{TemplateBinding MenuItems}"
+                                    IsMotionReduced="{TemplateBinding IsMotionReduced}"
                                     IsVisible="{TemplateBinding IsMenuVisible}"
                                     ToolTip.Tip="{TemplateBinding MenuTooltip}"
                                     AutomationProperties.Name="{TemplateBinding MenuTooltip}" />
@@ -366,11 +367,46 @@
                   ClipToBounds="True">
             <Panel>
               <Border x:Name="PART_Overlay" CornerRadius="{TemplateBinding CornerRadius}" />
-              <Path Data="{DynamicResource IconMore}"
-                    Fill="{TemplateBinding Foreground}"
-                    Stretch="None"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center" />
+              <Canvas Width="18"
+                      Height="12"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                <Border x:Name="PART_MenuLineTop"
+                        Canvas.Top="0"
+                        Width="18"
+                        Height="2"
+                        Background="{TemplateBinding Foreground}"
+                        RenderTransformOrigin="50%,50%">
+                  <Border.Transitions>
+                    <Transitions>
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+                    </Transitions>
+                  </Border.Transitions>
+                </Border>
+                <Border x:Name="PART_MenuLineMiddle"
+                        Canvas.Top="5"
+                        Width="18"
+                        Height="2"
+                        Background="{TemplateBinding Foreground}">
+                  <Border.Transitions>
+                    <Transitions>
+                      <DoubleTransition Property="Opacity" Duration="0:0:0.1" />
+                    </Transitions>
+                  </Border.Transitions>
+                </Border>
+                <Border x:Name="PART_MenuLineBottom"
+                        Canvas.Top="10"
+                        Width="18"
+                        Height="2"
+                        Background="{TemplateBinding Foreground}"
+                        RenderTransformOrigin="50%,50%">
+                  <Border.Transitions>
+                    <Transitions>
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+                    </Transitions>
+                  </Border.Transitions>
+                </Border>
+              </Canvas>
             </Panel>
           </Border>
         </ControlTemplate>
@@ -384,6 +420,30 @@
       </Style>
       <Style Selector="^:flyout-open /template/ Border#PART_Overlay">
         <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+      <Style Selector="^:menu-merged /template/ Border#PART_MenuLineTop">
+        <Setter Property="RenderTransform" Value="translate(0px, 5px)" />
+      </Style>
+      <Style Selector="^:menu-merged /template/ Border#PART_MenuLineBottom">
+        <Setter Property="RenderTransform" Value="translate(0px, -5px)" />
+      </Style>
+      <Style Selector="^:menu-center-hidden /template/ Border#PART_MenuLineMiddle">
+        <Setter Property="Opacity" Value="0" />
+      </Style>
+      <Style Selector="^:menu-cross /template/ Border#PART_MenuLineTop">
+        <Setter Property="RenderTransform" Value="translate(0px, 5px) rotate(45deg)" />
+      </Style>
+      <Style Selector="^:menu-cross /template/ Border#PART_MenuLineBottom">
+        <Setter Property="RenderTransform" Value="translate(0px, -5px) rotate(-45deg)" />
+      </Style>
+      <Style Selector="^:motion-reduced /template/ Border#PART_MenuLineTop">
+        <Setter Property="Transitions" Value="{x:Null}" />
+      </Style>
+      <Style Selector="^:motion-reduced /template/ Border#PART_MenuLineMiddle">
+        <Setter Property="Transitions" Value="{x:Null}" />
+      </Style>
+      <Style Selector="^:motion-reduced /template/ Border#PART_MenuLineBottom">
+        <Setter Property="Transitions" Value="{x:Null}" />
       </Style>
     </ControlTheme>
 

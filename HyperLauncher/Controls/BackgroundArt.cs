@@ -36,6 +36,7 @@ public sealed class BackgroundArt : Control
 
     private static readonly TimeSpan CrossFadeDuration = TimeSpan.FromMilliseconds(400);
     private IImage? _outgoing;
+    private bool _suppressNextSourceTransition;
 
     static BackgroundArt()
     {
@@ -84,6 +85,17 @@ public sealed class BackgroundArt : Control
         set => SetValue(IsMotionReducedProperty, value);
     }
 
+    /// <summary>
+    /// 切换游戏时提交新背景，不让旧游戏的静态图参与下一次交叉淡出。
+    /// </summary>
+    public void PrepareForGameSwitch()
+    {
+        _outgoing = null;
+        _suppressNextSourceTransition = true;
+        SetFadeWithoutTransition(1);
+        InvalidateVisual();
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -125,6 +137,22 @@ public sealed class BackgroundArt : Control
 
     private void OnSourceChanged(IImage? previous)
     {
+        if (_suppressNextSourceTransition)
+        {
+            _suppressNextSourceTransition = false;
+            _outgoing = null;
+            SetFadeWithoutTransition(1);
+            return;
+        }
+
+        // 空源表示正在切换游戏或等待首张图片，不能把上一游戏图留在 outgoing 中。
+        if (Source is null)
+        {
+            _outgoing = null;
+            SetFadeWithoutTransition(1);
+            return;
+        }
+
         _outgoing = previous;
 
         if (previous is null)
@@ -237,6 +265,12 @@ public static class ArtworkCache
         {
             return Reject(key, ex);
         }
+    }
+
+    public static Bitmap? TryGetEmbedded(Uri? source, int targetWidth)
+    {
+        if (source is null) return null;
+        return TryTake(Key(source, targetWidth));
     }
 
     public static async Task<Bitmap?> GetRemoteAsync(

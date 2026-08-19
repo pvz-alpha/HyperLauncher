@@ -73,7 +73,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private const double CompactWidth = 1024;
 
     private static readonly TimeSpan RemoteBackgroundBudget = TimeSpan.FromMilliseconds(200);
-
     private static readonly Uri EndfieldBackground =
         new("avares://HyperLauncher/Assets/Games/endfield/background.webp");
 
@@ -94,10 +93,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly MultipleDisposable _lifetime = new();
 
     private string _appCode = string.Empty;
+    private MainContent? _appliedContent;
     private string? _videoRemoteSource;
     private string? _videoCachedSource;
     private string? _availableVideoSource;
     private int _videoCacheEpoch;
+    private int _contentRequestGeneration;
+    private int _artworkGeneration;
+
+    public event EventHandler? PresentationPrepared;
 
     public GameHomeViewModel(
         IContentService content,
@@ -128,7 +132,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         Strings = HomeStrings.From(localization);
         IsDynamicWallpaper = settings.Launcher.DynamicWallpaper;
-        IsMotionReduced = settings.Launcher.ReduceMotion;
+        IsMotionReduced = Motion.IsReduced(settings.Launcher.ReduceMotion);
         _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(ArtworkWidth));
 
         Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, dialogs);
@@ -171,6 +175,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         this.WhenActivated(disposables =>
         {
+            Game? requestedGame = null;
+            var requestedAppCode = string.Empty;
+            var presentation = new StateSignal<(Game? Game, MainContent? Content)>((null, null));
+            presentation.DisposeWith(disposables);
+            new ActionDisposable(() =>
+            {
+                Interlocked.Increment(ref _contentRequestGeneration);
+                Interlocked.Increment(ref _artworkGeneration);
+            })
+                .DisposeWith(disposables);
 
             Action.Activator.Activate();
             new ActionDisposable(() => Action.Activator.Deactivate()).DisposeWith(disposables);
@@ -185,34 +199,80 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 .Subscribe(launcher =>
                 {
                     IsDynamicWallpaper = launcher.DynamicWallpaper;
-                    IsMotionReduced = launcher.ReduceMotion;
+                    IsMotionReduced = Motion.IsReduced(launcher.ReduceMotion);
                 })
                 .DisposeWith(disposables);
 
-            selection.Current
-                .Select(game => string.IsNullOrWhiteSpace(game?.AppCode)
-                    ? Signal.Emit<MainContent?>(null)
-                    : Signal.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
-                .Switch()
-                .Subscribe(
-                    static _ => { },
-                    static ex => Trace.WriteLine($"[home] content: {ex}"))
-                .DisposeWith(disposables);
-
-            selection.Current
+            presentation
                 .CombineLatest(
-                    _content.Content,
                     _decodeWidth.DistinctUntilChanged(),
-                    static (game, content, width) => (game, content, width))
+                    static (current, width) => (current.Game, current.Content, width))
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Do(context => ApplyContent(context.game, context.content))
+                .Do(context => ApplyContent(context.Game, context.Content))
                 .Select(context => Signal.FromAsync(async token =>
                 {
-                    await LoadArtworkAsync(context.game, context.content, context.width, token);
+                    await LoadArtworkAsync(context.Game, context.Content, context.width, token);
                     return RxVoid.Default;
                 }))
                 .Switch()
                 .Subscribe(static _ => { }, static ex => Trace.WriteLine($"[home] artwork: {ex}"))
+                .DisposeWith(disposables);
+
+            _content.Updates
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(update =>
+                {
+                    if (string.Equals(update.AppCode, requestedAppCode, StringComparison.Ordinal) &&
+                        !ReferenceEquals(presentation.Value.Content, update.Content))
+                    {
+                        presentation.OnNext((requestedGame, update.Content));
+                    }
+                })
+                .DisposeWith(disposables);
+
+            selection.Current
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Select(game =>
+                {
+                    var generation = Interlocked.Increment(ref _contentRequestGeneration);
+
+                    // 选择变化时立即推进目标身份，内容读取与控件入场并行进行。
+                    requestedGame = game;
+                    requestedAppCode = game?.AppCode ?? string.Empty;
+                    PrepareGameSelection(game);
+                    presentation.OnNext((game, null));
+                    PresentationPrepared?.Invoke(this, EventArgs.Empty);
+
+                    return Signal.FromAsync(async token =>
+                    {
+                        if (string.IsNullOrWhiteSpace(game?.AppCode)) return RxVoid.Default;
+
+                        var content = await _content
+                            .LoadAsync(game.AppCode, token)
+                            .ConfigureAwait(false);
+
+                        if (!IsContentRequestCurrent(generation, token)) return RxVoid.Default;
+
+                        // 某些缓存实现只返回内容而不重复发事件，直接发布一次保证首帧及时更新。
+                        var currentUpdate = _content.CurrentUpdate;
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            if (IsContentRequestCurrent(generation, token) &&
+                                string.Equals(currentUpdate.AppCode, game.AppCode, StringComparison.Ordinal) &&
+                                ReferenceEquals(currentUpdate.Content, content) &&
+                                !ReferenceEquals(presentation.Value.Content, content))
+                            {
+                                presentation.OnNext((game, content));
+                            }
+                        });
+
+                        return RxVoid.Default;
+                    });
+                })
+                .Switch()
+                .Subscribe(
+                    static _ => { },
+                    static ex => Trace.WriteLine($"[home] content: {ex}"))
                 .DisposeWith(disposables);
 
             _telemetry.Event(
@@ -456,7 +516,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private void ApplyContent(Game? game, MainContent? content)
     {
-        _appCode = game?.AppCode ?? string.Empty;
+        var appCode = game?.AppCode ?? string.Empty;
+        var contentChanged = !string.Equals(_appCode, appCode, StringComparison.Ordinal) ||
+            !ReferenceEquals(_appliedContent, content);
+
+        _appCode = appCode;
+        _appliedContent = content;
+
+        if (contentChanged)
+            Hotspot = HotspotContent.Empty;
 
         var images = content?.Images ?? LauncherImageSet.Empty;
         var videoSource = images.BackgroundVideo?.AbsoluteUri;
@@ -472,6 +540,26 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         HasNotices = HasAnnouncements(content);
 
         ReplaceMediaLinks(content);
+    }
+
+    private void PrepareGameSelection(Game? game)
+    {
+        Interlocked.Increment(ref _artworkGeneration);
+
+        _appCode = game?.AppCode ?? string.Empty;
+        _appliedContent = null;
+        _videoRemoteSource = null;
+        Volatile.Write(ref _videoCachedSource, null);
+        SetAvailableVideoSource(null);
+        HasVideo = false;
+        Hotspot = HotspotContent.Empty;
+        HasBanners = false;
+        HasNotices = false;
+        ReplaceMediaLinks(null);
+        Background = null;
+        Background = ArtworkCache.TryGetEmbedded(
+            EmbeddedBackground(game?.Theme),
+            ArtworkCache.Bucket(ArtworkWidth));
     }
 
     private static bool HasAnnouncements(MainContent? content)
@@ -508,28 +596,72 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         int width,
         CancellationToken cancellationToken)
     {
+        var generation = Interlocked.Increment(ref _artworkGeneration);
         var images = content?.Images ?? LauncherImageSet.Empty;
         var videoLoad = LoadVideoAsync(images.BackgroundVideo?.AbsoluteUri, cancellationToken);
+        var hotspotLoad = Task.Run(
+            () => BuildHotspotAsync(game, content, cancellationToken),
+            cancellationToken);
+        _ = PublishHotspotAsync(hotspotLoad, generation, cancellationToken);
 
         try
         {
             var remote = images.Background is { } url
-                ? ArtworkCache.GetRemoteAsync(_mediaCache, url, width, cancellationToken)
+                ? Task.Run(
+                    () => ArtworkCache.GetRemoteAsync(_mediaCache, url, width, cancellationToken),
+                    cancellationToken)
                 : Task.FromResult<Bitmap?>(null);
 
             var settled = await Task
                 .WhenAny(remote, Task.Delay(RemoteBackgroundBudget, CancellationToken.None));
 
-            Background = (ReferenceEquals(settled, remote) ? await remote : null)
-                ?? ArtworkCache.GetEmbedded(EmbeddedBackground(game?.Theme), width);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsArtworkCurrent(generation, cancellationToken)) return;
 
-            Hotspot = await BuildHotspotAsync(game, content, width, cancellationToken);
+            Bitmap? background = null;
+            if (ReferenceEquals(settled, remote))
+            {
+                try
+                {
+                    background = await remote.ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or ArgumentException)
+                {
+                    Trace.WriteLine($"[home] background decode failed ({ex.GetType().Name}).");
+                }
+            }
+
+            background ??= await Task.Run(
+                () => ArtworkCache.GetEmbedded(EmbeddedBackground(game?.Theme), width),
+                cancellationToken).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsArtworkCurrent(generation, cancellationToken))
+                    Background = background;
+            });
 
             ArtworkCache.LogDiagnostics($"{game?.AppCode ?? "none"}@{width}");
 
-            if (!ReferenceEquals(settled, remote) && await remote is { } late)
+            if (!ReferenceEquals(settled, remote))
             {
-                Background = late;
+                Bitmap? late = null;
+                try
+                {
+                    late = await remote.ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or ArgumentException)
+                {
+                    Trace.WriteLine($"[home] late background decode failed ({ex.GetType().Name}).");
+                }
+
+                if (late is not null)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (IsArtworkCurrent(generation, cancellationToken))
+                            Background = late;
+                    });
+                }
             }
 
             await videoLoad;
@@ -539,32 +671,70 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
 
         }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[home] artwork load failed ({ex.GetType().Name}).");
+        }
     }
 
     private async Task<HotspotContent> BuildHotspotAsync(
         Game? game,
         MainContent? content,
-        int width,
         CancellationToken cancellationToken)
     {
         var single = content?.SingleEnt?.SingleEnt;
         var images = content?.Images ?? LauncherImageSet.Empty;
 
-        var art = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroArt, 580, cancellationToken);
-        var button = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButton, 320, cancellationToken);
-        var buttonHover = await ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButtonHover, 320, cancellationToken);
+        var artTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroArt, 580, cancellationToken);
+        var buttonTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButton, 320, cancellationToken);
+        var buttonHoverTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButtonHover, 320, cancellationToken);
+        await Task.WhenAll(artTask, buttonTask, buttonHoverTask).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         return new HotspotContent
         {
             Title = game?.DisplayName ?? game?.GameName ?? string.Empty,
             VersionText = InstalledVersion(game),
-            Art = art,
-            Button = button,
-            ButtonHover = buttonHover,
+            Art = await artTask.ConfigureAwait(false),
+            Button = await buttonTask.ConfigureAwait(false),
+            ButtonHover = await buttonHoverTask.ConfigureAwait(false),
             JumpUrl = single?.JumpUrl,
             CallToAction = Strings.OpenHotspot,
         };
     }
+
+    private async Task PublishHotspotAsync(
+        Task<HotspotContent> hotspotLoad,
+        int generation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var hotspot = await hotspotLoad.ConfigureAwait(false);
+            if (!IsArtworkCurrent(generation, cancellationToken)) return;
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsArtworkCurrent(generation, cancellationToken))
+                    Hotspot = hotspot;
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[home] hotspot load failed ({ex.GetType().Name}).");
+        }
+    }
+
+    private bool IsArtworkCurrent(int generation, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested &&
+        generation == Volatile.Read(ref _artworkGeneration);
+
+    private bool IsContentRequestCurrent(int generation, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested &&
+        generation == Volatile.Read(ref _contentRequestGeneration);
 
     private string InstalledVersion(Game? game)
     {
@@ -610,7 +780,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException)
         {
-            throw;
+            return;
         }
         catch (Exception ex)
         {

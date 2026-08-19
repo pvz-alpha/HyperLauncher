@@ -1,23 +1,41 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media.Transformation;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HyperLauncher.Controls;
 using HyperLauncher.Composition;
+using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
+using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Views.Pages;
 
 public partial class AllGamesView : UserControl
 {
+    private static readonly TimeSpan EnterDuration = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan ExitDuration = TimeSpan.FromMilliseconds(100);
+
     private readonly ReorderGesture _reorder;
+    private readonly INavigationService _navigation;
+    private readonly ISettingsService _settings;
+
     private IDisposable? _activation;
+    private IDisposable? _navigationWatch;
+    private IDisposable? _transitionWatch;
+    private bool _isExiting;
+    private int _motionGeneration;
 
     public AllGamesView()
     {
         InitializeComponent();
 
         Root.DataContext = AppHost.Get<AllGamesViewModel>();
+        _navigation = AppHost.Get<INavigationService>();
+        _settings = AppHost.Get<ISettingsService>();
 
         _reorder = new ReorderGesture(
             surface: GridSurface,
@@ -41,15 +59,109 @@ public partial class AllGamesView : UserControl
 
         _activation = ViewModel?.Activator.Activate();
         _reorder.Attach();
+
+        _navigationWatch = _navigation.Current
+            .DistinctUntilChanged()
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(OnPageChanged);
+
+        _transitionWatch = _navigation.Transitioning
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(OnTransitioning);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _reorder.Detach();
+        _navigationWatch?.Dispose();
+        _navigationWatch = null;
+        _transitionWatch?.Dispose();
+        _transitionWatch = null;
         _activation?.Dispose();
         _activation = null;
+        Interlocked.Increment(ref _motionGeneration);
+        _isExiting = false;
+        SetMotionState(opacity: 1, offsetX: 0, duration: null, isInteractive: true);
 
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnPageChanged(AppPage page)
+    {
+        if (page != AppPage.AllGames)
+        {
+            _isExiting = false;
+            Interlocked.Increment(ref _motionGeneration);
+            SetMotionState(opacity: 0, offsetX: -20, duration: null, isInteractive: false);
+            return;
+        }
+
+        _isExiting = false;
+        var generation = Interlocked.Increment(ref _motionGeneration);
+        SetMotionState(opacity: 0, offsetX: -20, duration: null, isInteractive: false);
+
+        if (Motion.IsReduced(_settings.Launcher.ReduceMotion))
+        {
+            SetMotionState(opacity: 1, offsetX: 0, duration: null, isInteractive: true);
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _motionGeneration) &&
+                _navigation.CurrentPage == AppPage.AllGames &&
+                !_isExiting)
+            {
+                SetMotionState(opacity: 1, offsetX: 0, EnterDuration, isInteractive: true);
+            }
+        }, DispatcherPriority.Render);
+    }
+
+    private void OnTransitioning(NavigationTransition transition)
+    {
+        if (transition.From != AppPage.AllGames || transition.To == AppPage.AllGames) return;
+
+        _isExiting = true;
+        Interlocked.Increment(ref _motionGeneration);
+        SetMotionState(opacity: 0, offsetX: -10, ExitDuration, isInteractive: false);
+    }
+
+    private void SetMotionState(
+        double opacity,
+        double offsetX,
+        TimeSpan? duration,
+        bool isInteractive)
+    {
+        MotionContent.Transitions = duration is { } value
+            ? BuildTransitions(value)
+            : null;
+        MotionContent.Opacity = opacity;
+        MotionContent.RenderTransform = Translate(offsetX);
+        MotionContent.IsHitTestVisible = isInteractive;
+        MotionContent.IsEnabled = isInteractive;
+    }
+
+    private static Transitions BuildTransitions(TimeSpan duration) =>
+    [
+        new DoubleTransition
+        {
+            Property = OpacityProperty,
+            Duration = duration,
+            Easing = new SplineEasing(0.42, 0, 0.58, 1),
+        },
+        new TransformOperationsTransition
+        {
+            Property = RenderTransformProperty,
+            Duration = duration,
+            Easing = new SplineEasing(0.42, 0, 0.58, 1),
+        },
+    ];
+
+    private static TransformOperations Translate(double x)
+    {
+        var transform = TransformOperations.CreateBuilder(1);
+        transform.AppendTranslate(x, 0);
+        return transform.Build();
     }
 
     private void OnSurfaceSizeChanged(object? sender, SizeChangedEventArgs e) =>

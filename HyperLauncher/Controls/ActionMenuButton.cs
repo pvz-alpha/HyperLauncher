@@ -1,9 +1,12 @@
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Controls;
 
@@ -28,7 +31,22 @@ public class ActionMenuButton : Button
         set => SetValue(ItemsProperty, value);
     }
 
+    public static readonly StyledProperty<bool> IsMotionReducedProperty =
+        AvaloniaProperty.Register<ActionMenuButton, bool>(nameof(IsMotionReduced));
+
+    public bool IsMotionReduced
+    {
+        get => GetValue(IsMotionReducedProperty);
+        set => SetValue(IsMotionReducedProperty, value);
+    }
+
     private const string PresenterThemeKey = "HlActionMenuPresenter";
+
+    private IDisposable? _flyoutOpenWatch;
+    private IDisposable? _menuPhaseCompletion;
+    private bool _isMenuOpen;
+
+    public ActionMenuButton() => UpdateMotionPseudoClass();
 
     protected override Type StyleKeyOverride => typeof(ActionMenuButton);
 
@@ -37,6 +55,11 @@ public class ActionMenuButton : Button
         base.OnPropertyChanged(change);
 
         if (change.Property == ItemsProperty) RebuildFlyout();
+        else if (change.Property == IsMotionReducedProperty)
+        {
+            UpdateMotionPseudoClass();
+            UpdateMenuState(_isMenuOpen, immediate: true);
+        }
     }
 
     protected override void OnAttachedToLogicalTree(LogicalTreeAttachmentEventArgs e)
@@ -45,8 +68,18 @@ public class ActionMenuButton : Button
         RebuildFlyout();
     }
 
+    protected override void OnDetachedFromLogicalTree(LogicalTreeAttachmentEventArgs e)
+    {
+        DisposeFlyoutWatch();
+        UpdateMenuState(isOpen: false, immediate: true);
+        base.OnDetachedFromLogicalTree(e);
+    }
+
     private void RebuildFlyout()
     {
+        DisposeFlyoutWatch();
+        UpdateMenuState(isOpen: false, immediate: true);
+
         var items = Items;
         if (items is null || items.Count == 0)
         {
@@ -98,7 +131,72 @@ public class ActionMenuButton : Button
         }
 
         Flyout = flyout;
+        _flyoutOpenWatch = flyout
+            .GetObservable(FlyoutBase.IsOpenProperty)
+            .DistinctUntilChanged()
+            .Subscribe(isOpen => UpdateMenuState(isOpen, immediate: false));
     }
+
+    private void UpdateMenuState(bool isOpen, bool immediate)
+    {
+        if (!immediate && isOpen == _isMenuOpen) return;
+
+        _menuPhaseCompletion?.Dispose();
+        _menuPhaseCompletion = null;
+        _isMenuOpen = isOpen;
+
+        var skipMotion = immediate || Motion.IsReduced(IsMotionReduced);
+        if (isOpen)
+        {
+            PseudoClasses.Set(":menu-merged", true);
+            PseudoClasses.Set(":menu-center-hidden", true);
+
+            if (skipMotion)
+            {
+                PseudoClasses.Set(":menu-cross", true);
+                return;
+            }
+
+            PseudoClasses.Set(":menu-cross", false);
+            _menuPhaseCompletion = DispatcherTimer.RunOnce(() =>
+            {
+                _menuPhaseCompletion = null;
+                if (_isMenuOpen) PseudoClasses.Set(":menu-cross", true);
+            }, TimeSpan.FromMilliseconds(100));
+            return;
+        }
+
+        PseudoClasses.Set(":menu-cross", false);
+
+        if (skipMotion)
+        {
+            PseudoClasses.Set(":menu-center-hidden", false);
+            PseudoClasses.Set(":menu-merged", false);
+            return;
+        }
+
+        PseudoClasses.Set(":menu-merged", true);
+        PseudoClasses.Set(":menu-center-hidden", true);
+        _menuPhaseCompletion = DispatcherTimer.RunOnce(() =>
+        {
+            _menuPhaseCompletion = null;
+            if (_isMenuOpen) return;
+
+            PseudoClasses.Set(":menu-merged", false);
+            PseudoClasses.Set(":menu-center-hidden", false);
+        }, TimeSpan.FromMilliseconds(100));
+    }
+
+    private void DisposeFlyoutWatch()
+    {
+        _flyoutOpenWatch?.Dispose();
+        _flyoutOpenWatch = null;
+        _menuPhaseCompletion?.Dispose();
+        _menuPhaseCompletion = null;
+    }
+
+    private void UpdateMotionPseudoClass() =>
+        PseudoClasses.Set(":motion-reduced", Motion.IsReduced(IsMotionReduced));
 
     private T Resource<T>(string key, T fallback) =>
         this.TryFindResource(key, out var value) && value is T typed ? typed : fallback;

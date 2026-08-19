@@ -99,17 +99,8 @@
 
     <Style Selector="Border.hl-notice-underline">
       <Setter Property="Height" Value="3" />
-      <Setter Property="Opacity" Value="0" />
       <Setter Property="CornerRadius" Value="2" />
       <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border.hl-notice-underline.selected">
-      <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="controls|NoticePanel:endfield Border.hl-notice-underline">
       <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
@@ -172,42 +163,56 @@
       <Grid RowDefinitions="40,*"
             IsVisible="{Binding HasNotices}">
 
-        <Border Grid.Row="0"
-                Background="{DynamicResource HlPaneBrush}">
-          <ItemsControl ItemsSource="{Binding Tabs}"
-                        Margin="9,0,0,0"
-                        IsVisible="{Binding ShowTabStrip}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:NoticeTab">
-                <Button Classes="hl-notice-tab"
-                        Classes.selected="{Binding IsSelected}"
-                        CommandParameter="{Binding}"
-                        Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).SelectTab}">
-                  <Grid Height="40">
-                    <TextBlock Theme="{StaticResource HlTextLabel}"
-                               FontWeight="{StaticResource HlFontWeightBold}"
-                               Height="20"
-                               LineHeight="20"
-                               Margin="0,10,0,0"
-                               VerticalAlignment="Top"
-                               MaxWidth="180"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{Binding $parent[Button].Foreground}"
-                               Text="{Binding Title}" />
-                    <Border Classes="hl-notice-underline"
-                            Classes.selected="{Binding IsSelected}"
-                            Margin="0,0,0,5"
-                            VerticalAlignment="Bottom" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+        <Border Grid.Row="0" Background="{DynamicResource HlPaneBrush}">
+          <Panel Name="TabStripHost" ClipToBounds="True">
+            <ItemsControl Name="TabStrip"
+                          ItemsSource="{Binding Tabs}"
+                          Margin="9,0,0,0"
+                          IsVisible="{Binding ShowTabStrip}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NoticeTab">
+                  <Button Classes="hl-notice-tab"
+                          Classes.selected="{Binding IsSelected}"
+                          CommandParameter="{Binding}"
+                          Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).SelectTab}">
+                    <Grid Height="40">
+                      <TextBlock Name="TabLabel"
+                                 Theme="{StaticResource HlTextLabel}"
+                                 FontWeight="{StaticResource HlFontWeightBold}"
+                                 Height="20"
+                                 LineHeight="20"
+                                 Margin="0,10,0,0"
+                                 VerticalAlignment="Top"
+                                 MaxWidth="180"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{Binding $parent[Button].Foreground}"
+                                 Text="{Binding Title}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Name="TabIndicator"
+                    Classes="hl-notice-underline"
+                    Width="0"
+                    Margin="0,0,0,5"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    IsHitTestVisible="False"
+                    IsVisible="{Binding ShowTabStrip}">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Width" Duration="0:0:0.3" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+          </Panel>
         </Border>
 
         <Panel Grid.Row="1"

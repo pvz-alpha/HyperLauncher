@@ -29,6 +29,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private bool _isPointerOver;
     private bool _isWindowActive = true;
     private bool _reduceMotion;
+    private bool _isTransitionReversed;
 
     public BannerCarouselViewModel()
         : this(
@@ -61,9 +62,16 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         Previous = ReactiveCommand.Create(() => Step(-1));
         Select = ReactiveCommand.Create<BannerSlide?>(slide =>
         {
-            if (slide is not null) SelectIndex(Slides.IndexOf(slide), restartAutoplay: true);
+            if (slide is not null)
+            {
+                var index = Slides.IndexOf(slide);
+                SelectIndex(
+                    index,
+                    restartAutoplay: true,
+                    reverse: _selectedIndex >= 0 && index < _selectedIndex);
+            }
         });
-        Open = ReactiveCommand.Create(() => { SafeLink.Open(Current?.JumpUrl); });
+        Open = ReactiveCommand.Create(() => { SafeLink.Open(CurrentFrame?.JumpUrl); });
 
         this.WhenActivated(disposables =>
         {
@@ -130,6 +138,12 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     public bool IsEmpty => Slides.Count == 0;
 
     public bool CanCycle => Slides.Count > 1;
+
+    public bool IsTransitionReversed
+    {
+        get => _isTransitionReversed;
+        private set => this.RaiseAndSetIfChanged(ref _isTransitionReversed, value);
+    }
 
     public BannerStrings Strings
     {
@@ -199,7 +213,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
             Slides.Add(new BannerSlide(banner, ++index, _mediaCache));
         }
 
-        SelectIndex(Slides.Count > 0 ? 0 : -1, restartAutoplay: true);
+        SelectIndex(Slides.Count > 0 ? 0 : -1, restartAutoplay: true, reverse: false);
 
         this.RaisePropertyChanged(nameof(HasSlides));
         this.RaisePropertyChanged(nameof(IsEmpty));
@@ -229,15 +243,16 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     {
         if (!CanCycle) return;
         var next = (_selectedIndex + delta + Slides.Count) % Slides.Count;
-        SelectIndex(next, restartAutoplay: true);
+        SelectIndex(next, restartAutoplay: true, reverse: delta < 0);
     }
 
-    private void SelectIndex(int index, bool restartAutoplay)
+    private void SelectIndex(int index, bool restartAutoplay, bool reverse)
     {
         if (index == _selectedIndex && Current is not null) return;
 
         foreach (var slide in Slides) slide.IsCurrent = false;
 
+        IsTransitionReversed = reverse;
         _selectedIndex = index;
         if (Current is { } current) current.IsCurrent = true;
 
@@ -255,7 +270,8 @@ public sealed class BannerCarouselViewModel : ViewModelBase
 
     private void RefreshCurrentFrame()
     {
-        CurrentFrame = Current?.Image is { } image ? new BannerFrame(image) : null;
+        if (Current is { Image: { } image } current)
+            CurrentFrame = new BannerFrame(image, current.JumpUrl);
     }
 
     private void ClearCurrentFrame()
@@ -286,7 +302,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     {
 
         if (IsPaused || !CanCycle) return;
-        SelectIndex((_selectedIndex + 1) % Slides.Count, restartAutoplay: false);
+        SelectIndex((_selectedIndex + 1) % Slides.Count, restartAutoplay: false, reverse: false);
     }
 
     private static T Resolve<T>() where T : notnull =>
@@ -315,10 +331,13 @@ public sealed class BannerFrame : ReactiveObject
 {
     private Bitmap? _image;
 
-    public BannerFrame(Bitmap image)
+    public BannerFrame(Bitmap image, string? jumpUrl)
     {
         _image = image;
+        JumpUrl = jumpUrl;
     }
+
+    public string? JumpUrl { get; }
 
     public Bitmap? Image
     {

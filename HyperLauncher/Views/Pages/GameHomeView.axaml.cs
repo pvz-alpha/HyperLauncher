@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
@@ -34,8 +36,6 @@ public partial class GameHomeView : UserControl
 
         if (_model is null) return;
 
-        _model.Activator.Activate();
-
         var topLevel = TopLevel.GetTopLevel(this);
         var renderScaling = topLevel is null
             ? Signal.Emit(1d)
@@ -55,14 +55,23 @@ public partial class GameHomeView : UserControl
                 _model.DisplayWidth = layout.bounds.Width;
                 _model.ArtworkWidth = RequiredArtworkWidth(layout.bounds, layout.scaling);
             });
+
+        _model.PresentationPrepared += OnPresentationPrepared;
+        _model.Activator.Activate();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _layoutWatch?.Dispose();
         _layoutWatch = null;
+        if (_model is not null)
+            _model.PresentationPrepared -= OnPresentationPrepared;
+        SetContentMotion(hidden: false, animate: false);
 
-        _model?.Activator.Deactivate();
+        if (_model is not null)
+        {
+            _model.Activator.Deactivate();
+        }
 
         base.OnDetachedFromVisualTree(e);
     }
@@ -147,6 +156,58 @@ public partial class GameHomeView : UserControl
         }
 
         return openedUri.Equals(currentUri);
+    }
+
+    private void OnPresentationPrepared(object? sender, EventArgs e)
+    {
+        this.FindControl<BackgroundArt>("BackgroundArt")?.PrepareForGameSwitch();
+        this.FindControl<MediaRail>("MediaRailArea")?.CloseFlyouts();
+
+        if (Motion.IsReduced(_model?.IsMotionReduced ?? false))
+        {
+            SetContentMotion(hidden: false, animate: false);
+            return;
+        }
+
+        // ViewModel 已先原子切换到目标游戏占位状态，同一 UI 回调内启动入场。
+        SetContentMotion(hidden: true, animate: false);
+        SetContentMotion(hidden: false, animate: true);
+    }
+
+    private void SetContentMotion(bool hidden, bool animate)
+    {
+        SetMotionState(this.FindControl<Control>("FooterArea"), 0, 20, hidden, animate);
+        SetMotionState(this.FindControl<Control>("HotspotArea"), 0, 20, hidden, animate);
+        SetMotionState(this.FindControl<Control>("MediaRailArea"), 20, 0, hidden, animate);
+    }
+
+    private static void SetMotionState(
+        Control? target,
+        double offsetX,
+        double offsetY,
+        bool hidden,
+        bool animate)
+    {
+        if (target is null) return;
+
+        var transitions = target.Transitions;
+        if (!animate) target.Transitions = null;
+
+        target.Opacity = hidden ? 0 : 1;
+        target.IsHitTestVisible = !hidden;
+        target.IsEnabled = !hidden;
+        target.RenderTransform = hidden
+            ? Translate(offsetX, offsetY)
+            : TransformOperations.Identity;
+
+        if (!animate) target.Transitions = transitions;
+    }
+
+    private static TransformOperations Translate(double x, double y)
+    {
+        var builder = TransformOperations.CreateBuilder(1);
+        builder.AppendTranslate(x, y);
+        return builder.Build();
     }
 
     private static double RequiredArtworkWidth(Rect bounds, double renderScaling)

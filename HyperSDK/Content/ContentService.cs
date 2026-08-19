@@ -14,6 +14,7 @@ public sealed class ContentService : IContentService, IDisposable
 
     private readonly LauncherApiClient _api;
     private readonly StateSignal<MainContent?> _content = new(null);
+    private readonly StateSignal<ContentUpdate> _updates = new(new(string.Empty, null));
     private readonly ConcurrentDictionary<string, Lazy<Task<MainContent>>> _inFlight = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRevalidated = new(StringComparer.Ordinal);
     private readonly Lock _publishLock = new();
@@ -29,7 +30,11 @@ public sealed class ContentService : IContentService, IDisposable
 
     public IObservable<MainContent?> Content => _content.AsObservable();
 
+    public IObservable<ContentUpdate> Updates => _updates.AsObservable();
+
     public MainContent? CurrentContent => _content.Value;
+
+    public ContentUpdate CurrentUpdate => _updates.Value;
 
     public async Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default)
     {
@@ -46,6 +51,7 @@ public sealed class ContentService : IContentService, IDisposable
                     !string.Equals(_publishedAppCode, appCode, StringComparison.Ordinal))
                 {
                     _publishedAppCode = "";
+                    _updates.OnNext(new ContentUpdate(appCode, null));
                     _content.OnNext(null);
                 }
             }
@@ -115,7 +121,11 @@ public sealed class ContentService : IContentService, IDisposable
         }
     }
 
-    public void Dispose() => _content.Dispose();
+    public void Dispose()
+    {
+        _updates.Dispose();
+        _content.Dispose();
+    }
 
     private async Task<MainContent?> ReadCacheAsync(string appCode, CancellationToken cancellationToken)
     {
@@ -212,6 +222,7 @@ public sealed class ContentService : IContentService, IDisposable
             }
 
             _publishedAppCode = appCode;
+            _updates.OnNext(new ContentUpdate(appCode, content));
             _content.OnNext(content);
         }
     }

@@ -31,12 +31,20 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private static readonly Lock MemorySourcesGate = new();
     private static readonly avio_alloc_context_read_packet MemoryReadCallback = MemoryRead;
     private static readonly avio_alloc_context_seek MemorySeekCallback = MemorySeek;
+    private static readonly AVIOInterruptCB_callback FormatInterruptCallback = InterruptFormatIo;
 
     private sealed class MemoryReadState
     {
         public required byte[] Data;
         public int Position;
         public GCHandle Handle;
+    }
+
+    private sealed class FormatInterruptState
+    {
+        public required FfmpegVideoSurface Owner;
+        public required CancellationToken CancellationToken;
+        public required int Generation;
     }
 
     public static readonly StyledProperty<string?> SourceProperty =
@@ -58,6 +66,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private byte* _rgbBuffer;
     private AVIOContext* _ioContext;
     private MemoryReadState? _memoryState;
+    private GCHandle _formatInterruptHandle;
     private int _videoStreamIndex = -1;
     private int _width;
     private int _height;
@@ -72,8 +81,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private string? _openedSource;
     private int _attached;
     private int _currentBuffer = -1;
-    private int _firstFramePending;
+    private int _firstFrameGeneration = -1;
     private int _mediaGeneration;
+    private int _endedGeneration = -1;
     private bool _disposed;
 
     public FfmpegVideoSurface()
@@ -103,7 +113,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         set => SetValue(StretchProperty, value);
     }
 
-    public bool IsEnded { get; private set; }
+    public bool IsEnded =>
+        Volatile.Read(ref _endedGeneration) == Volatile.Read(ref _mediaGeneration);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -166,8 +177,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     /// </summary>
     public void Play()
     {
-        IsEnded = false;
-        Interlocked.Exchange(ref _firstFramePending, 1);
+        Volatile.Write(ref _endedGeneration, -1);
+        Volatile.Write(ref _firstFrameGeneration, Volatile.Read(ref _mediaGeneration));
         _loopGate.Set();
     }
 
@@ -210,29 +221,80 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             return;
         }
 
-        // 先停止旧解码循环，再启动新的。
         // 若当前仍有可渲染帧，说明是源切换（远程→缓存），保留旧帧且不触发
         // MediaOpening（否则上层会把 Opacity 置 0，闪现静态背景）。
         var hadFrame = Volatile.Read(ref _currentBuffer) >= 0;
-        StopPlayback(preserveFrame: hadFrame);
-
-        _openedSource = source;
-        IsEnded = false;
-        Interlocked.Increment(ref _mediaGeneration);
-        Interlocked.Exchange(ref _firstFramePending, 1);
-
         if (!hadFrame)
             MediaOpening?.Invoke(this, EventArgs.Empty);
 
-        var generation = Volatile.Read(ref _mediaGeneration);
-        _decodeCancellation = new CancellationTokenSource();
-        var cancellation = _decodeCancellation;
-        _decodeThread = new Thread(() => DecodeLoop(source, generation, cancellation.Token))
+        QueuePlayback(source, preserveFrame: hadFrame);
+    }
+
+    private void QueuePlayback(string? source, bool preserveFrame)
+    {
+        var predecessor = _decodeThread;
+        var predecessorCancellation = _decodeCancellation;
+        var generation = Interlocked.Increment(ref _mediaGeneration);
+
+        predecessorCancellation?.Cancel();
+        _loopGate.Set();
+
+        var cancellation = new CancellationTokenSource();
+
+        _openedSource = source;
+        _decodeCancellation = cancellation;
+        Volatile.Write(ref _endedGeneration, -1);
+        Volatile.Write(ref _firstFrameGeneration, source is null ? -1 : generation);
+
+        // 停播必须立即撤下旧游戏的可见帧；原生缓冲仍由后台交接线程安全释放。
+        if (!preserveFrame)
+            ClearFrame();
+
+        var worker = new Thread(() => ReplacePlayback(
+            source,
+            preserveFrame,
+            generation,
+            cancellation.Token,
+            predecessor,
+            predecessorCancellation))
         {
             IsBackground = true,
             Name = "FfmpegVideoSurfaceDecode",
         };
-        _decodeThread.Start();
+        _decodeThread = worker;
+        worker.Start();
+    }
+
+    private void ReplacePlayback(
+        string? source,
+        bool preserveFrame,
+        int generation,
+        CancellationToken cancellationToken,
+        Thread? predecessor,
+        CancellationTokenSource? predecessorCancellation)
+    {
+        try
+        {
+            if (predecessor is { IsAlive: true } && predecessor != Thread.CurrentThread)
+                predecessor.Join();
+        }
+        finally
+        {
+            predecessorCancellation?.Dispose();
+        }
+
+        if (cancellationToken.IsCancellationRequested ||
+            generation != Volatile.Read(ref _mediaGeneration))
+        {
+            return;
+        }
+
+        ReleaseDecodeResources();
+        if (!preserveFrame)
+            ReleaseBuffers();
+
+        if (source is not null)
+            DecodeLoop(source, generation, cancellationToken);
     }
 
     private void OnMemorySourceRegistered(object? sender, EventArgs e)
@@ -245,32 +307,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void StopPlayback(bool preserveFrame = false)
     {
-        Interlocked.Increment(ref _mediaGeneration);
-        Interlocked.Exchange(ref _firstFramePending, 0);
-
-        var cancellation = _decodeCancellation;
-        _decodeCancellation = null;
-        cancellation?.Cancel();
-        _loopGate.Set();
-
-        var thread = _decodeThread;
-        _decodeThread = null;
-        if (thread is { IsAlive: true } && thread != Thread.CurrentThread)
-        {
-            // 解码循环检查 CancellationToken，最多等待很短时间让它退出。
-            thread.Join(1000);
-        }
-
-        _openedSource = null;
-        IsEnded = false;
-        ReleaseDecodeResources();
-
-        // 切换源时保留上一帧渲染，避免切到缓存期间闪现静态背景。
-        if (!preserveFrame)
-        {
-            ClearFrame();
-            ReleaseBuffers();
-        }
+        // 解码线程和原生资源按请求顺序在后台交接，UI 线程不等待网络读取或解码退出。
+        QueuePlayback(null, preserveFrame);
     }
 
     private void ClearFrame()
@@ -357,14 +395,14 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
             if (!TryOpen(source, generation, cancellationToken, out var width, out var height, out var stride))
             {
-                RaiseOnUi(MediaFailed);
+                RaiseMediaFailedOnUi(generation);
                 return;
             }
 
             // 在解码线程同步分配帧缓冲，避免首帧解码时缓冲尚未就绪。
             if (!TryEnsureBuffers(width, height, stride))
             {
-                RaiseOnUi(MediaFailed);
+                RaiseMediaFailedOnUi(generation);
                 return;
             }
 
@@ -385,12 +423,18 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                 var readResult = ffmpeg.av_read_frame(_formatContext, _packet);
                 if (readResult < 0)
                 {
+                    if (cancellationToken.IsCancellationRequested ||
+                        generation != Volatile.Read(ref _mediaGeneration))
+                    {
+                        break;
+                    }
+
                     // EOF 或读取错误。EOF 时在同一个线程内 seek 回开头继续循环。
                     if (readResult == ffmpeg.AVERROR_EOF)
                     {
-                        IsEnded = true;
+                        Volatile.Write(ref _endedGeneration, generation);
                         _loopGate.Reset();
-                        RaiseOnUi(MediaEnded);
+                        RaiseMediaEndedOnUi(generation);
 
                         // 等待上层决定：切换源（generation 变化）则退出，
                         // Play() 则继续循环。避免在缓存已就绪时做无谓的远程 HTTP seek。
@@ -410,7 +454,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
                         if (!SeekToStart())
                         {
-                            RaiseOnUi(MediaFailed);
+                            RaiseMediaFailedOnUi(generation);
                             break;
                         }
 
@@ -420,7 +464,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                     }
 
                     if (readResult != ffmpeg.AVERROR_EOF)
-                        RaiseOnUi(MediaFailed);
+                        RaiseMediaFailedOnUi(generation);
                     break;
                 }
 
@@ -456,7 +500,13 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         catch (Exception ex)
         {
             Trace.WriteLine($"[ffmpeg] 解码失败: {ex.GetType().Name}: {ex.Message}");
-            RaiseOnUi(MediaFailed);
+            RaiseMediaFailedOnUi(generation);
+        }
+        finally
+        {
+            // 解码线程是当前代次原生资源的唯一所有者；退出后立即释放，
+            // 后续切源线程仍会再次执行幂等清理以覆盖打开失败路径。
+            ReleaseDecodeResources();
         }
     }
 
@@ -474,21 +524,39 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         // 清除缓存后，远程 URL 可能在内存中有对应视频字节，优先从内存读取。
         if (TryGetMemorySource(source, out var memoryData))
-            return TryOpenMemory(memoryData, out width, out height, out stride);
+            return TryOpenMemory(
+                memoryData,
+                generation,
+                cancellationToken,
+                out width,
+                out height,
+                out stride);
 
         var url = source;
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.IsFile)
             url = uri.LocalPath;
 
-        AVFormatContext* formatContext = null;
-        if (ffmpeg.avformat_open_input(&formatContext, url, null, null) < 0)
+        var formatContext = ffmpeg.avformat_alloc_context();
+        if (formatContext == null)
             return false;
 
-        _formatContext = formatContext;
+        ConfigureFormatInterrupt(formatContext, generation, cancellationToken);
+        var openedContext = formatContext;
+        var openResult = ffmpeg.avformat_open_input(&openedContext, url, null, null);
+        _formatContext = openedContext;
+        if (openResult < 0)
+            return false;
+
         return SetupDecoder(out width, out height, out stride);
     }
 
-    private bool TryOpenMemory(byte[] data, out int width, out int height, out int stride)
+    private bool TryOpenMemory(
+        byte[] data,
+        int generation,
+        CancellationToken cancellationToken,
+        out int width,
+        out int height,
+        out int stride)
     {
         width = 0;
         height = 0;
@@ -529,16 +597,58 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (formatContext == null)
             return false;
 
+        ConfigureFormatInterrupt(formatContext, generation, cancellationToken);
         formatContext->pb = ioContext;
         // 标记自定义 IO，avformat_close_input 不会释放 pb，由我们单独 avio_context_free。
         formatContext->flags |= ffmpeg.AVFMT_FLAG_CUSTOM_IO;
-        _formatContext = formatContext;
+        var openedContext = formatContext;
+        var openResult = ffmpeg.avformat_open_input(&openedContext, "", null, null);
+        _formatContext = openedContext;
 
-        if (ffmpeg.avformat_open_input(&formatContext, "", null, null) < 0)
+        if (openResult < 0)
             return false;
 
-        _formatContext = formatContext;
         return SetupDecoder(out width, out height, out stride);
+    }
+
+    private void ConfigureFormatInterrupt(
+        AVFormatContext* formatContext,
+        int generation,
+        CancellationToken cancellationToken)
+    {
+        var state = new FormatInterruptState
+        {
+            Owner = this,
+            CancellationToken = cancellationToken,
+            Generation = generation,
+        };
+        _formatInterruptHandle = GCHandle.Alloc(state);
+        formatContext->interrupt_callback = new AVIOInterruptCB
+        {
+            callback = FormatInterruptCallback,
+            opaque = (void*)GCHandle.ToIntPtr(_formatInterruptHandle),
+        };
+    }
+
+    private static int InterruptFormatIo(void* opaque)
+    {
+        if (opaque == null) return 1;
+
+        try
+        {
+            var handle = GCHandle.FromIntPtr((nint)opaque);
+            if (handle.Target is not FormatInterruptState state) return 1;
+
+            return state.CancellationToken.IsCancellationRequested ||
+                   state.Generation != Volatile.Read(ref state.Owner._mediaGeneration)
+                ? 1
+                : 0;
+        }
+        catch
+        {
+            // 异常不能越过原生回调边界。
+            return 1;
+        }
     }
 
     private bool SetupDecoder(out int width, out int height, out int stride)
@@ -645,6 +755,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void ConvertAndPublishFrame(int width, int height, int stride, int generation)
     {
+        if (generation != Volatile.Read(ref _mediaGeneration)) return;
+
         ffmpeg.sws_scale(
             _swsContext,
             _frame->data, _frame->linesize, 0, height,
@@ -668,6 +780,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         try
         {
+            if (generation != Volatile.Read(ref _mediaGeneration)) return;
+
             var buffer = _buffers[target];
             if (buffer.Pointer == IntPtr.Zero ||
                 buffer.Width != width ||
@@ -678,10 +792,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             }
 
             CopyBgra(_rgbFrame->data[0], rgbStride, (byte*)buffer.Pointer, stride, width, height);
+            if (generation != Volatile.Read(ref _mediaGeneration)) return;
 
             Interlocked.Exchange(ref _currentBuffer, target);
 
-            if (Interlocked.Exchange(ref _firstFramePending, 0) == 1)
+            if (Interlocked.CompareExchange(ref _firstFrameGeneration, -1, generation) == generation)
             {
                 var generationAtFrame = generation;
                 Dispatcher.UIThread.Post(() =>
@@ -696,7 +811,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             Monitor.Exit(_bufferGates[target]);
         }
 
-        Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _mediaGeneration))
+                InvalidateVisual();
+        }, DispatcherPriority.Render);
     }
 
     private static void CopyBgra(byte* source, int sourceStride, byte* destination, int destinationStride, int width, int height)
@@ -764,15 +883,15 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void ReleaseBuffers()
     {
-        foreach (var gate in _bufferGates)
-            lock (gate) { }
-
         for (var i = 0; i < BufferCount; i++)
         {
-            var pointer = _buffers[i].Pointer;
-            if (pointer != IntPtr.Zero)
-                NativeMemory.AlignedFree((void*)pointer);
-            _buffers[i] = default;
+            lock (_bufferGates[i])
+            {
+                var pointer = _buffers[i].Pointer;
+                if (pointer != IntPtr.Zero)
+                    NativeMemory.AlignedFree((void*)pointer);
+                _buffers[i] = default;
+            }
         }
     }
 
@@ -832,6 +951,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             _ioContext = null;
         }
 
+        if (_formatInterruptHandle.IsAllocated)
+            _formatInterruptHandle.Free();
+
         if (_memoryState is { } memoryState)
         {
             _memoryState = null;
@@ -844,10 +966,22 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void InvalidateVisualOnUi() => Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
 
-    private void RaiseOnUi(EventHandler? handler)
+    private void RaiseMediaEndedOnUi(int generation)
     {
-        if (handler is null) return;
-        Dispatcher.UIThread.Post(() => handler(this, EventArgs.Empty), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _mediaGeneration))
+                MediaEnded?.Invoke(this, EventArgs.Empty);
+        }, DispatcherPriority.Background);
+    }
+
+    private void RaiseMediaFailedOnUi(int generation)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == Volatile.Read(ref _mediaGeneration))
+                MediaFailed?.Invoke(this, EventArgs.Empty);
+        }, DispatcherPriority.Background);
     }
 
     private static int Align32(int value) => checked((value + 31) & ~31);
