@@ -334,10 +334,16 @@ public sealed class GameInstaller
         }
     }
 
-    public async Task<UpdatePlan> PlanUpdateAsync(UpdateRequest request, CancellationToken ct = default)
+    public async Task<UpdatePlan> PlanUpdateAsync(
+        UpdateRequest request,
+        CancellationToken ct = default,
+        IProgress<InstallProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireCleanManifest(request.TargetManifest);
+
+        var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
+        pump.Begin(DownloadPhase.GameCompleteCheck, request.TargetManifest.Count);
 
         var root = LongPath.Full(request.InstallRoot);
         var baseManifest = request.BaseManifest ?? await LoadInstalledManifestAsync(root, ct).ConfigureAwait(false);
@@ -350,11 +356,16 @@ public sealed class GameInstaller
         {
             ct.ThrowIfCancellationRequested();
 
-            if (!PathSafety.TryResolve(root, file.Path, out var installed, out _, out _)) continue;
+            if (!PathSafety.TryResolve(root, file.Path, out var installed, out _, out _))
+            {
+                pump.Add(1, file.Path);
+                continue;
+            }
 
             if (await MatchesAsync(installed, file, sizeOnly: false, ct).ConfigureAwait(false))
             {
                 lines.Add(new PlannedFile { File = file, Action = FileAction.Skip, Reason = "already correct" });
+                pump.Add(1, file.Path);
                 continue;
             }
 
@@ -368,6 +379,7 @@ public sealed class GameInstaller
                     Patch = patch,
                     Reason = $"delta available ({DiskSpacePlan.Format(patch.PatchSize)} vs {DiskSpacePlan.Format(file.Size)})",
                 });
+                pump.Add(1, file.Path);
                 continue;
             }
 
@@ -376,6 +388,7 @@ public sealed class GameInstaller
                 : DurableFile.Exists(installed) ? "changed" : "new";
 
             lines.Add(new PlannedFile { File = file, Action = FileAction.Download, Reason = reason });
+            pump.Add(1, file.Path);
         }
 
         if (request.RemoveObsoleteFiles && baseManifest is not null)
@@ -396,6 +409,65 @@ public sealed class GameInstaller
             }
         }
 
+        pump.Complete();
+        return new UpdatePlan { Files = lines };
+    }
+
+    /// <summary>
+    /// 根据两个远程清单的元数据生成差异计划，不读取或哈希安装目录中的文件。
+    /// 渠道切换使用该路径，因为本地文件默认被视为当前渠道的内容。
+    /// </summary>
+    public UpdatePlan PlanManifestDelta(
+        GameManifest baseManifest,
+        GameManifest targetManifest,
+        CancellationToken ct = default,
+        IProgress<InstallProgress>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(baseManifest);
+        ArgumentNullException.ThrowIfNull(targetManifest);
+        RequireCleanManifest(baseManifest);
+        RequireCleanManifest(targetManifest);
+
+        var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
+        pump.Begin(DownloadPhase.GameCompleteCheck, targetManifest.Count + baseManifest.Count);
+
+        var lines = new List<PlannedFile>(targetManifest.Count + baseManifest.Count);
+        foreach (var file in targetManifest.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var current = baseManifest.Find(file.Path);
+            var same = current is not null &&
+                       current.Size == file.Size &&
+                       string.Equals(current.Md5, file.Md5, StringComparison.OrdinalIgnoreCase);
+
+            lines.Add(new PlannedFile
+            {
+                File = file,
+                Action = same ? FileAction.Skip : FileAction.Download,
+                Reason = same ? "same as current channel manifest" :
+                    current is null ? "new in target channel" : "changed in target channel",
+            });
+            pump.Add(1, file.Path);
+        }
+
+        foreach (var stale in baseManifest.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!targetManifest.Contains(stale.Path))
+            {
+                lines.Add(new PlannedFile
+                {
+                    File = stale,
+                    Action = FileAction.Remove,
+                    Reason = "not in target channel manifest",
+                });
+            }
+
+            pump.Add(1, stale.Path);
+        }
+
+        pump.Complete();
         return new UpdatePlan { Files = lines };
     }
 
@@ -413,7 +485,7 @@ public sealed class GameInstaller
         var state = await store.LoadAsync(ct).ConfigureAwait(false);
         RequireResumableOrClean(root, state, InstallOperation.Update, request.TargetVersion);
 
-        var plan = await PlanUpdateAsync(request, ct).ConfigureAwait(false);
+        var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct).ConfigureAwait(false);
         var packages = request.Packages ?? [];
         Preflight(staging, root, plan.StagingBytes + packages.Sum(p => p.Size));
 
@@ -867,17 +939,26 @@ public sealed class GameInstaller
         return tasks;
     }
 
-    private static FileTask[] BuildTasksFromPlan(UpdatePlan plan, string root, string staging) =>
-    [
-        .. plan.Files
-            .Where(f => f.Action is FileAction.Download or FileAction.Patch or FileAction.Skip)
-            .Select(f => new FileTask(f.File, StagedPathFor(staging, f.File.Path), FinalPathFor(root, f.File.Path))
-            {
-                Action = f.Action,
-                Patch = f.Patch,
-                NeedsCopy = f.Action != FileAction.Skip,
-            }),
-    ];
+    private static FileTask[] BuildTasksFromPlan(UpdatePlan plan, string root, string staging)
+    {
+        var stagedAncestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var finalAncestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        return
+        [
+            .. plan.Files
+                .Where(f => f.Action is FileAction.Download or FileAction.Patch or FileAction.Skip)
+                .Select(f => new FileTask(
+                    f.File,
+                    StagedPathFor(staging, f.File.Path, stagedAncestors),
+                    FinalPathFor(root, f.File.Path, finalAncestors))
+                {
+                    Action = f.Action,
+                    Patch = f.Patch,
+                    NeedsCopy = f.Action != FileAction.Skip,
+                }),
+        ];
+    }
 
     private async Task<DownloadTally> RunDownloadPhaseAsync(
         IReadOnlyList<FileTask> tasks,
@@ -1448,16 +1529,20 @@ public sealed class GameInstaller
         catch (IOException) { return null; }
     }
 
-    private static string StagedPathFor(string staging, string relativePath)
+    private static string StagedPathFor(
+        string staging, string relativePath, HashSet<string>? checkedAncestors = null)
     {
-        if (!PathSafety.TryResolve(InstallPaths.PayloadDirectory(staging), relativePath, out var full, out _, out var reason))
+        if (!PathSafety.TryResolve(
+                InstallPaths.PayloadDirectory(staging), relativePath, out var full, out _, out var reason,
+                checkedAncestors))
             throw new InstallException($"Unusable manifest path '{relativePath}' ({reason}).");
         return full;
     }
 
-    private static string FinalPathFor(string root, string relativePath)
+    private static string FinalPathFor(
+        string root, string relativePath, HashSet<string>? checkedAncestors = null)
     {
-        if (!PathSafety.TryResolve(root, relativePath, out var full, out _, out var reason))
+        if (!PathSafety.TryResolve(root, relativePath, out var full, out _, out var reason, checkedAncestors))
             throw new InstallException($"Unusable manifest path '{relativePath}' ({reason}).");
         return full;
     }

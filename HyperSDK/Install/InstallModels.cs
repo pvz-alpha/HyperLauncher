@@ -152,6 +152,9 @@ public sealed record UpdateRequest
     public bool RemoveObsoleteFiles { get; init; } = true;
 
     public string? Branch { get; init; }
+
+    // 已完成确认和校验的更新可复用该计划，避免执行阶段再次扫描整套大清单。
+    public UpdatePlan? PrecomputedPlan { get; init; }
 }
 
 public sealed record VerifyRequest

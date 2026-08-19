@@ -6,6 +6,7 @@ using System.Text.Json;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Download;
+using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Orchestration;
 
@@ -95,7 +96,11 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
     public void Invalidate(string uuid)
     {
-        lock (_gate) _builds.Remove(uuid);
+        lock (_gate)
+        {
+            _builds.Remove(uuid);
+            _manifests.Clear();
+        }
     }
 
     public async Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default)
@@ -273,14 +278,15 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         var installed = Trimmed(_registry?.Find(uuid)?.Version) ?? "";
 
-        var response = await AskAsync(appCode, installed, cancellationToken).ConfigureAwait(false);
+        var requestContext = await ResolveRequestContextAsync(uuid, cancellationToken).ConfigureAwait(false);
+        var response = await AskAsync(appCode, installed, requestContext, cancellationToken).ConfigureAwait(false);
 
         if (response is not null && installed.Length > 0 && !HasFileTree(response))
         {
             _telemetry?.Log(
                 TelemetryLevel.Info,
                 $"[{uuid}] the answer for installed version {installed} carried no file tree; re-asking as uninstalled.");
-            response = await AskAsync(appCode, "", cancellationToken).ConfigureAwait(false) ?? response;
+            response = await AskAsync(appCode, "", requestContext, cancellationToken).ConfigureAwait(false) ?? response;
         }
 
         if (response is null) return null;
@@ -302,7 +308,10 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private async Task<GetLatestGameResponse?> AskAsync(
-        string appCode, string installedVersion, CancellationToken cancellationToken)
+        string appCode,
+        string installedVersion,
+        RequestContext requestContext,
+        CancellationToken cancellationToken)
     {
         var envelope = new NativeProxyEnvelope
         {
@@ -315,12 +324,13 @@ public sealed class LiveGameContentResolver : IGameContentResolver
                     GetLatestGame = new GetLatestGameRequest
                     {
                         AppCode = appCode,
-                        Channel = _options.EffectiveChannel,
-                        SubChannel = _options.EffectiveSubChannel,
+                        Channel = requestContext.Options.EffectiveChannel,
+                        SubChannel = requestContext.Options.EffectiveSubChannel,
                         Version = installedVersion,
 
-                        LauncherAppCode = _bootstrap?.AppCode ?? "",
-                        LauncherSubChannel = _bootstrap?.SubChannel ?? _options.EffectiveSubChannel,
+                        LauncherAppCode = requestContext.Bootstrap?.AppCode ?? "",
+                        LauncherSubChannel = requestContext.Bootstrap?.SubChannel ??
+                                             requestContext.Options.EffectiveSubChannel,
                     },
                 },
             ],
@@ -340,6 +350,33 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             _telemetry?.Log(TelemetryLevel.Error, $"{BatchProxyPath} returned a body that is not JSON.", ex);
             return null;
         }
+    }
+
+    private async Task<RequestContext> ResolveRequestContextAsync(
+        string uuid,
+        CancellationToken cancellationToken)
+    {
+        var options = _options;
+        var bootstrap = _bootstrap;
+        var installRoot = _registry?.Find(uuid)?.InstallPath;
+        if (string.IsNullOrWhiteSpace(installRoot)) return new RequestContext(options, bootstrap);
+
+        var config = await GameConfigReader.TryReadAsync(installRoot, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(config?.Channel) || string.IsNullOrWhiteSpace(config.SubChannel))
+            return new RequestContext(options, bootstrap);
+
+        options = options with
+        {
+            Channel = config.Channel,
+            SubChannel = config.SubChannel,
+        };
+        var channel = GameChannel.Find(config.Channel, config.SubChannel);
+        bootstrap = (bootstrap ?? new BootstrapContext()) with
+        {
+            AppCode = channel?.LauncherAppCode ?? bootstrap?.AppCode ?? "",
+            SubChannel = channel?.LauncherSubChannel ?? config.SubChannel,
+        };
+        return new RequestContext(options, bootstrap);
     }
 
     private GameVersionInfo? ToVersionInfo(GameBuild build)
@@ -444,6 +481,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var floor = now + MinBuildLifetime;
         return ceiling < floor ? floor : ceiling;
     }
+
+    private sealed record RequestContext(LauncherApiOptions Options, BootstrapContext? Bootstrap);
 
     private async Task<string?> ExpectedManifestMd5Async(GameVersionInfo version, CancellationToken cancellationToken)
     {

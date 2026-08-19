@@ -13,6 +13,7 @@ public sealed record FileIssue(string Path, string Reason);
 public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 {
     private readonly IIntegrityService _integrity;
+    private readonly IGameActionService _actions;
     private readonly IGameRegistry _registry;
     private readonly IToastService _toasts;
     private readonly string _uuid;
@@ -27,6 +28,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         IDialogService dialogs,
         ILocalizationService localization,
         IIntegrityService integrity,
+        IGameActionService actions,
         IGameSelectionService selection,
         IGameRegistry registry,
         IToastService toasts,
@@ -34,6 +36,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         : base(dialogs, localization)
     {
         _integrity = integrity;
+        _actions = actions;
         _registry = registry;
         _toasts = toasts;
         _uuid = request?.Uuid ?? selection.CurrentGame?.Uuid ?? "";
@@ -51,6 +54,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<IDialogService>(),
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IIntegrityService>(),
+            AppHost.GetForDesign<IGameActionService>(),
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<IGameRegistry>(),
             AppHost.GetForDesign<IToastService>())
@@ -148,6 +152,13 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
     {
         new ActionDisposable(Stop).DisposeWith(disposables);
 
+        _actions.Progress
+            .Subscribe(state =>
+            {
+                if (state is { } value) OnProgress(value);
+            })
+            .DisposeWith(disposables);
+
         Start.Execute().Subscribe(static _ => { }, static _ => { }).DisposeWith(disposables);
     }
 
@@ -169,11 +180,12 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         RaiseResult();
         IsRunning = true;
 
-        var progress = new Progress<DownloadState>(OnProgress);
-
         try
         {
-            _report = await _integrity.VerifyAsync(_uuid, progress, token).ConfigureAwait(true);
+            var report = await _actions.CheckGameCompleteAsync(_uuid, token).ConfigureAwait(true);
+            if (report is null) return;
+
+            _report = report;
 
             foreach (var path in _report.Missing) Issues.Add(new FileIssue(path, Tr("gamesetting.file_missing")));
             foreach (var path in _report.Corrupt) Issues.Add(new FileIssue(path, Tr("gamesetting.file_corrupt")));

@@ -30,6 +30,15 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
 
     public IObservable<DownloadState?> Progress => _progress;
 
+    public Task<IntegrityReport?> CheckGameCompleteAsync(
+        string? uuid = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IntegrityReport?>(new IntegrityReport
+        {
+            Uuid = uuid ?? FakeData.EndfieldUuid,
+            FilesChecked = 0,
+        });
+
     public Task InvokeAsync(CancellationToken cancellationToken = default)
     {
         lock (_gate)

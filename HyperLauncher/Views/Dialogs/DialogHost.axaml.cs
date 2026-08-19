@@ -74,7 +74,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         HoistIntoOverlayLayer();
 
         _root.AddHandler(KeyDownEvent, OnRootKeyDown, RoutingStrategies.Tunnel);
-        _root.AddHandler(LostFocusEvent, OnRootLostFocus, RoutingStrategies.Bubble);
+        _root.AddHandler(PointerPressedEvent, OnDialogPointerPressed, RoutingStrategies.Tunnel);
         _scrim.AddHandler(PointerPressedEvent, OnScrimPressed, RoutingStrategies.Tunnel);
         _confirmScrim.AddHandler(PointerPressedEvent, OnConfirmScrimPressed, RoutingStrategies.Tunnel);
 
@@ -94,7 +94,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _root.RemoveHandler(KeyDownEvent, OnRootKeyDown);
-        _root.RemoveHandler(LostFocusEvent, OnRootLostFocus);
+        _root.RemoveHandler(PointerPressedEvent, OnDialogPointerPressed);
         _scrim.RemoveHandler(PointerPressedEvent, OnScrimPressed);
         _confirmScrim.RemoveHandler(PointerPressedEvent, OnConfirmScrimPressed);
 
@@ -312,22 +312,18 @@ public partial class DialogHost : UserControl, IDialogPlatform
         }
     }
 
-    private void OnRootLostFocus(object? sender, RoutedEventArgs e) =>
-        Dispatcher.UIThread.Post(RetrapFocus, DispatcherPriority.Input);
-
-    private void RetrapFocus()
+    private void OnDialogPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        var layer = _confirm is not null ? _confirmLayer
-            : _current is not null ? _modalLayer
-            : null;
+        if (!e.GetCurrentPoint(_root).Properties.IsLeftButtonPressed) return;
 
-        if (layer is null) return;
+        var combo = e.Source as ComboBox ??
+                    (e.Source as Visual)?.GetVisualAncestors().OfType<ComboBox>().FirstOrDefault();
+        if (combo is not { IsEffectivelyEnabled: true, IsDropDownOpen: false }) return;
 
-        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-        if (ReferenceEquals(focused, layer)) return;
-        if (focused is Visual visual && visual.GetVisualAncestors().Contains(layer)) return;
-
-        FocusInto(layer);
+        // 透明模态窗口中的 ComboBox 首次按下只会取得焦点，显式打开以保持单击语义。
+        combo.Focus(NavigationMethod.Pointer);
+        combo.IsDropDownOpen = true;
+        e.Handled = true;
     }
 
     private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
@@ -437,6 +433,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IGameActionService>(),
             Resolve<IShortcutService>(),
             Resolve<IToastService>(),
+            Resolve<IChannelSwitchService>(),
             this,
             parameter as string),
 
@@ -483,6 +480,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             _dialogs,
             _localization,
             Resolve<IIntegrityService>(),
+            Resolve<IGameActionService>(),
             Resolve<IGameSelectionService>(),
             Resolve<IGameRegistry>(),
             Resolve<IToastService>(),

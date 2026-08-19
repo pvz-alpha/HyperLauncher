@@ -96,7 +96,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             };
         }
 
-        var (executable, appCode) = await ResolveTargetAsync(game, cancellationToken).ConfigureAwait(false);
+        var (executable, appCode, detectedSubChannel) = await ResolveTargetAsync(game, cancellationToken)
+            .ConfigureAwait(false);
         if (executable is null)
         {
             return new GameLaunchResult { Started = false, Error = Text(TextKeys.NotFound) };
@@ -116,7 +117,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         {
             ExecutablePath = executable,
             Language = _localization?.Language ?? _settings.Launcher.Language,
-            SubChannel = _bootstrap.SubChannel,
+            SubChannel = detectedSubChannel ?? _bootstrap.SubChannel,
             AppCode = appCode,
             RenderMode = settings.RenderMode,
             UserArguments = settings.LaunchArguments,
@@ -416,7 +417,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         }
     }
 
-    private static async Task<(string? Executable, string? AppCode)> ResolveTargetAsync(
+    private static async Task<(string? Executable, string? AppCode, string? SubChannel)> ResolveTargetAsync(
         InstalledGame game, CancellationToken cancellationToken)
     {
         var recorded = !string.IsNullOrWhiteSpace(game.ExecutablePath) && DurableFile.Exists(game.ExecutablePath)
@@ -424,9 +425,9 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             : null;
 
         if (recorded is not null && string.IsNullOrWhiteSpace(game.InstallPath))
-            return (recorded, AppCodeOf(recorded));
+            return (recorded, AppCodeOf(recorded), null);
 
-        if (string.IsNullOrWhiteSpace(game.InstallPath)) return (null, null);
+        if (string.IsNullOrWhiteSpace(game.InstallPath)) return (null, null, null);
 
         var detected = await GameProbe
             .ProbeAsync(game.InstallPath, InstallOrigin.Detected, cancellationToken)
@@ -435,7 +436,10 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var executable = recorded
             ?? (detected?.ExecutablePath is { Length: > 0 } path ? Normalise(path) : null);
 
-        return (executable, detected?.AppCode ?? (executable is null ? null : AppCodeOf(executable)));
+        return (
+            executable,
+            detected?.AppCode ?? (executable is null ? null : AppCodeOf(executable)),
+            detected?.Config?.SubChannel);
     }
 
     private static string? AppCodeOf(string executable) =>

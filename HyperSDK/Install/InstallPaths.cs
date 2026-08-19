@@ -243,6 +243,14 @@ public static class PathSafety
 
             try
             {
+                // 缺失的清单父目录是正常情况，先用 Exists 判断，避免每个新目录都触发一次
+                // 可被调试器捕获的 DirectoryNotFoundException。
+                if (!Directory.Exists(LongPath.Ext(dir)))
+                {
+                    dir = Path.GetDirectoryName(dir);
+                    continue;
+                }
+
                 var attributes = File.GetAttributes(LongPath.Ext(dir));
                 if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
             }

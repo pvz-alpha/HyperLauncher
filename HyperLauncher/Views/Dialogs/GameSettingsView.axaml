@@ -76,6 +76,67 @@
 
       <TextBlock Classes="dialog-section" Text="{Binding MaintenanceHeader}" />
 
+      <Border Classes="dialog-row" IsVisible="{Binding IsInstalled}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding ChannelHeader}" />
+          <TextBlock Classes="dialog-hint" Text="{Binding CurrentChannelText}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowChannelSelector}">
+            <ComboBox Width="180"
+                      ItemsSource="{Binding AvailableChannels}"
+                      SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
+                      DisplayMemberBinding="{Binding DisplayName}" />
+            <Button Classes="dialog-inline"
+                    Content="{Binding ChannelSwitchLabel}"
+                    Command="{Binding SwitchChannel}"
+                    IsEnabled="{Binding CanSwitchChannel}" />
+          </StackPanel>
+
+          <Border Classes="dialog-card" IsVisible="{Binding HasPendingChannelPlan}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="dialog-label" Text="{Binding ChannelDifferencesHeader}" />
+              <TextBlock Classes="dialog-hint" Text="{Binding ChannelDifferencesSummary}" />
+              <ListBox ItemsSource="{Binding ChannelDifferences}"
+                       Height="250"
+                       ScrollViewer.VerticalScrollBarVisibility="Auto"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ChannelDifferenceItem">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,4">
+                      <TextBlock Grid.Column="0"
+                                 Classes="dialog-mono"
+                                 Text="{Binding Path}"
+                                 TextTrimming="CharacterEllipsis"
+                                 TextWrapping="NoWrap"
+                                 ToolTip.Tip="{Binding Tooltip}" />
+                      <TextBlock Grid.Column="1"
+                                 Classes="dialog-hint"
+                                 Text="{Binding ActionText}" />
+                      <TextBlock Grid.Column="2"
+                                 Classes="dialog-value"
+                                 Text="{Binding SizeText}" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Classes="dialog-secondary"
+                        Content="{Binding DismissChannelDifferencesLabel}"
+                        Command="{Binding DismissChannelDifferences}" />
+                <Button Classes="dialog-primary"
+                        Content="{Binding ApplyChannelSwitchLabel}"
+                        Command="{Binding ApplyChannelSwitch}"
+                        IsEnabled="{Binding CanApplyChannelSwitch}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <Border Classes="dialog-row last">
         <StackPanel Spacing="10">
 

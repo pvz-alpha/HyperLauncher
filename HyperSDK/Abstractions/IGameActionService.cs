@@ -9,6 +9,10 @@ public interface IGameActionService
 
     IObservable<DownloadState?> Progress { get; }
 
+    Task<IntegrityReport?> CheckGameCompleteAsync(
+        string? uuid = null,
+        CancellationToken cancellationToken = default);
+
     Task InvokeAsync(CancellationToken cancellationToken = default);
 
     Task PauseAsync(CancellationToken cancellationToken = default);

@@ -432,6 +432,26 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             {
                 return FileVerdict.Stopped;
             }
+            catch (OperationCanceledException ex)
+            {
+                // 单个请求的 response/stall 超时使用独立令牌；它不是用户取消，
+                // 必须转换为可重试的传输失败，不能让 OCE 直接冒泡到安装器。
+                if (attempt < _options.MaxAttemptsPerFile)
+                {
+                    Log($"attempt {attempt} of {file.Item.RelativePath}: internal timeout: {ex.Message}, retrying");
+                    if (!await DelayBeforeRetryAsync(attempt, ctx).ConfigureAwait(false)) return FileVerdict.Stopped;
+                    continue;
+                }
+
+                state.Failures.Add(new DownloadFileFailure
+                {
+                    RelativePath = file.Item.RelativePath,
+                    Reason = DownloadFailureReason.Transport,
+                    Attempts = attempt,
+                    Message = $"internal transfer timeout: {ex.Message}",
+                });
+                return FileVerdict.Failed;
+            }
             catch (DownloadHttpStatusException ex)
             {
                 if (IsRetryableStatus(ex.StatusCode) && attempt < _options.MaxAttemptsPerFile)

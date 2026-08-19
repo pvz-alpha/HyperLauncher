@@ -22,11 +22,13 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IShortcutService _shortcuts;
     private readonly IDialogService _dialogs;
     private readonly IToastService _toasts;
+    private readonly IChannelSwitchService _channels;
 
     private readonly StateSignal<MainButtonState> _stateChanges = new(MainButtonState.DownloadGame);
 
     private MainButtonPresentation _presentation = new() { State = MainButtonState.DownloadGame };
     private DownloadState? _progress;
+    private ChannelSwitchProgress? _channelProgress;
     private Game? _game;
 
     private MainButtonState _state = MainButtonState.DownloadGame;
@@ -44,7 +46,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IDownloadCacheService cache,
         IShortcutService shortcuts,
         IDialogService dialogs,
-        IToastService toasts)
+        IToastService toasts,
+        IChannelSwitchService channels)
     {
         _action = action;
         _selection = selection;
@@ -55,6 +58,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         _shortcuts = shortcuts;
         _dialogs = dialogs;
         _toasts = toasts;
+        _channels = channels;
 
         _game = selection.CurrentGame;
 
@@ -65,16 +69,16 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             states.Select(ActionPolicy.CanInvoke));
 
         Pause = ReactiveCommand.CreateFromTask(
-            () => _action.PauseAsync(),
+            PauseCurrentAsync,
             states.Select(static s => s == MainButtonState.Downloading));
 
         Resume = ReactiveCommand.CreateFromTask(
-            () => _action.ResumeAsync(),
+            ResumeCurrentAsync,
             states.Select(static s => s is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload));
 
         Cancel = ReactiveCommand.CreateFromTask(
-            () => _action.CancelAsync(),
-            states.Select(ActionPolicy.CanCancel));
+            CancelCurrentAsync,
+            states.Select(CanCancelCurrent));
 
         Retry = ReactiveCommand.CreateFromTask(
             () => _action.InvokeAsync(),
@@ -115,6 +119,15 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .Subscribe(p =>
                 {
                     _progress = p;
+                    Refresh();
+                })
+                .DisposeWith(disposables);
+
+            _channels.Progress
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(p =>
+                {
+                    _channelProgress = p;
                     Refresh();
                 })
                 .DisposeWith(disposables);
@@ -267,19 +280,31 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private void Refresh()
     {
-        var state = _presentation.State;
+        var channelProgress = string.Equals(
+            _channelProgress?.Uuid,
+            CurrentUuid,
+            StringComparison.Ordinal)
+            ? _channelProgress
+            : null;
+        var state = channelProgress is null
+            ? _presentation.State
+            : StateFor(channelProgress.Stage);
+        var sourceProgress = channelProgress?.State ?? _progress;
         var display = ProgressDisplay.Resolve(
-            _progress,
+            sourceProgress,
             ActionPolicy.RateStateFor(state, _game?.State),
             CultureInfo.CurrentCulture);
 
-        var showsProgress = ActionPolicy.IsProgress(state) && display.IsActive && _game?.IsPreDownload != true;
+        var showsProgress = channelProgress is not null ||
+                            (ActionPolicy.IsProgress(state) && display.IsActive && _game?.IsPreDownload != true);
 
         State = state;
         _stateChanges.OnNext(state);
 
-        Label = ResolveCaption(state);
-        Tooltip = string.IsNullOrWhiteSpace(_presentation.Tooltip) ? Label : _presentation.Tooltip;
+        Label = ResolveCaption(state, channelProgress is not null);
+        Tooltip = channelProgress is not null || string.IsNullOrWhiteSpace(_presentation.Tooltip)
+            ? Label
+            : _presentation.Tooltip;
         Accent = _game?.Theme ?? GameTheme.Endfield;
 
         Ratio = showsProgress ? display.Ratio : 0;
@@ -289,13 +314,24 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             : null;
 
         SubLine = ComposeSubLine(state, display, showsProgress);
-        IsMenuVisible = ActionPolicy.HasMenu(state);
-        Menu = BuildMenu(state);
+        IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
+        Menu = channelProgress is { } active
+            ? BuildChannelMenu(state, active)
+            : BuildMenu(state);
     }
 
-    private string ResolveCaption(MainButtonState state)
+    private static MainButtonState StateFor(ChannelSwitchStage stage) => stage switch
     {
-        if (!string.IsNullOrWhiteSpace(_presentation.TextNormal)) return _presentation.TextNormal;
+        ChannelSwitchStage.Detecting or ChannelSwitchStage.Verifying => MainButtonState.CheckingGameComplete,
+        ChannelSwitchStage.Downloading => MainButtonState.Downloading,
+        ChannelSwitchStage.Replacing => MainButtonState.Installing,
+        ChannelSwitchStage.Paused => MainButtonState.DownloadPaused,
+        _ => MainButtonState.Installing,
+    };
+
+    private string ResolveCaption(MainButtonState state, bool channelOperation)
+    {
+        if (!channelOperation && !string.IsNullOrWhiteSpace(_presentation.TextNormal)) return _presentation.TextNormal;
 
         var wire = ButtonCaptions.WireName(state);
         var key = ButtonCaptions.NormalPrefix + wire;
@@ -304,6 +340,27 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         return string.IsNullOrWhiteSpace(localized) || string.Equals(localized, key, StringComparison.Ordinal)
             ? wire
             : localized;
+    }
+
+    private IReadOnlyList<ActionMenuEntry> BuildChannelMenu(
+        MainButtonState state, ChannelSwitchProgress progress)
+    {
+        var entries = new List<ActionMenuEntry>(2);
+        if (progress.Stage == ChannelSwitchStage.Downloading)
+        {
+            entries.Add(new ActionMenuEntry(_localization["mainBtn.pause"], Pause));
+        }
+        else if (progress.Stage == ChannelSwitchStage.Paused)
+        {
+            entries.Add(new ActionMenuEntry(_localization["mainBtn.resume"], Resume));
+        }
+
+        entries.Add(new ActionMenuEntry(_localization["mainBtn.cancel"], Cancel)
+        {
+            StartsGroup = entries.Count > 0,
+        });
+
+        return entries;
     }
 
     private string? ComposeSubLine(MainButtonState state, DownloadDisplay display, bool showsProgress)
@@ -387,11 +444,39 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         return entries;
     }
 
-    private Task InvokePrimaryAsync() => State switch
+    private Task InvokePrimaryAsync()
     {
-        MainButtonState.DownloadPaused => _action.ResumeAsync(),
-        _ => _action.InvokeAsync(),
-    };
+        if (IsChannelOperation)
+        {
+            return State == MainButtonState.DownloadPaused
+                ? Task.Run(() => _channels.ResumeAsync(CurrentUuid))
+                : Task.CompletedTask;
+        }
+
+        return State switch
+        {
+            MainButtonState.DownloadPaused => _action.ResumeAsync(),
+            _ => _action.InvokeAsync(),
+        };
+    }
+
+    private bool IsChannelOperation =>
+        _channelProgress is not null &&
+        string.Equals(_channelProgress.Uuid, CurrentUuid, StringComparison.Ordinal);
+
+    private Task PauseCurrentAsync() =>
+        IsChannelOperation ? _channels.PauseAsync(CurrentUuid) : _action.PauseAsync();
+
+    private Task ResumeCurrentAsync() =>
+        IsChannelOperation
+            ? Task.Run(() => _channels.ResumeAsync(CurrentUuid))
+            : _action.ResumeAsync();
+
+    private Task CancelCurrentAsync() =>
+        IsChannelOperation ? _channels.CancelAsync(CurrentUuid) : _action.CancelAsync();
+
+    private bool CanCancelCurrent(MainButtonState state) =>
+        IsChannelOperation || ActionPolicy.CanCancel(state);
 
     private async Task ClearCacheAsync()
     {

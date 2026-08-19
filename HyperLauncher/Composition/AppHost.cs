@@ -113,6 +113,8 @@ public static class AppHost
 
         services.AddSingleton<IIntegrityService, IntegrityService>();
 
+        services.AddSingleton<IChannelSwitchService, ChannelSwitchService>();
+
         services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
 
