@@ -82,9 +82,15 @@
           <TextBlock Classes="dialog-hint" Text="{Binding CurrentChannelText}" />
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowChannelSelector}">
             <ComboBox Width="180"
+                      Classes="dialog"
                       ItemsSource="{Binding AvailableChannels}"
-                      SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
-                      DisplayMemberBinding="{Binding DisplayName}" />
+                      SelectedItem="{Binding SelectedChannel, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ChannelChoice">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
             <Button Classes="dialog-inline"
                     Content="{Binding ChannelSwitchLabel}"
                     Command="{Binding SwitchChannel}"
