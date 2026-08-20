@@ -44,29 +44,20 @@ public sealed class DashboardStrings
         MainThemeProgress = loc["dashboard.main_theme_progress"];
 
         Disclaimer = loc["dashboard.data_query_delay_disclaimer"];
-        BindPrompt = loc["dashboard.view_more_after_binding_character"];
-        PickerPrompt = loc["dashboard.multiple_server_character_selection"];
-        PickerEmpty = loc["dashboard.no_character_found_notice"];
-        BindingSucceeded = loc["dashboard.character_binding_success"];
-        ServerLabel = loc["dashboard.server_label"];
+        NoCharacter = loc["dashboard.no_character_found_notice"];
         Copied = loc["copied"];
 
         SignIn = loc["header.login"];
         Retry = loc["download.retry"];
-        Confirm = loc["modal.confirm"];
-        Cancel = loc["modal.cancel"];
 
         SignInInvitation = loc["dashboard.sign_in_to_view_character_data"];  
         FullAt = loc["dashboard.sanity_full_at"];                           
         AsOf = loc["dashboard.data_as_of"];                                 
         LoadFailed = loc["dashboard.load_failed"];                          
         Refresh = loc["dashboard.refresh_now"];                             
-        BindCharacter = loc["dashboard.bind_character"];                    
-        SwitchCharacter = loc["dashboard.switch_character"];                
         CopyUid = loc["dashboard.copy_uid"];                                
         PlayerId = loc["dashboard.player_id"];                              
         LevelPrefix = loc["dashboard.level_prefix"];                        
-        AllServers = loc["dashboard.all_servers"];                          
         Loading = loc["dashboard.loading_character_data"];                  
     }
 
@@ -83,29 +74,20 @@ public sealed class DashboardStrings
     public string MainThemeProgress { get; }
 
     public string Disclaimer { get; }
-    public string BindPrompt { get; }
-    public string PickerPrompt { get; }
-    public string PickerEmpty { get; }
-    public string BindingSucceeded { get; }
-    public string ServerLabel { get; }
+    public string NoCharacter { get; }
     public string Copied { get; }
 
     public string SignIn { get; }
     public string Retry { get; }
-    public string Confirm { get; }
-    public string Cancel { get; }
 
     public string SignInInvitation { get; }
     public string FullAt { get; }
     public string AsOf { get; }
     public string LoadFailed { get; }
     public string Refresh { get; }
-    public string BindCharacter { get; }
-    public string SwitchCharacter { get; }
     public string CopyUid { get; }
     public string PlayerId { get; }
     public string LevelPrefix { get; }
-    public string AllServers { get; }
     public string Loading { get; }
 }
 
@@ -247,13 +229,15 @@ public sealed class DashboardStatViewModel
         string label,
         string value,
         string maxText = "",
-        double? ratio = null)
+        double? ratio = null,
+        string accentBrushKey = "HlAccentBrush")
     {
         IconKey = iconKey;
         Label = label;
         Value = value;
         MaxText = maxText;
         Ratio = ratio;
+        AccentBrushKey = accentBrushKey;
     }
 
     public string IconKey { get; }
@@ -266,46 +250,40 @@ public sealed class DashboardStatViewModel
 
     public double? Ratio { get; }
 
+    public string AccentBrushKey { get; }
+
     public bool HasBar => Ratio is not null;
 
     public double BarValue => Ratio ?? 0;
 
-    public static DashboardStatViewModel Pair(string iconKey, string label, int? current, int? max) =>
-        new(iconKey, label, Readout.Number(current), Readout.Over(max), Readout.Ratio(current, max));
+    public static DashboardStatViewModel Pair(
+        string iconKey,
+        string label,
+        int? current,
+        int? max,
+        string accentBrushKey = "HlAccentBrush") =>
+        new(iconKey, label, Readout.Number(current), Readout.Over(max), Readout.Ratio(current, max), accentBrushKey);
 
-    public static DashboardStatViewModel Pair(string iconKey, string label, CurMax? pair) =>
-        Pair(iconKey, label, pair?.Current, pair?.Max);
+    public static DashboardStatViewModel Pair(
+        string iconKey,
+        string label,
+        CurMax? pair,
+        string accentBrushKey = "HlAccentBrush") =>
+        Pair(iconKey, label, pair?.Current, pair?.Max, accentBrushKey);
 
-    public static DashboardStatViewModel Pair(string iconKey, string label, LevelPair? pair) =>
-        Pair(iconKey, label, pair?.Current, pair?.MaxLevel);
+    public static DashboardStatViewModel Pair(
+        string iconKey,
+        string label,
+        LevelPair? pair,
+        string accentBrushKey = "HlAccentBrush") =>
+        Pair(iconKey, label, pair?.Current, pair?.MaxLevel, accentBrushKey);
 
-    public static DashboardStatViewModel Text(string iconKey, string label, string? value) =>
-        new(iconKey, label, Readout.TextOrDash(value));
-}
-
-public sealed class CharacterOptionViewModel
-{
-    public CharacterOptionViewModel(GameAccount account)
-    {
-        ArgumentNullException.ThrowIfNull(account);
-        Uid = account.Uid;
-        RoleId = account.RoleId;
-        Nickname = Readout.TextOrDash(account.Nickname);
-        ServerName = account.ServerName;
-        ServerText = Readout.TextOrDash(account.ServerName);
-    }
-
-    public string? Uid { get; }
-
-    public string? RoleId { get; }
-
-    public string Nickname { get; }
-
-    public string? ServerName { get; }
-
-    public string ServerText { get; }
-
-    public string UidText => Readout.TextOrDash(Uid);
+    public static DashboardStatViewModel Text(
+        string iconKey,
+        string label,
+        string? value,
+        string accentBrushKey = "HlAccentBrush") =>
+        new(iconKey, label, Readout.TextOrDash(value), accentBrushKey: accentBrushKey);
 }
 
 public sealed record DashboardSnapshot
@@ -398,27 +376,19 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private readonly ObservableAsPropertyHelper<string> _fullAtLine;
     private readonly ObservableAsPropertyHelper<string> _asOfLine;
     private readonly ObservableAsPropertyHelper<string> _sanityIconKey;
-    private readonly ObservableAsPropertyHelper<IReadOnlyList<CharacterOptionViewModel>> _visibleCharacters;
-    private readonly ObservableAsPropertyHelper<bool> _hasCharacters;
-    private readonly ObservableAsPropertyHelper<bool> _showsCharacterList;
-    private readonly ObservableAsPropertyHelper<bool> _showsCharacterEmpty;
-    private readonly ObservableAsPropertyHelper<bool> _hasServerChoice;
-    private readonly ObservableAsPropertyHelper<bool> _canConfirmBinding;
 
     private readonly bool _isSample;
 
     private string? _appCode;
     private bool _hasSession;
     private DateTimeOffset? _nextPollAt;
-    private (string? Uid, string? RoleId)? _binding;
     private GetKanbanResponse? _lastResponse;
     private DateTimeOffset _lastFetchedAt;
+    private GameTheme? _currentTheme;
 
     private DashboardStrings _strings;
     private DashboardPanelState _state = DashboardPanelState.SignedOut;
     private DateTimeOffset _now = DateTimeOffset.Now;
-    private IReadOnlyList<CharacterOptionViewModel> _characters = [];
-    private IReadOnlyList<string> _servers = [];
     public DashboardViewModel()
         : this(
             AppHost.GetForDesign<IAccountService>(),
@@ -470,22 +440,12 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         Activator = new ViewModelActivator();
 
         Refresh = ReactiveCommand.CreateFromTask(FetchAsync, _canLoad, AvaloniaScheduler.Instance);
-        OpenPicker = ReactiveCommand.CreateFromTask(FetchCharactersAsync, _canLoad, AvaloniaScheduler.Instance);
         SignIn = ReactiveCommand.Create(RequestSignIn);
-        CancelPicker = ReactiveCommand.Create(() => { IsPickerOpen = false; });
         CopyUid = ReactiveCommand.Create(() => Snapshot?.Uid);
-
-        var canConfirm = this.WhenAnyValue(x => x.SelectedCharacter).Select(static c => c is not null);
-        ConfirmBinding = ReactiveCommand.Create(ApplyBinding, canConfirm);
-
-        _canConfirmBinding = canConfirm.ToProperty(this, x => x.CanConfirmBinding, initialValue: false);
 
         Signal.Merge(
                 Refresh.ThrownExceptions,
-                OpenPicker.ThrownExceptions,
                 SignIn.ThrownExceptions,
-                ConfirmBinding.ThrownExceptions,
-                CancelPicker.ThrownExceptions,
                 CopyUid.ThrownExceptions)
             .Subscribe(OnUnexpected)
             .DisposeWith(_cleanup);
@@ -561,29 +521,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .DistinctUntilChanged(StringComparer.Ordinal)
             .ToProperty(this, x => x.FullAtLine, initialValue: string.Empty);
 
-        _visibleCharacters = this
-            .WhenAnyValue(x => x.Characters, x => x.ServerFilter, static (all, server) =>
-            {
-                if (server is null) return all;
-                var matching = all
-                    .Where(c => string.Equals(c.ServerName, server, StringComparison.Ordinal))
-                    .ToArray();
-                return (IReadOnlyList<CharacterOptionViewModel>)matching;
-            })
-            .ToProperty(this, x => x.VisibleCharacters, initialValue: Array.Empty<CharacterOptionViewModel>());
-        _hasCharacters = this.WhenAnyValue(x => x.Characters, static all => all.Count > 0)
-            .ToProperty(this, x => x.HasCharacters, initialValue: false);
-
-        _showsCharacterList = this
-            .WhenAnyValue(x => x.Characters, x => x.IsPickerBusy, static (all, busy) => all.Count > 0 && !busy)
-            .ToProperty(this, x => x.ShowsCharacterList, initialValue: false);
-        _showsCharacterEmpty = this
-            .WhenAnyValue(x => x.Characters, x => x.IsPickerBusy, static (all, busy) => all.Count == 0 && !busy)
-            .ToProperty(this, x => x.ShowsCharacterEmpty, initialValue: false);
-
-        _hasServerChoice = this.WhenAnyValue(x => x.Servers, static s => s.Count > 1)
-            .ToProperty(this, x => x.HasServerChoice, initialValue: false);
-
         this.WhenActivated(OnActivated);
     }
 
@@ -601,6 +538,54 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         private set => this.RaiseAndSetIfChanged(ref _state, value);
     }
 
+    public GameTheme? CurrentTheme
+    {
+        get => _currentTheme;
+        private set
+        {
+            if (_currentTheme == value) return;
+
+            _currentTheme = value;
+            this.RaisePropertyChanged(nameof(CurrentTheme));
+            this.RaisePropertyChanged(nameof(AccentBrushKey));
+            this.RaisePropertyChanged(nameof(AccentHoverBrushKey));
+            this.RaisePropertyChanged(nameof(AccentPressedBrushKey));
+            this.RaisePropertyChanged(nameof(GameIconKey));
+        }
+    }
+
+    public string AccentBrushKey => CurrentTheme switch
+    {
+        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldBrush",
+        GameTheme.Arknights => "HlAccentArknightsBrush",
+        GameTheme.Popucom => "HlAccentPopucomBrush",
+        _ => "HlAccentBrush",
+    };
+
+    public string AccentHoverBrushKey => CurrentTheme switch
+    {
+        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldHoverBrush",
+        GameTheme.Arknights => "HlAccentArknightsHoverBrush",
+        GameTheme.Popucom => "HlAccentPopucomHoverBrush",
+        _ => "HlAccentHoverBrush",
+    };
+
+    public string AccentPressedBrushKey => CurrentTheme switch
+    {
+        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldPressedBrush",
+        GameTheme.Arknights => "HlAccentArknightsPressedBrush",
+        GameTheme.Popucom => "HlAccentPopucomPressedBrush",
+        _ => "HlAccentPressedBrush",
+    };
+
+    public string? GameIconKey => CurrentTheme switch
+    {
+        GameTheme.Endfield or GameTheme.Theme3 => "HlGameIconEndfield",
+        GameTheme.Arknights => "HlGameIconArknights",
+        GameTheme.Popucom => "HlGameIconPopucom",
+        _ => null,
+    };
+
     public bool IsAvailable
     {
         get;
@@ -617,42 +602,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     {
         get => _now;
         private set => this.RaiseAndSetIfChanged(ref _now, value);
-    }
-
-    public bool IsPickerOpen
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public bool IsPickerBusy
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public IReadOnlyList<CharacterOptionViewModel> Characters
-    {
-        get => _characters;
-        private set => this.RaiseAndSetIfChanged(ref _characters, value);
-    }
-
-    public CharacterOptionViewModel? SelectedCharacter
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public IReadOnlyList<string> Servers
-    {
-        get => _servers;
-        private set => this.RaiseAndSetIfChanged(ref _servers, value);
-    }
-
-    public string? ServerFilter
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool IsSignedOut => _isSignedOut.Value;
@@ -681,20 +630,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public string FullAtLine => _fullAtLine.Value;
 
     public string AsOfLine => _asOfLine.Value;
-    public IReadOnlyList<CharacterOptionViewModel> VisibleCharacters => _visibleCharacters.Value;
-    public bool HasCharacters => _hasCharacters.Value;
-
-    public bool ShowsCharacterList => _showsCharacterList.Value;
-
-    public bool ShowsCharacterEmpty => _showsCharacterEmpty.Value;
-
-    public bool HasServerChoice => _hasServerChoice.Value;
-    public bool CanConfirmBinding => _canConfirmBinding.Value;
 
     public ReactiveCommand<RxVoid, DashboardLoadResult> Refresh { get; }
-    public ReactiveCommand<RxVoid, RxVoid> OpenPicker { get; }
-    public ReactiveCommand<RxVoid, RxVoid> CancelPicker { get; }
-    public ReactiveCommand<RxVoid, RxVoid> ConfirmBinding { get; }
     public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
 
     public ReactiveCommand<RxVoid, string?> CopyUid { get; }
@@ -743,17 +680,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _fullAtLine.Dispose();
         _asOfLine.Dispose();
         _sanityIconKey.Dispose();
-        _visibleCharacters.Dispose();
-        _hasCharacters.Dispose();
-        _showsCharacterList.Dispose();
-        _showsCharacterEmpty.Dispose();
-        _hasServerChoice.Dispose();
-        _canConfirmBinding.Dispose();
 
         Refresh.Dispose();
-        OpenPicker.Dispose();
-        CancelPicker.Dispose();
-        ConfirmBinding.Dispose();
         SignIn.Dispose();
         CopyUid.Dispose();
     }
@@ -786,22 +714,20 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         var appCode = game?.AppCode;
         var hasSession = user?.IsSignedIn == true;
         var supported = SupportsDashboard(game?.Theme);
+        var themeChanged = CurrentTheme != game?.Theme;
 
-        var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) && hasSession == _hasSession;
+        var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) &&
+                          hasSession == _hasSession &&
+                          !themeChanged;
         if (sameContext && IsAvailable == supported) return;
 
         _appCode = appCode;
         _hasSession = hasSession;
+        CurrentTheme = game?.Theme;
         _nextPollAt = null;
-        _binding = null;
         _lastResponse = null;
         _canLoad.OnNext(hasSession && supported && !string.IsNullOrEmpty(appCode));
 
-        IsPickerOpen = false;
-        Characters = [];
-        Servers = [];
-        SelectedCharacter = null;
-        ServerFilter = null;
         Snapshot = null;
 
         IsAvailable = supported;
@@ -849,13 +775,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         try
         {
-
-            var bound = _binding is { } b
-                ? new GameAccount { Uid = b.Uid, RoleId = b.RoleId }
-                : null;
-
             var response = await _content
-                .LoadDashboardAsync(appCode, bound, cancellationToken)
+                .LoadDashboardAsync(appCode, null, cancellationToken)
                 .ConfigureAwait(false);
 
             return new DashboardLoadResult { Response = response };
@@ -940,20 +861,24 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             "IconEndfieldTaskDaily",
             Strings.DailyActivity,
             kanban.DailyTask?.Activity,
-            kanban.DailyTask?.CompleteCount),
+            kanban.DailyTask?.CompleteCount,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconEndfieldTaskProtocol",
             Strings.BattlePassLevel,
-            kanban.BattlePassLevel),
+            kanban.BattlePassLevel,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconEndfieldTaskWeekly",
             Strings.WeeklyAffairs,
             kanban.WeeklyTask?.Current,
-            kanban.WeeklyTask?.Max),
+            kanban.WeeklyTask?.Max,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconEndfieldTaskAuthority",
             Strings.PermissionLevel,
-            kanban.Level),
+            kanban.Level,
+            AccentBrushKey),
     ];
 
     private IReadOnlyList<DashboardStatViewModel> BuildArknightsStats(ArkKanban? kanban) =>
@@ -961,96 +886,34 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         DashboardStatViewModel.Pair(
             "IconArknightsStatDailyMission",
             Strings.DailyMission,
-            kanban?.TaskInfo?.Daily),
+            kanban?.TaskInfo?.Daily,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconArknightsStatRecruitment",
             Strings.PublicRecruitment,
-            kanban?.ExtendGamePlayInfo?.Recruit),
+            kanban?.ExtendGamePlayInfo?.Recruit,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconArknightsStatSecurityStation",
             Strings.SecurityStation,
-            kanban?.ExtendGamePlayInfo?.Tower),
+            kanban?.ExtendGamePlayInfo?.Tower,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconArtArknightsStatWeeklyMission",
             Strings.WeeklyMission,
-            kanban?.TaskInfo?.Weekly),
+            kanban?.TaskInfo?.Weekly,
+            AccentBrushKey),
         DashboardStatViewModel.Pair(
             "IconArknightsStatAnnihilation",
             Strings.AnnihilationOperation,
-            kanban?.ExtendGamePlayInfo?.Campaign),
+            kanban?.ExtendGamePlayInfo?.Campaign,
+            AccentBrushKey),
         DashboardStatViewModel.Text(
             "IconArknightsStatThemeSong",
             Strings.MainThemeProgress,
-            kanban?.ExtendGamePlayInfo?.MainStageProgress),
+            kanban?.ExtendGamePlayInfo?.MainStageProgress,
+            AccentBrushKey),
     ];
-
-    private async Task<RxVoid> FetchCharactersAsync(CancellationToken cancellationToken)
-    {
-        var appCode = _appCode;
-        if (string.IsNullOrEmpty(appCode)) return RxVoid.Default;
-
-        if (_isSample)
-        {
-            IsPickerOpen = true;
-            return RxVoid.Default;
-        }
-
-        IsPickerBusy = true;
-        IsPickerOpen = true;
-
-        try
-        {
-            var accounts = await _content
-                .LoadGameAccountsAsync(appCode, cancellationToken)
-                .ConfigureAwait(false);
-
-            var options = accounts.Select(static a => new CharacterOptionViewModel(a)).ToArray();
-
-            Characters = options;
-            Servers =
-            [
-                .. options
-                    .Select(static o => o.ServerName)
-                    .Where(static s => !string.IsNullOrWhiteSpace(s))
-                    .Select(static s => s!)
-                    .Distinct(StringComparer.Ordinal)
-            ];
-            ServerFilter = null;
-            SelectedCharacter = options.FirstOrDefault(o =>
-                _binding is { } bound && string.Equals(o.Uid, bound.Uid, StringComparison.Ordinal))
-                ?? options.FirstOrDefault();
-        }
-        catch (OperationCanceledException)
-        {
-            IsPickerOpen = false;
-        }
-        catch (Exception)
-        {
-
-            Characters = [];
-            Servers = [];
-            SelectedCharacter = null;
-        }
-        finally
-        {
-            IsPickerBusy = false;
-        }
-
-        return RxVoid.Default;
-    }
-
-    private RxVoid ApplyBinding()
-    {
-        if (SelectedCharacter is not { } chosen) return RxVoid.Default;
-
-        _binding = (chosen.Uid, chosen.RoleId);
-        IsPickerOpen = false;
-        _toasts?.Show(Strings.BindingSucceeded, ToastKind.Success);
-
-        State = Snapshot is null ? DashboardPanelState.Loading : State;
-        _loadTrigger.OnNext(RxVoid.Default);
-        return RxVoid.Default;
-    }
 
     private RxVoid RequestSignIn()
     {
@@ -1069,6 +932,9 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         IsAvailable = true;
         _hasSession = sample != DashboardSample.SignedOut;
         _appCode = "endfield";
+        CurrentTheme = sample is DashboardSample.Arknights or DashboardSample.Stale
+            ? GameTheme.Arknights
+            : GameTheme.Endfield;
         _canLoad.OnNext(_hasSession);
 
         switch (sample)
@@ -1084,7 +950,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
             case DashboardSample.NoCharacter:
                 State = DashboardPanelState.NoCharacter;
-                AdoptAccounts();
                 break;
 
             case DashboardSample.Endfield:
@@ -1122,14 +987,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             _lastResponse = response;
             _lastFetchedAt = at;
             Snapshot = BuildSnapshot(response, at);
-            AdoptAccounts();
-        }
-
-        void AdoptAccounts()
-        {
-            Characters = [.. SampleAccounts().Select(static a => new CharacterOptionViewModel(a))];
-            Servers = [.. Characters.Select(static c => c.ServerName!).Distinct(StringComparer.Ordinal)];
-            SelectedCharacter = Characters.FirstOrDefault();
         }
     }
 
@@ -1207,13 +1064,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             WeeklyTask = new WeeklyTaskInfo { Current = 3, Max = 5 },
         },
     };
-
-    private static IReadOnlyList<GameAccount> SampleAccounts() =>
-    [
-        new GameAccount { Uid = "830041762", RoleId = "1", Nickname = "Perlica", ServerName = "Talos-II" },
-        new GameAccount { Uid = "830041763", RoleId = "2", Nickname = "Endministrator", ServerName = "Talos-II" },
-        new GameAccount { Uid = "910022517", RoleId = "3", Nickname = "Chen Qianyu", ServerName = "Valley IV" },
-    ];
 
     #endregion
 }

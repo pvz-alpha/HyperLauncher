@@ -54,7 +54,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     public static readonly StyledProperty<Stretch> StretchProperty =
         AvaloniaProperty.Register<FfmpegVideoSurface, Stretch>(nameof(Stretch), Stretch.Uniform);
 
-    private readonly Lock[] _bufferGates = [new(), new()];
+    private readonly object[] _bufferGates = [new(), new()];
     private readonly FrameBuffer[] _buffers = [new(), new()];
     private readonly Lock _playbackGate = new();
 

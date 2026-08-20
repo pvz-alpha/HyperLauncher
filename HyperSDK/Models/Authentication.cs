@@ -14,17 +14,21 @@ public sealed class AccountAuthenticationException : Exception
         int? status = null,
         int? customStatus = null,
         bool requiresSecurityVerification = false,
-        Exception? innerException = null)
+        Exception? innerException = null,
+        int? statusCode = null)
         : base(message, innerException)
     {
         Status = status;
         CustomStatus = customStatus;
         RequiresSecurityVerification = requiresSecurityVerification;
+        StatusCode = statusCode;
     }
 
     public int? Status { get; }
 
     public int? CustomStatus { get; }
+
+    public int? StatusCode { get; }
 
     public bool RequiresSecurityVerification { get; }
 }

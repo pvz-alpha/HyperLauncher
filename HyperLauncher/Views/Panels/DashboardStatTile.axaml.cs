@@ -24,14 +24,19 @@ public static class ThemeIcons
 
     public static readonly IValueConverter Image = new ResourceConverter(ResourceKind.Image, asBool: false);
 
+    public static readonly IValueConverter Brush = new ResourceConverter(ResourceKind.Brush, asBool: false);
+
     public static readonly IValueConverter HasGeometry = new ResourceConverter(ResourceKind.Geometry, asBool: true);
 
     public static readonly IValueConverter HasImage = new ResourceConverter(ResourceKind.Image, asBool: true);
+
+    public static readonly IValueConverter HasBrush = new ResourceConverter(ResourceKind.Brush, asBool: true);
 
     private enum ResourceKind
     {
         Geometry,
         Image,
+        Brush,
     }
 
     private sealed class ResourceConverter(ResourceKind kind, bool asBool) : IValueConverter
@@ -43,7 +48,7 @@ public static class ThemeIcons
         }
 
         public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-            throw new NotSupportedException("Icon keys are one-way.");
+            throw new NotSupportedException("资源键只支持单向转换。");
 
         private static object? Resolve(string? key, ResourceKind kind)
         {
@@ -58,6 +63,7 @@ public static class ThemeIcons
             {
                 ResourceKind.Geometry => resource as Geometry,
                 ResourceKind.Image => resource as IImage,
+                ResourceKind.Brush => resource as IBrush,
                 _ => null,
             };
         }

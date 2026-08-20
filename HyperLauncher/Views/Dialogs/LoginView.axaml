@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:input="using:Avalonia.Input"
              xmlns:dlg="using:HyperLauncher.Views.Dialogs"
              xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
              x:Class="HyperLauncher.Views.Dialogs.LoginView"
@@ -10,31 +11,96 @@
     <vm:LoginViewModel />
   </Design.DataContext>
 
+  <UserControl.Styles>
+    <Style Selector="TabControl.login-tabs">
+      <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <Style Selector="TabItem.login-tab">
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      <Setter Property="FontSize" Value="{DynamicResource HlFontSizeLabel}" />
+      <Setter Property="MinHeight" Value="40" />
+    </Style>
+    <Style Selector="TabItem.login-tab:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="TabItem.login-tab:selected">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Grid.login-field Path">
+      <Setter Property="Stroke" Value="{DynamicResource HlTextTertiaryBrush}" />
+      <Setter Property="StrokeThickness" Value="1.25" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Margin" Value="14,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Grid.login-field TextBox">
+      <Setter Property="Padding" Value="42,0,12,0" />
+    </Style>
+    <Style Selector="TextBlock.login-note">
+      <Setter Property="Theme" Value="{DynamicResource HlTextCaption}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="18" />
+    </Style>
+    <Style Selector="Border.login-error">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlErrorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+  </UserControl.Styles>
+
   <dlg:DialogFrame Title="{Binding Title}"
                    CloseCommand="{Binding CloseCommand}"
                    ShowClose="{Binding ShowClose}"
                    CloseTooltip="{Binding CloseTooltip}"
-                   MinWidth="470"
-                   MaxWidth="560">
+                   MinWidth="471"
+                   Width="471"
+                   MaxWidth="471">
 
-    <StackPanel Spacing="4">
+    <StackPanel Spacing="12">
 
-      <StackPanel Spacing="12" IsVisible="{Binding IsSignedOut}" Margin="0,4,0,0">
+      <StackPanel Spacing="12" IsVisible="{Binding IsSignedOut}" Margin="0,2,0,0">
 
         <TabControl SelectedIndex="{Binding SelectedMode, Mode=TwoWay}"
+                    Classes="login-tabs"
                     IsEnabled="{Binding IsIdle}">
-          <TabItem Header="{Binding PasswordModeLabel}">
-            <StackPanel Spacing="10" Margin="0,14,0,0">
-              <TextBox Classes="dialog"
-                       Text="{Binding Phone, Mode=TwoWay}"
-                       PlaceholderText="{Binding PhoneLabel}"
-                       MaxLength="14"
-                       AutomationProperties.Name="{Binding PhoneLabel}" />
-              <TextBox Classes="dialog"
-                       Text="{Binding Password, Mode=TwoWay}"
-                       PlaceholderText="{Binding PasswordLabel}"
-                       PasswordChar="*"
-                       AutomationProperties.Name="{Binding PasswordLabel}" />
+          <TabItem Classes="login-tab login-tab-password">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabPassword}"
+                       Width="28"
+                       Height="28" />
+                <TextBlock Text="{Binding PasswordModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel Spacing="10" Margin="0,10,0,0">
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Phone, Mode=TwoWay}"
+                         PlaceholderText="{Binding PhoneLabel}"
+                         MaxLength="14"
+                         AutomationProperties.Name="{Binding PhoneLabel}" />
+                <Path Data="{DynamicResource IconLoginPhone}" />
+              </Grid>
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Password, Mode=TwoWay}"
+                         PlaceholderText="{Binding PasswordLabel}"
+                         PasswordChar="*"
+                         input:InputMethod.IsInputMethodEnabled="False"
+                         AutomationProperties.Name="{Binding PasswordLabel}" />
+                <Path Data="{DynamicResource IconLoginPassword}" />
+              </Grid>
               <Button Classes="dialog-primary"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center"
@@ -44,23 +110,36 @@
             </StackPanel>
           </TabItem>
 
-          <TabItem Header="{Binding PhoneCodeModeLabel}">
-            <StackPanel Spacing="10" Margin="0,14,0,0">
-              <TextBox Classes="dialog"
-                       Text="{Binding Phone, Mode=TwoWay}"
-                       PlaceholderText="{Binding PhoneLabel}"
-                       MaxLength="14"
-                       AutomationProperties.Name="{Binding PhoneLabel}" />
+          <TabItem Classes="login-tab login-tab-phone-code">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabPhoneCode}"
+                       Width="28"
+                       Height="28" />
+                <TextBlock Text="{Binding PhoneCodeModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel Spacing="10" Margin="0,10,0,0">
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Phone, Mode=TwoWay}"
+                         PlaceholderText="{Binding PhoneLabel}"
+                         MaxLength="14"
+                         AutomationProperties.Name="{Binding PhoneLabel}" />
+                <Path Data="{DynamicResource IconLoginPhone}" />
+              </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0"
-                         Classes="dialog"
-                         Text="{Binding PhoneCode, Mode=TwoWay}"
-                         PlaceholderText="{Binding PhoneCodeLabel}"
-                         MaxLength="6"
-                         AutomationProperties.Name="{Binding PhoneCodeLabel}" />
+                <Grid Grid.Column="0" Classes="login-field">
+                  <TextBox Classes="dialog"
+                           Text="{Binding PhoneCode, Mode=TwoWay}"
+                           PlaceholderText="{Binding PhoneCodeLabel}"
+                           MaxLength="6"
+                           AutomationProperties.Name="{Binding PhoneCodeLabel}" />
+                  <Path Data="{DynamicResource IconLoginPhoneCode}" />
+                </Grid>
                 <Button Grid.Column="1"
                         Classes="dialog-secondary"
-                        MinWidth="112"
+                        MinWidth="116"
                         Content="{Binding RequestCodeLabel}"
                         Command="{Binding RequestPhoneCode}"
                         IsEnabled="{Binding CanRequestPhoneCode}" />
@@ -75,8 +154,7 @@
           </TabItem>
         </TabControl>
 
-        <TextBlock Classes="dialog-hint"
-                   TextWrapping="Wrap"
+        <TextBlock Classes="login-note"
                    Text="{Binding PrivacyNoteText}" />
 
         <Border Classes="dialog-callout" IsVisible="{Binding IsBusy}">
@@ -86,7 +164,7 @@
           </StackPanel>
         </Border>
 
-        <Border Classes="dialog-callout danger" IsVisible="{Binding HasError}">
+        <Border Classes="login-error" IsVisible="{Binding HasError}">
           <TextBlock Classes="dialog-danger-text"
                      TextWrapping="Wrap"
                      Text="{Binding Error}" />
