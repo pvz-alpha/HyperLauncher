@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
@@ -12,20 +14,29 @@ namespace HyperLauncher.Views.Pages;
 public partial class GameHomeView : UserControl
 {
     private static readonly TimeSpan ResizeSettle = TimeSpan.FromMilliseconds(120);
+    private static readonly TimeSpan VideoFadeInDuration = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan VideoFadeOutDuration = TimeSpan.FromMilliseconds(300);
 
     private const double BackgroundAspectRatio = 5d / 3d;
     private const double BackgroundOverscan = 1.027;
     private const double DecodeQualityMargin = 1.1;
 
     private readonly GameHomeViewModel? _model;
+    private readonly Control _footerArea;
+    private readonly Control _hotspotArea;
+    private readonly MediaRail _mediaRailArea;
 
     private IDisposable? _layoutWatch;
     private string? _openedVideoSource;
+    private int _presentationGeneration;
 
     public GameHomeView()
     {
         InitializeComponent();
 
+        _footerArea = FooterArea;
+        _hotspotArea = HotspotArea;
+        _mediaRailArea = MediaRailArea;
         _model = AppHost.Get<GameHomeViewModel>();
         Root.DataContext = _model;
     }
@@ -56,16 +67,21 @@ public partial class GameHomeView : UserControl
                 _model.ArtworkWidth = RequiredArtworkWidth(layout.bounds, layout.scaling);
             });
 
+        _model.PresentationChanging += OnPresentationChanging;
         _model.PresentationPrepared += OnPresentationPrepared;
         _model.Activator.Activate();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        Interlocked.Increment(ref _presentationGeneration);
         _layoutWatch?.Dispose();
         _layoutWatch = null;
         if (_model is not null)
+        {
+            _model.PresentationChanging -= OnPresentationChanging;
             _model.PresentationPrepared -= OnPresentationPrepared;
+        }
         SetContentMotion(hidden: false, animate: false);
 
         if (_model is not null)
@@ -81,12 +97,27 @@ public partial class GameHomeView : UserControl
         if (sender is not FfmpegVideoSurface player) return;
 
         _openedVideoSource = null;
+        SetVideoTransition(player, VideoFadeInDuration);
         SetVideoOpacityWithoutTransition(player, 0);
     }
 
     private void OnBackgroundVideoOpened(object? sender, EventArgs e)
     {
         if (sender is FfmpegVideoSurface player) _openedVideoSource = player.Source;
+    }
+
+    private void OnBackgroundVideoClosing(object? sender, EventArgs e)
+    {
+        if (sender is not FfmpegVideoSurface player) return;
+
+        if (Motion.IsReduced(_model?.IsMotionReduced ?? false))
+        {
+            SetVideoOpacityWithoutTransition(player, 0);
+            return;
+        }
+
+        SetVideoTransition(player, VideoFadeOutDuration);
+        player.Opacity = 0;
     }
 
     private void OnBackgroundVideoFirstFramePresented(object? sender, EventArgs e)
@@ -107,6 +138,7 @@ public partial class GameHomeView : UserControl
                 return;
             }
 
+            SetVideoTransition(player, VideoFadeInDuration);
             player.Opacity = 1;
         });
     }
@@ -136,6 +168,19 @@ public partial class GameHomeView : UserControl
         player.Transitions = transitions;
     }
 
+    private static void SetVideoTransition(FfmpegVideoSurface player, TimeSpan duration)
+    {
+        player.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = duration,
+                Easing = new SplineEasing(0.42, 0, 0.58, 1),
+            },
+        };
+    }
+
     private static bool VideoSourcesEqual(string? opened, string? current)
     {
         if (string.Equals(opened, current, StringComparison.Ordinal)) return true;
@@ -158,27 +203,35 @@ public partial class GameHomeView : UserControl
         return openedUri.Equals(currentUri);
     }
 
+    private void OnPresentationChanging(object? sender, EventArgs e)
+    {
+        Interlocked.Increment(ref _presentationGeneration);
+        _mediaRailArea.CloseFlyouts();
+        SetContentMotion(hidden: true, animate: false);
+    }
+
     private void OnPresentationPrepared(object? sender, EventArgs e)
     {
-        this.FindControl<BackgroundArt>("BackgroundArt")?.PrepareForGameSwitch();
-        this.FindControl<MediaRail>("MediaRailArea")?.CloseFlyouts();
-
+        var generation = Volatile.Read(ref _presentationGeneration);
         if (Motion.IsReduced(_model?.IsMotionReduced ?? false))
         {
             SetContentMotion(hidden: false, animate: false);
             return;
         }
 
-        // ViewModel 已先原子切换到目标游戏占位状态，同一 UI 回调内启动入场。
-        SetContentMotion(hidden: true, animate: false);
-        SetContentMotion(hidden: false, animate: true);
+        // 下一渲染拍再提交目标值，确保绑定刷新前隐藏起点已经生效。
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != Volatile.Read(ref _presentationGeneration)) return;
+            SetContentMotion(hidden: false, animate: true);
+        }, DispatcherPriority.Render);
     }
 
     private void SetContentMotion(bool hidden, bool animate)
     {
-        SetMotionState(this.FindControl<Control>("FooterArea"), 0, 20, hidden, animate);
-        SetMotionState(this.FindControl<Control>("HotspotArea"), 0, 20, hidden, animate);
-        SetMotionState(this.FindControl<Control>("MediaRailArea"), 20, 0, hidden, animate);
+        SetMotionState(_footerArea, 0, 20, hidden, animate);
+        SetMotionState(_hotspotArea, 0, 20, hidden, animate);
+        SetMotionState(_mediaRailArea, 20, 0, hidden, animate);
     }
 
     private static void SetMotionState(

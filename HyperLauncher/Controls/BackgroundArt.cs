@@ -36,7 +36,6 @@ public sealed class BackgroundArt : Control
 
     private static readonly TimeSpan CrossFadeDuration = TimeSpan.FromMilliseconds(400);
     private IImage? _outgoing;
-    private bool _suppressNextSourceTransition;
 
     static BackgroundArt()
     {
@@ -85,17 +84,6 @@ public sealed class BackgroundArt : Control
         set => SetValue(IsMotionReducedProperty, value);
     }
 
-    /// <summary>
-    /// 切换游戏时提交新背景，不让旧游戏的静态图参与下一次交叉淡出。
-    /// </summary>
-    public void PrepareForGameSwitch()
-    {
-        _outgoing = null;
-        _suppressNextSourceTransition = true;
-        SetFadeWithoutTransition(1);
-        InvalidateVisual();
-    }
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -126,7 +114,8 @@ public sealed class BackgroundArt : Control
 
         if (_outgoing is { } previous && progress < 1)
         {
-            Draw(context, previous, bounds, 1, 1 + (drift * (1 - progress)));
+            var opacity = Source is null ? 1 - progress : 1 - (0.2 * progress);
+            Draw(context, previous, bounds, opacity, 1 + (drift * (1 - progress)));
         }
 
         if (Source is { } current)
@@ -137,22 +126,6 @@ public sealed class BackgroundArt : Control
 
     private void OnSourceChanged(IImage? previous)
     {
-        if (_suppressNextSourceTransition)
-        {
-            _suppressNextSourceTransition = false;
-            _outgoing = null;
-            SetFadeWithoutTransition(1);
-            return;
-        }
-
-        // 空源表示正在切换游戏或等待首张图片，不能把上一游戏图留在 outgoing 中。
-        if (Source is null)
-        {
-            _outgoing = null;
-            SetFadeWithoutTransition(1);
-            return;
-        }
-
         _outgoing = previous;
 
         if (previous is null)
@@ -179,7 +152,7 @@ public sealed class BackgroundArt : Control
         {
             Property = FadeProperty,
             Duration = duration,
-            Easing = new SplineEasing(0.4, 0, 0.2, 1),
+            Easing = new SplineEasing(0.42, 0, 0.58, 1),
         },
     };
 

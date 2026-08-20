@@ -73,6 +73,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private const double CompactWidth = 1024;
 
     private static readonly TimeSpan RemoteBackgroundBudget = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan VideoHandoffDuration = TimeSpan.FromMilliseconds(300);
     private static readonly Uri EndfieldBackground =
         new("avares://HyperLauncher/Assets/Games/endfield/background.webp");
 
@@ -97,9 +98,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private string? _videoRemoteSource;
     private string? _videoCachedSource;
     private string? _availableVideoSource;
+    private IDisposable? _pendingVideoCommit;
+    private long _videoHandoffUntil;
     private int _videoCacheEpoch;
     private int _contentRequestGeneration;
     private int _artworkGeneration;
+
+    public event EventHandler? PresentationChanging;
 
     public event EventHandler? PresentationPrepared;
 
@@ -239,6 +244,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                     // 选择变化时立即推进目标身份，内容读取与控件入场并行进行。
                     requestedGame = game;
                     requestedAppCode = game?.AppCode ?? string.Empty;
+                    PresentationChanging?.Invoke(this, EventArgs.Empty);
                     PrepareGameSelection(game);
                     presentation.OnNext((game, null));
                     PresentationPrepared?.Invoke(this, EventArgs.Empty);
@@ -503,6 +509,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _mediaCache.Clearing -= OnMediaCacheClearing;
+        _pendingVideoCommit?.Dispose();
+        _pendingVideoCommit = null;
         _lifetime.Dispose();
         _decodeWidth.Dispose();
         Dashboard.Dispose();
@@ -527,15 +535,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Hotspot = HotspotContent.Empty;
 
         var images = content?.Images ?? LauncherImageSet.Empty;
-        var videoSource = images.BackgroundVideo?.AbsoluteUri;
-        if (!string.Equals(_videoRemoteSource, videoSource, StringComparison.Ordinal))
-        {
-            _videoRemoteSource = videoSource;
-            Volatile.Write(ref _videoCachedSource, null);
-            SetAvailableVideoSource(ResolveInitialVideoSource(videoSource));
-        }
-
-        HasVideo = videoSource is not null;
         HasBanners = images.VisibleBanners.Count > 0;
         HasNotices = HasAnnouncements(content);
 
@@ -545,21 +544,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private void PrepareGameSelection(Game? game)
     {
         Interlocked.Increment(ref _artworkGeneration);
+        _pendingVideoCommit?.Dispose();
+        _pendingVideoCommit = null;
+        BeginVideoHandoff();
 
         _appCode = game?.AppCode ?? string.Empty;
         _appliedContent = null;
-        _videoRemoteSource = null;
-        Volatile.Write(ref _videoCachedSource, null);
-        SetAvailableVideoSource(null);
-        HasVideo = false;
         Hotspot = HotspotContent.Empty;
         HasBanners = false;
         HasNotices = false;
         ReplaceMediaLinks(null);
-        Background = null;
-        Background = ArtworkCache.TryGetEmbedded(
-            EmbeddedBackground(game?.Theme),
-            ArtworkCache.Bucket(ArtworkWidth));
     }
 
     private static bool HasAnnouncements(MainContent? content)
@@ -598,7 +592,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     {
         var generation = Interlocked.Increment(ref _artworkGeneration);
         var images = content?.Images ?? LauncherImageSet.Empty;
-        var videoLoad = LoadVideoAsync(images.BackgroundVideo?.AbsoluteUri, cancellationToken);
+        var videoSource = images.BackgroundVideo?.AbsoluteUri;
         var hotspotLoad = Task.Run(
             () => BuildHotspotAsync(game, content, cancellationToken),
             cancellationToken);
@@ -637,7 +631,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (IsArtworkCurrent(generation, cancellationToken))
+                {
                     Background = background;
+                    StageVideoSource(videoSource, generation, cancellationToken);
+                }
             });
 
             ArtworkCache.LogDiagnostics($"{game?.AppCode ?? "none"}@{width}");
@@ -663,8 +660,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                     });
                 }
             }
-
-            await videoLoad;
 
         }
         catch (OperationCanceledException)
@@ -761,6 +756,70 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Trace.WriteLine($"[video-cache] lookup failed ({ex.GetType().Name}).");
             return remoteSource;
         }
+    }
+
+    private void StageVideoSource(
+        string? remoteSource,
+        int generation,
+        CancellationToken cancellationToken)
+    {
+        _pendingVideoCommit?.Dispose();
+        _pendingVideoCommit = null;
+
+        var sourceChanged = !string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal);
+        if (sourceChanged && ShowDynamicWallpaper && !string.IsNullOrWhiteSpace(_availableVideoSource))
+            BeginVideoHandoff();
+
+        var remaining = _videoHandoffUntil - Environment.TickCount64;
+        if (!string.IsNullOrWhiteSpace(remoteSource) && remaining > 0)
+        {
+            _pendingVideoCommit = DispatcherTimer.RunOnce(() =>
+            {
+                _pendingVideoCommit = null;
+                if (!IsArtworkCurrent(generation, cancellationToken)) return;
+
+                CommitVideoSource(remoteSource, cancellationToken);
+            }, TimeSpan.FromMilliseconds(remaining));
+            return;
+        }
+
+        CommitVideoSource(remoteSource, cancellationToken);
+    }
+
+    private void BeginVideoHandoff()
+    {
+        if (!ShowDynamicWallpaper || string.IsNullOrWhiteSpace(_availableVideoSource)) return;
+
+        // 退场要和页面切换同时开始，不能等目标背景下载/解码完成后才撤视频。
+        ClearVideoSource();
+        _videoHandoffUntil = Environment.TickCount64 + (long)VideoHandoffDuration.TotalMilliseconds;
+    }
+
+    private void CommitVideoSource(string? remoteSource, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(remoteSource))
+        {
+            ClearVideoSource();
+            return;
+        }
+
+        if (!string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal))
+        {
+            _videoRemoteSource = remoteSource;
+            Volatile.Write(ref _videoCachedSource, null);
+            SetAvailableVideoSource(ResolveInitialVideoSource(remoteSource));
+        }
+
+        HasVideo = true;
+        _ = LoadVideoAsync(remoteSource, cancellationToken);
+    }
+
+    private void ClearVideoSource()
+    {
+        _videoRemoteSource = null;
+        Volatile.Write(ref _videoCachedSource, null);
+        SetAvailableVideoSource(null);
+        HasVideo = false;
     }
 
     private async Task LoadVideoAsync(string? remoteSource, CancellationToken cancellationToken)

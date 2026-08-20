@@ -21,6 +21,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 {
     private const int BufferCount = 2;
     private const int MaxVideoDimension = 8192;
+    private static readonly TimeSpan CloseDelay = TimeSpan.FromMilliseconds(300);
 
     private static readonly Lock LibraryPathGate = new();
     private static int _libraryPathReady;
@@ -53,8 +54,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     public static readonly StyledProperty<Stretch> StretchProperty =
         AvaloniaProperty.Register<FfmpegVideoSurface, Stretch>(nameof(Stretch), Stretch.Uniform);
 
-    private readonly object[] _bufferGates = [new(), new()];
+    private readonly Lock[] _bufferGates = [new(), new()];
     private readonly FrameBuffer[] _buffers = [new(), new()];
+    private readonly Lock _playbackGate = new();
 
     // FFmpeg 解码状态（仅解码线程访问）。
     private AVFormatContext* _formatContext;
@@ -79,11 +81,15 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private readonly ManualResetEventSlim _loopGate = new(false);
 
     private string? _openedSource;
+    private IDisposable? _pendingClose;
+    private int _closeGeneration;
     private int _attached;
     private int _currentBuffer = -1;
     private int _firstFrameGeneration = -1;
     private int _mediaGeneration;
     private int _endedGeneration = -1;
+    private bool _requestedPreserveFrame;
+    private bool _isClosing;
     private bool _disposed;
 
     public FfmpegVideoSurface()
@@ -96,6 +102,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     public event EventHandler? MediaOpened;
 
     public event EventHandler? FirstFramePresented;
+
+    public event EventHandler? MediaClosing;
 
     public event EventHandler? MediaEnded;
 
@@ -150,7 +158,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         else if (change.Property == IsVisibleProperty)
         {
             if (!change.GetNewValue<bool>())
-                StopPlayback();
+                RequestPlaybackStop();
             else if (Volatile.Read(ref _attached) != 0 && !string.IsNullOrWhiteSpace(Source))
                 StartSource(Source);
         }
@@ -209,13 +217,14 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         if (string.IsNullOrWhiteSpace(source))
         {
-            StopPlayback();
+            RequestPlaybackStop();
             return;
         }
 
+        CancelPendingClose();
+
         if (!force &&
-            string.Equals(source, _openedSource, StringComparison.Ordinal) &&
-            _decodeThread is { IsAlive: true })
+            IsSourceActive(source))
         {
             Play();
             return;
@@ -227,42 +236,61 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (!hadFrame)
             MediaOpening?.Invoke(this, EventArgs.Empty);
 
-        QueuePlayback(source, preserveFrame: hadFrame);
+        QueuePlayback(source, preserveFrame: hadFrame, force);
     }
 
-    private void QueuePlayback(string? source, bool preserveFrame)
+    private void QueuePlayback(string? source, bool preserveFrame, bool force = false)
     {
-        var predecessor = _decodeThread;
-        var predecessorCancellation = _decodeCancellation;
-        var generation = Interlocked.Increment(ref _mediaGeneration);
-
-        predecessorCancellation?.Cancel();
-        _loopGate.Set();
-
-        var cancellation = new CancellationTokenSource();
-
-        _openedSource = source;
-        _decodeCancellation = cancellation;
-        Volatile.Write(ref _endedGeneration, -1);
-        Volatile.Write(ref _firstFrameGeneration, source is null ? -1 : generation);
-
-        // 停播必须立即撤下旧游戏的可见帧；原生缓冲仍由后台交接线程安全释放。
-        if (!preserveFrame)
-            ClearFrame();
-
-        var worker = new Thread(() => ReplacePlayback(
-            source,
-            preserveFrame,
-            generation,
-            cancellation.Token,
-            predecessor,
-            predecessorCancellation))
+        lock (_playbackGate)
         {
-            IsBackground = true,
-            Name = "FfmpegVideoSurfaceDecode",
-        };
-        _decodeThread = worker;
-        worker.Start();
+            var sameRequest = string.Equals(_openedSource, source, StringComparison.Ordinal);
+            var needsStrongerCleanup = source is null &&
+                                       _requestedPreserveFrame &&
+                                       !preserveFrame;
+
+            if (!force && sameRequest && !needsStrongerCleanup &&
+                (source is null || _decodeThread is { IsAlive: true }))
+            {
+                if (source is null && !preserveFrame)
+                    ClearFrame();
+                return;
+            }
+
+            var predecessor = _decodeThread;
+            var predecessorCancellation = _decodeCancellation;
+            var generation = Interlocked.Increment(ref _mediaGeneration);
+
+            predecessorCancellation?.Cancel();
+            _loopGate.Set();
+
+            var cancellation = new CancellationTokenSource();
+
+            _requestedPreserveFrame = preserveFrame;
+            _openedSource = source;
+            _decodeCancellation = cancellation;
+            Volatile.Write(ref _endedGeneration, -1);
+            Volatile.Write(ref _firstFrameGeneration, source is null ? -1 : generation);
+
+            // 原生缓冲仍由后台交接线程安全释放，可见帧只在退场结束后撤下。
+            if (!preserveFrame)
+                ClearFrame();
+
+            var worker = new Thread(() => ReplacePlayback(
+                source,
+                preserveFrame,
+                generation,
+                cancellation.Token,
+                predecessor,
+                predecessorCancellation))
+            {
+                IsBackground = true,
+                Name = "FfmpegVideoSurfaceDecode",
+            };
+            _decodeThread = worker;
+
+            // 在线程发布给后续请求前启动，避免新请求观察到尚未启动的前驱线程。
+            worker.Start();
+        }
     }
 
     private void ReplacePlayback(
@@ -307,8 +335,66 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void StopPlayback(bool preserveFrame = false)
     {
+        CancelPendingClose();
+
         // 解码线程和原生资源按请求顺序在后台交接，UI 线程不等待网络读取或解码退出。
         QueuePlayback(null, preserveFrame);
+    }
+
+    private void RequestPlaybackStop()
+    {
+        if (_disposed || Volatile.Read(ref _attached) == 0)
+        {
+            StopPlayback();
+            return;
+        }
+
+        if (_isClosing || IsStopRequested()) return;
+
+        if (Volatile.Read(ref _currentBuffer) < 0)
+        {
+            StopPlayback();
+            return;
+        }
+
+        _isClosing = true;
+        var generation = Interlocked.Increment(ref _closeGeneration);
+        MediaClosing?.Invoke(this, EventArgs.Empty);
+
+        // 事件处理器可能同步恢复或切换视频源，此时不再安排旧请求的停播。
+        if (!_isClosing || generation != Volatile.Read(ref _closeGeneration)) return;
+
+        _pendingClose = DispatcherTimer.RunOnce(() =>
+        {
+            _pendingClose = null;
+            if (!_isClosing || generation != Volatile.Read(ref _closeGeneration)) return;
+
+            _isClosing = false;
+            StopPlayback();
+        }, CloseDelay);
+    }
+
+    private void CancelPendingClose()
+    {
+        Interlocked.Increment(ref _closeGeneration);
+        _isClosing = false;
+        _pendingClose?.Dispose();
+        _pendingClose = null;
+    }
+
+    private bool IsSourceActive(string source)
+    {
+        lock (_playbackGate)
+        {
+            return string.Equals(source, _openedSource, StringComparison.Ordinal) &&
+                   _decodeThread is { IsAlive: true };
+        }
+    }
+
+    private bool IsStopRequested()
+    {
+        lock (_playbackGate)
+            return _openedSource is null;
     }
 
     private void ClearFrame()

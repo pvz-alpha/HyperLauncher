@@ -64,9 +64,9 @@
                               Stretch="UniformToFill"
                               Opacity="0"
                               IsHitTestVisible="False"
-                              IsVisible="{Binding ShowDynamicWallpaper}"
                               MediaOpening="OnBackgroundVideoOpening"
                               MediaOpened="OnBackgroundVideoOpened"
+                              MediaClosing="OnBackgroundVideoClosing"
                               FirstFramePresented="OnBackgroundVideoFirstFramePresented"
                               MediaFailed="OnBackgroundVideoFailed"
                               MediaEnded="OnBackgroundVideoEnded">
@@ -147,11 +147,13 @@
           <Transitions>
             <ThicknessTransition Property="Margin"
                                  Duration="0:0:0.3"
-                                 Easing="0.25,0.1,0.35,1" />
+                                 Easing="0.25,0.1,0.25,1" />
             <DoubleTransition Property="Opacity"
-                              Duration="0:0:0.3" />
+                              Duration="0:0:0.3"
+                              Easing="0.25,0.1,0.25,1" />
             <TransformOperationsTransition Property="RenderTransform"
-                                           Duration="0:0:0.3" />
+                                           Duration="0:0:0.3"
+                                           Easing="0.25,0.1,0.25,1" />
           </Transitions>
         </Grid.Transitions>
 
@@ -233,8 +235,12 @@
                            Margin="0,188,0,0">
       <controls:HotspotPanel.Transitions>
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+          <DoubleTransition Property="Opacity"
+                            Duration="0:0:0.3"
+                            Easing="0.25,0.1,0.25,1" />
+          <TransformOperationsTransition Property="RenderTransform"
+                                         Duration="0:0:0.3"
+                                         Easing="0.25,0.1,0.25,1" />
         </Transitions>
       </controls:HotspotPanel.Transitions>
     </controls:HotspotPanel>
@@ -242,8 +248,12 @@
     <controls:MediaRail Name="MediaRailArea">
       <controls:MediaRail.Transitions>
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+          <DoubleTransition Property="Opacity"
+                            Duration="0:0:0.3"
+                            Easing="0.25,0.1,0.25,1" />
+          <TransformOperationsTransition Property="RenderTransform"
+                                         Duration="0:0:0.3"
+                                         Easing="0.25,0.1,0.25,1" />
         </Transitions>
       </controls:MediaRail.Transitions>
     </controls:MediaRail>
