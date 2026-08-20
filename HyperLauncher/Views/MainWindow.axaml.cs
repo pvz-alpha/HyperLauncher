@@ -36,12 +36,6 @@ namespace HyperLauncher.Views
             var point = e.GetCurrentPoint(this);
             if (!point.Properties.IsLeftButtonPressed) return;
 
-            if (e.ClickCount == 2)
-            {
-                if (DataContext is MainViewModel vm) vm.ToggleImmersion.Execute().Subscribe();
-                return;
-            }
-
             BeginMoveDrag(e);
         }
     }

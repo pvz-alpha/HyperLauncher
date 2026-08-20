@@ -81,8 +81,8 @@
         <Border BorderBrush="{DynamicResource HlFocusRingBrush}"
                 BorderThickness="{DynamicResource HlFocusRingThickness}"
                 CornerRadius="{DynamicResource HlCornerRadiusMedium}"
-                AdornerLayer.IsClipEnabled="False"
-                Margin="-3" />
+                AdornerLayer.IsClipEnabled="True"
+                Margin="0" />
       </FocusAdornerTemplate>
     </Setter>
   </Style>
@@ -239,7 +239,7 @@
         <Border BorderBrush="{DynamicResource HlFocusRingBrush}"
                 BorderThickness="{DynamicResource HlFocusRingThickness}"
                 CornerRadius="{DynamicResource HlCornerRadiusPillSmall}"
-                AdornerLayer.IsClipEnabled="False"
+                AdornerLayer.IsClipEnabled="True"
                 Margin="1" />
       </FocusAdornerTemplate>
     </Setter>

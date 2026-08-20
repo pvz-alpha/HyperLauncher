@@ -289,7 +289,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _focusBeforeConfirm = null;
 
         if (restore is { Focusable: true, IsEffectivelyVisible: true })
-            restore.Focus(NavigationMethod.Tab);
+            restore.Focus(NavigationMethod.Pointer);
         else if (_current is not null)
             FocusInto(_modalLayer);
     }
@@ -400,11 +400,12 @@ public partial class DialogHost : UserControl, IDialogPlatform
                         continue;
                     }
 
-                    candidate.Focus(NavigationMethod.Tab);
+                    // 初始焦点只用于把键盘导航限制在弹层内，不应在鼠标打开弹窗时显示选择框。
+                    candidate.Focus(NavigationMethod.Pointer);
                     return;
                 }
 
-                (closeGlyph ?? layer).Focus(NavigationMethod.Tab);
+                (closeGlyph ?? layer).Focus(NavigationMethod.Pointer);
             },
             DispatcherPriority.Input);
     }
