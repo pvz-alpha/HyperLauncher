@@ -35,8 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 项目自带的 FFmpeg 原生库，按 .NET 运行时目录约定复制到 runtimes\win-x64\native。 -->
-    <Content Include="runtimes\win-x64\native\*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="runtimes\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
     <!-- 第三方许可证与声明，随编译产物分发。 -->
     <Content Include="Licenses\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
