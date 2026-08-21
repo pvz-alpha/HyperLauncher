@@ -3,6 +3,7 @@ using System.Globalization;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
+using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Games;
 using HyperSDK.Models;
@@ -89,8 +90,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         OpenGameSettings = ReactiveCommand.Create(() =>
             _dialogs.Show(AppDialog.GameSettings, CurrentUuid));
 
-        CheckGameComplete = ReactiveCommand.Create(
-            () => _dialogs.Show(AppDialog.IntegrityCheck, CurrentUuid),
+        CheckGameComplete = ReactiveCommand.CreateFromTask(
+            CheckIntegrityAsync,
             states.Select(ActionPolicy.IsInstalledAndIdle));
 
         AddDesktopShortcut = ReactiveCommand.CreateFromTask(
@@ -313,7 +314,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             ? display.Percent.ToString(CultureInfo.CurrentCulture) + "%"
             : null;
 
-        SubLine = ComposeSubLine(state, display, showsProgress);
+        SubLine = ComposeSubLine(state, showsProgress);
         IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
         Menu = channelProgress is { } active
             ? BuildChannelMenu(state, active)
@@ -363,23 +364,11 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         return entries;
     }
 
-    private string? ComposeSubLine(MainButtonState state, DownloadDisplay display, bool showsProgress)
+    private string? ComposeSubLine(MainButtonState state, bool showsProgress)
     {
-        if (showsProgress)
-        {
-            var parts = new List<string>(3);
-            if (display.ShowSpeed && display.SpeedText.Length > 0) parts.Add(display.SpeedText);
-            if (display.ShowEta && display.EtaText.Length > 0) parts.Add(display.EtaText);
-            if (display.ShowAmount && display.AmountText.Length > 0) parts.Add(display.AmountText);
-            if (parts.Count > 0) return string.Join(" · ", parts);
-        }
-
         if (!string.IsNullOrWhiteSpace(_presentation.SubTip)) return _presentation.SubTip;
 
-        if (display.IsActive && display.ShowAmount && display.AmountText.Length > 0)
-        {
-            return display.AmountText;
-        }
+        if (showsProgress) return null;
 
         if (ActionPolicy.IsInstalled(state) && CurrentUuid.Length > 0)
         {
@@ -388,6 +377,16 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         }
 
         return null;
+    }
+
+    private async Task CheckIntegrityAsync()
+    {
+        var uuid = CurrentUuid;
+        if (uuid.Length == 0) return;
+
+        var report = await _action.CheckGameCompleteAsync(uuid).ConfigureAwait(true);
+        if (report is not null)
+            _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(uuid, Report: report));
     }
 
     private IReadOnlyList<ActionMenuEntry> BuildMenu(MainButtonState state)

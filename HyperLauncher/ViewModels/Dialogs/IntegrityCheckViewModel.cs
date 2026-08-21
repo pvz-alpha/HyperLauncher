@@ -4,6 +4,7 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
+using HyperSDK.Orchestration;
 using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
@@ -13,22 +14,22 @@ public sealed record FileIssue(string Path, string Reason);
 public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 {
     private readonly IIntegrityService _integrity;
-    private readonly IGameActionService _actions;
     private readonly IGameRegistry _registry;
     private readonly IToastService _toasts;
     private readonly string _uuid;
     private readonly bool _repairWhenDamaged;
 
     private CancellationTokenSource? _run;
-    private IntegrityReport? _report;
+    private readonly IntegrityReport? _report;
     private long _filesDone;
     private long _filesTotal;
     private bool _running;
+    private bool _repairPromptStarted;
+
     public IntegrityCheckViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
         IIntegrityService integrity,
-        IGameActionService actions,
         IGameSelectionService selection,
         IGameRegistry registry,
         IToastService toasts,
@@ -36,17 +37,19 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         : base(dialogs, localization)
     {
         _integrity = integrity;
-        _actions = actions;
         _registry = registry;
         _toasts = toasts;
         _uuid = request?.Uuid ?? selection.CurrentGame?.Uuid ?? "";
         _repairWhenDamaged = request?.RepairWhenDamaged ?? false;
+        _report = request?.Report;
 
-        GameName = selection.CurrentGame?.DisplayName ?? selection.CurrentGame?.GameName ?? "";
+        var selected = selection.CurrentGame?.Uuid == _uuid ? selection.CurrentGame : null;
+        GameName = selected?.DisplayName ?? selected?.GameName ?? _uuid;
 
-        Start = ReactiveCommand.CreateFromTask(VerifyAsync);
         Cancel = ReactiveCommand.Create(Stop);
         RepairNow = ReactiveCommand.CreateFromTask(RepairAsync);
+
+        PopulateIssues();
     }
 
     public IntegrityCheckViewModel()
@@ -54,7 +57,6 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<IDialogService>(),
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IIntegrityService>(),
-            AppHost.GetForDesign<IGameActionService>(),
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<IGameRegistry>(),
             AppHost.GetForDesign<IToastService>())
@@ -77,16 +79,13 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             this.RaiseAndSetIfChanged(ref _running, value);
             this.RaisePropertyChanged(nameof(IsIdle));
             this.RaisePropertyChanged(nameof(AllowLightDismiss));
+            this.RaisePropertyChanged(nameof(ShowRepair));
+            this.RaisePropertyChanged(nameof(ShowHealthyClose));
+            this.RaisePropertyChanged(nameof(ShowDamagedClose));
         }
     }
 
     public bool IsIdle => !_running;
-
-    public bool IsRepairing
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
 
     public double Ratio
     {
@@ -103,15 +102,19 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             CultureInfo.CurrentCulture,
             $"{_filesDone:N0} / {_filesTotal:N0}");
 
-    public string PhaseLabel => S["download.checking_game_complete"];
+    public string PhaseLabel => RepairLabel;
 
-    public string ProgressLabel => S["gamesetting.files_checked"];
-
-    public bool HasReport => _report is not null;
+    public string ProgressLabel => S["gamesetting.repair_size"];
 
     public bool IsHealthy => _report?.IsHealthy == true;
 
     public bool IsDamaged => _report is not null && !_report.IsHealthy;
+
+    public bool ShowRepair => IsDamaged && IsIdle;
+
+    public bool ShowHealthyClose => IsHealthy && IsIdle;
+
+    public bool ShowDamagedClose => IsDamaged && IsIdle;
 
     public string HealthyText => S["game.current_game_file_latest_version"];
 
@@ -127,15 +130,11 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     public ObservableCollection<FileIssue> Issues { get; } = [];
 
-    public string StartLabel => S["mainBtn.checkGameComplete"];
-
     public string CancelLabel => S["gameresource.cancel"];
 
     public string RepairLabel => S["game.start_repair"];
 
     public string CloseLabel => S["common.ok"];
-
-    public ReactiveCommand<RxVoid, RxVoid> Start { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> Cancel { get; }
 
@@ -143,7 +142,6 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
-        Start.ThrownExceptions,
         Cancel.ThrownExceptions,
         RepairNow.ThrownExceptions,
     ];
@@ -152,66 +150,31 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
     {
         new ActionDisposable(Stop).DisposeWith(disposables);
 
-        _actions.Progress
-            .Subscribe(state =>
-            {
-                if (state is { } value) OnProgress(value);
-            })
-            .DisposeWith(disposables);
+        if (!_repairWhenDamaged || !IsDamaged || _repairPromptStarted) return;
 
-        Start.Execute().Subscribe(static _ => { }, static _ => { }).DisposeWith(disposables);
+        _repairPromptStarted = true;
+        RepairNow.Execute().Subscribe(static _ => { }, static _ => { }).DisposeWith(disposables);
     }
 
     public void Dispose() => Stop();
 
-    private async Task VerifyAsync()
+    private void PopulateIssues()
     {
-        if (IsRunning || string.IsNullOrEmpty(_uuid)) return;
-
-        Stop();
-        _run = new CancellationTokenSource();
-        var token = _run.Token;
-
-        _report = null;
         Issues.Clear();
-        Ratio = 0;
-        _filesDone = 0;
-        _filesTotal = 0;
-        RaiseResult();
-        IsRunning = true;
+        if (_report is null) return;
 
-        try
-        {
-            var report = await _actions.CheckGameCompleteAsync(_uuid, token).ConfigureAwait(true);
-            if (report is null) return;
-
-            _report = report;
-
-            foreach (var path in _report.Missing) Issues.Add(new FileIssue(path, Tr("gamesetting.file_missing")));
-            foreach (var path in _report.Corrupt) Issues.Add(new FileIssue(path, Tr("gamesetting.file_corrupt")));
-
-            Ratio = 1;
-        }
-        catch (OperationCanceledException)
-        {
-
-        }
-        finally
-        {
-            IsRunning = false;
-            RaiseResult();
-        }
-
-        if (_repairWhenDamaged && IsDamaged) await RepairAsync().ConfigureAwait(true);
+        foreach (var path in _report.Missing) Issues.Add(new FileIssue(path, Tr("gamesetting.file_missing")));
+        foreach (var path in _report.Corrupt) Issues.Add(new FileIssue(path, Tr("gamesetting.file_corrupt")));
     }
 
     private void OnProgress(DownloadState state)
     {
-        if (state.Progress is not { } progress) return;
+        if (state.Progress is null) return;
 
-        _filesDone = progress.Value;
-        _filesTotal = progress.To;
-        Ratio = progress.Ratio;
+        var display = ProgressDisplay.Resolve(state);
+        _filesDone = display.Value;
+        _filesTotal = display.Total;
+        Ratio = display.Ratio;
 
         this.RaisePropertyChanged(nameof(ProgressText));
         this.RaisePropertyChanged(nameof(PercentText));
@@ -219,7 +182,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 
     private async Task RepairAsync()
     {
-        if (_report is null || _report.IsHealthy || IsRepairing) return;
+        if (_report is null || _report.IsHealthy || IsRunning) return;
 
         var confirmed = await Dialogs.ConfirmAsync(
             RepairLabel,
@@ -236,7 +199,6 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         Stop();
         _run = new CancellationTokenSource();
 
-        IsRepairing = true;
         IsRunning = true;
         Ratio = 0;
 
@@ -256,9 +218,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         }
         finally
         {
-            IsRepairing = false;
             IsRunning = false;
-            RaiseResult();
         }
     }
 
@@ -269,14 +229,4 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         _run = null;
     }
 
-    private void RaiseResult()
-    {
-        this.RaisePropertyChanged(nameof(HasReport));
-        this.RaisePropertyChanged(nameof(IsHealthy));
-        this.RaisePropertyChanged(nameof(IsDamaged));
-        this.RaisePropertyChanged(nameof(FilesCheckedText));
-        this.RaisePropertyChanged(nameof(RepairSizeText));
-        this.RaisePropertyChanged(nameof(ProgressText));
-        this.RaisePropertyChanged(nameof(PercentText));
-    }
 }

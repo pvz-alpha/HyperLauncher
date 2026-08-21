@@ -9,7 +9,10 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-public sealed record IntegrityCheckRequest(string Uuid, bool RepairWhenDamaged = false);
+public sealed record IntegrityCheckRequest(
+    string Uuid,
+    IntegrityReport Report,
+    bool RepairWhenDamaged = false);
 
 public sealed class GameSettingsViewModel : DialogViewModelBase
 {
@@ -70,8 +73,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
         ChangeInstallPath = ReactiveCommand.CreateFromTask(ChangeInstallPathAsync);
         OpenInstallFolder = ReactiveCommand.Create(() => _platform.OpenFolder(_installPath ?? ""));
-        Verify = ReactiveCommand.Create(() =>
-            Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_uuid)));
+        Verify = ReactiveCommand.CreateFromTask(VerifyAsync);
         Repair = ReactiveCommand.CreateFromTask(RepairAsync);
         CreateShortcut = ReactiveCommand.CreateFromTask(CreateShortcutAsync);
         Uninstall = ReactiveCommand.CreateFromTask(UninstallAsync);
@@ -544,18 +546,22 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private async Task RepairAsync()
     {
-        var confirmed = await Dialogs.ConfirmAsync(
-            Tr("game.one_click_repair_reminder"),
-            DestructiveMessage.Compose(
-                Tr("game.scan_currently_installed_game_performed_confirm_missing"),
-                (LocationHeader, InstallPath),
-                (SizeOnDiskLabel, SizeOnDiskText)),
-            Tr("game.start_repair"),
-            Tr("gameresource.cancel")).ConfigureAwait(true);
+        RequestClose();
+        var report = await _actions.CheckGameCompleteAsync(_uuid).ConfigureAwait(true);
+        if (report is not null)
+        {
+            Dialogs.Show(
+                AppDialog.IntegrityCheck,
+                new IntegrityCheckRequest(_uuid, RepairWhenDamaged: true, Report: report));
+        }
+    }
 
-        if (!confirmed) return;
-
-        Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_uuid, RepairWhenDamaged: true));
+    private async Task VerifyAsync()
+    {
+        RequestClose();
+        var report = await _actions.CheckGameCompleteAsync(_uuid).ConfigureAwait(true);
+        if (report is not null)
+            Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_uuid, Report: report));
     }
 
     private async Task CreateShortcutAsync()

@@ -419,6 +419,7 @@ public static class L
         public const string FileCorrupt = "gamesetting.file_corrupt";
         public const string FileMissing = "gamesetting.file_missing";
         public const string FilesChecked = "gamesetting.files_checked";
+        public const string FilesCheckedCount = "gamesetting.files_checked_count";
         public const string FilesToReplace = "gamesetting.files_to_replace";
         public const string GameLogs = "gamesetting.game_logs";
         public const string GameResource = "gamesetting.game_resource";
@@ -769,6 +770,7 @@ public static class L
         public const string Empty = "message.empty";
         public const string MarkAllRead = "message.mark_all_read";
         public const string Open = "message.open";
+        public const string UnreadCount = "message.unread_count";
     }
 
     public static class Microcode

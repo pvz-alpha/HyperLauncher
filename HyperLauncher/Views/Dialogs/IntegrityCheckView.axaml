@@ -83,13 +83,17 @@
                 Command="{Binding Cancel}"
                 IsVisible="{Binding IsRunning}" />
         <Button Classes="dialog-secondary"
-                Content="{Binding StartLabel}"
-                Command="{Binding Start}"
-                IsVisible="{Binding IsIdle}" />
+                Content="{Binding CloseLabel}"
+                Command="{Binding CloseCommand}"
+                IsVisible="{Binding ShowDamagedClose}" />
         <Button Classes="dialog-primary"
                 Content="{Binding RepairLabel}"
                 Command="{Binding RepairNow}"
-                IsVisible="{Binding IsDamaged}" />
+                IsVisible="{Binding ShowRepair}" />
+        <Button Classes="dialog-primary"
+                Content="{Binding CloseLabel}"
+                Command="{Binding CloseCommand}"
+                IsVisible="{Binding ShowHealthyClose}" />
       </StackPanel>
     </dlg:DialogFrame.Footer>
   </dlg:DialogFrame>

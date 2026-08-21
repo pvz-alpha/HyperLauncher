@@ -481,7 +481,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
             _dialogs,
             _localization,
             Resolve<IIntegrityService>(),
-            Resolve<IGameActionService>(),
             Resolve<IGameSelectionService>(),
             Resolve<IGameRegistry>(),
             Resolve<IToastService>(),
@@ -499,7 +498,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
     private static IntegrityCheckRequest? AsIntegrityRequest(object? parameter) => parameter switch
     {
         IntegrityCheckRequest request => request,
-        string uuid when uuid.Length > 0 => new IntegrityCheckRequest(uuid),
         _ => null,
     };
 
