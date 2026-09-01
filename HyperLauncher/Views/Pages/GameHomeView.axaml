@@ -490,8 +490,8 @@
                                           IsMotionReduced="{Binding IsMotionReduced}"
                                           Command="{Binding Action.Primary}"
                                           ToolTip.Tip="{Binding Action.Tooltip}"
-                                          PointerEntered="OnMainActionPointerEntered"
-                                          PointerExited="OnMainActionPointerExited" />
+                                          PrimaryPointerEntered="OnMainActionPointerEntered"
+                                          PrimaryPointerExited="OnMainActionPointerExited" />
             <Popup Name="MainDownloadProgressPopup"
                    PlacementTarget="{Binding #MainActionButton}"
                    Placement="Top"

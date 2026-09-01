@@ -37,7 +37,7 @@
                      FontFamily="{DynamicResource HlFontFamilyNumeric}"
                      FontSize="18"
                      FontWeight="Bold"
-                     Foreground="{DynamicResource HlAccentBrush}" />
+                     Foreground="{Binding AccentBrush}" />
           <TextBlock Text="{Binding AmountText}"
                      IsVisible="{Binding ShowAmount}"
                      FontSize="12"
@@ -51,7 +51,7 @@
                 ClipToBounds="True">
           <controls:ActionProgressFill Ratio="{Binding Ratio}"
                                        IsIndeterminate="{Binding IsIndeterminate}"
-                                       Fill="{DynamicResource HlAccentBrush}"
+                                       Fill="{Binding AccentBrush}"
                                        CornerRadius="{DynamicResource HlCornerRadiusProgress}" />
         </Border>
 

@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -75,6 +76,13 @@ public class PrimaryActionButton : TemplatedControl
 
     private double _pillMinWidth;
     private double _subLineMaxWidth;
+    private ActionPillButton? _pill;
+
+    /// <summary>内部主操作区域进入，用于让外部下载浮窗避开相邻菜单按钮。</summary>
+    public event EventHandler<PointerEventArgs>? PrimaryPointerEntered;
+
+    /// <summary>内部主操作区域离开。</summary>
+    public event EventHandler<PointerEventArgs>? PrimaryPointerExited;
 
     public PrimaryActionButton()
     {
@@ -189,6 +197,18 @@ public class PrimaryActionButton : TemplatedControl
 
     protected override Type StyleKeyOverride => typeof(PrimaryActionButton);
 
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        DetachPillEvents();
+        base.OnApplyTemplate(e);
+
+        _pill = e.NameScope.Find("PART_Pill") as ActionPillButton;
+        if (_pill is null) return;
+
+        _pill.PointerEntered += OnPillPointerEntered;
+        _pill.PointerExited += OnPillPointerExited;
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -218,6 +238,20 @@ public class PrimaryActionButton : TemplatedControl
 
     private void UpdateSubLinePseudoClass(string? subLine) =>
         PseudoClasses.Set(":subline", !string.IsNullOrWhiteSpace(subLine));
+
+    private void OnPillPointerEntered(object? sender, PointerEventArgs e) =>
+        PrimaryPointerEntered?.Invoke(this, e);
+
+    private void OnPillPointerExited(object? sender, PointerEventArgs e) =>
+        PrimaryPointerExited?.Invoke(this, e);
+
+    private void DetachPillEvents()
+    {
+        if (_pill is null) return;
+        _pill.PointerEntered -= OnPillPointerEntered;
+        _pill.PointerExited -= OnPillPointerExited;
+        _pill = null;
+    }
 }
 
 public class ActionPillButton : Button

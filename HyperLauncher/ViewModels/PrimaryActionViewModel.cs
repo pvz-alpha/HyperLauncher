@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Avalonia.Media;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
@@ -26,6 +27,7 @@ public sealed record DownloadCardModel
     public string AmountText { get; init; } = "";
     public string SpeedText { get; init; } = "";
     public string EtaText { get; init; } = "";
+    public IBrush AccentBrush { get; init; } = Brushes.White;
     public double Ratio { get; init; }
     public bool IsIndeterminate { get; init; }
     public bool ShowAmount { get; init; }
@@ -343,7 +345,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<ActionMenuEntry> Menu
     {
         get => _menu;
-        private set => this.RaiseAndSetIfChanged(ref _menu, value);
+        private set
+        {
+            // 高频进度刷新不应重建内容相同的 MenuFlyout，否则打开的菜单会被立即关闭。
+            if (_menu.Count == value.Count && _menu.SequenceEqual(value)) return;
+            this.RaiseAndSetIfChanged(ref _menu, value);
+        }
     }
 
     public string MenuTooltip => _localization["mainBtn.gameSettings"];
@@ -440,7 +447,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 showsCard,
                 display,
                 _preDownloadPresentation.TextNormal,
-                _game?.DisplayName ?? _game?.GameName));
+                _game?.DisplayName ?? _game?.GameName,
+                _game?.Theme));
 
         PreDownloadButton = button;
         _preDownloadStateChanges.OnNext(button.State);
@@ -495,7 +503,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             showsProgress,
             display,
             Label,
-            _game?.DisplayName ?? _game?.GameName);
+            _game?.DisplayName ?? _game?.GameName,
+            _game?.Theme);
         ProgressCardChanged?.Invoke(this, EventArgs.Empty);
 
         SubLine = ComposeSubLine(state, showsProgress);
@@ -509,7 +518,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         bool isActive,
         DownloadDisplay display,
         string? title,
-        string? subtitle)
+        string? subtitle,
+        GameTheme? theme = null)
     {
         if (!isActive) return DownloadCardModel.Hidden;
 
@@ -527,6 +537,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             ShowAmount = display.ShowAmount,
             ShowSpeed = display.ShowSpeed,
             ShowEta = display.ShowEta,
+            AccentBrush = GameArtwork.Accent(theme),
         };
     }
 
@@ -654,16 +665,11 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private Task InvokePrimaryAsync()
     {
-        if (IsChannelOperation)
-        {
-            return State == MainButtonState.DownloadPaused
-                ? Task.Run(() => _channels.ResumeAsync(CurrentUuid))
-                : Task.CompletedTask;
-        }
-
         return State switch
         {
-            MainButtonState.DownloadPaused => _action.ResumeAsync(),
+            MainButtonState.Downloading or MainButtonState.QueuingDownload => PauseCurrentAsync(),
+            MainButtonState.DownloadPaused => ResumeCurrentAsync(),
+            _ when IsChannelOperation => Task.CompletedTask,
             _ => _action.InvokeAsync(),
         };
     }
@@ -785,6 +791,8 @@ public static class ActionPolicy
         MainButtonState.UpdateGame or
         MainButtonState.StartGame or
         MainButtonState.ContinueDownload or
+        MainButtonState.Downloading or
+        MainButtonState.QueuingDownload or
         MainButtonState.DownloadPaused or
         MainButtonState.DownloadExcept or
         MainButtonState.NeedLogin or
