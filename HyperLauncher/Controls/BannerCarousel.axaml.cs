@@ -9,6 +9,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>主页轮播图视图，只负责把轮播 ViewModel 投影为水平滑动视觉。</summary>
 public partial class BannerCarousel : UserControl
 {
     private readonly MultipleDisposable _windowHooks = new();

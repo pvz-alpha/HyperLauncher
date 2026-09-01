@@ -8,6 +8,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
+/// <summary>启动器全局设置、缓存统计和开机启动同步的对话框状态。</summary>
 public sealed class LauncherSettingsViewModel : DialogViewModelBase
 {
     private const long BytesPerMegabyte = 1024L * 1024L;

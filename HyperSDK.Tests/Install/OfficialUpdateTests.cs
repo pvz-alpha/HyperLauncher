@@ -27,6 +27,10 @@ public sealed class OfficialUpdateTests
         var archive = Convert.FromBase64String(AesArchiveBase64);
         var archivePath = Path.Combine(sourceRoot, "patch.zip.001");
         await File.WriteAllBytesAsync(archivePath, archive);
+        var preDownloadRoot = Path.Combine(fixture.Root, "predownload");
+        var preDownloadPayload = InstallPaths.PayloadDirectory(preDownloadRoot);
+        Directory.CreateDirectory(preDownloadPayload);
+        await File.WriteAllBytesAsync(Path.Combine(preDownloadPayload, "patch.zip.001"), archive);
         var expected = Encoding.UTF8.GetBytes("HyperLauncher official v2 archive probe.\n");
         var expectedMd5 = Convert.ToHexStringLower(MD5.HashData(expected));
 
@@ -73,6 +77,9 @@ public sealed class OfficialUpdateTests
             TargetManifest = target,
             TargetVersion = "2.0.0",
             FileUrlPrefix = new Uri(sourceRoot + Path.DirectorySeparatorChar),
+            PreDownloadStagingRoot = preDownloadRoot,
+            PreDownloadSourceVersion = "1.0.0",
+            PreDownloadTargetVersion = "2.0.0",
             OfficialPatch = new OfficialPatchPackage
             {
                 SourceVersion = "1.0.0",
@@ -83,7 +90,7 @@ public sealed class OfficialUpdateTests
                 [
                     new OfficialArchivePart
                     {
-                        Url = new Uri(archivePath),
+                        Url = new Uri(Path.Combine(sourceRoot, "formal-package-must-not-download.zip.001")),
                         FileName = "patch.zip.001",
                         Size = archive.Length,
                         Md5 = Convert.ToHexStringLower(MD5.HashData(archive)),
@@ -98,6 +105,35 @@ public sealed class OfficialUpdateTests
         Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(installRoot, "payload.txt")));
         Assert.Equal("2.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
         Assert.False(File.Exists(InstallPaths.JournalFile(installRoot)));
+        Assert.False(Directory.Exists(preDownloadRoot));
+    }
+
+    [Fact]
+    public void OfficialPreDownloadReuseRequiresMatchingSourceAndTargetVersions()
+    {
+        var package = new OfficialPatchPackage
+        {
+            SourceVersion = "1.4.4",
+            TargetVersion = "1.5.3",
+            Password = "published-password",
+            Parts = [],
+        };
+        var request = new UpdateRequest
+        {
+            InstallRoot = "C:\\game",
+            TargetManifest = ManifestParser.FromFiles([]),
+            TargetVersion = "1.5.3",
+            FileUrlPrefix = new Uri("https://cdn.example.invalid/files/"),
+            PreDownloadStagingRoot = "C:\\cache",
+            PreDownloadSourceVersion = "1.4.4",
+            PreDownloadTargetVersion = "1.5.3",
+        };
+
+        Assert.True(GameInstaller.CanReusePreDownload(request, package));
+        Assert.False(GameInstaller.CanReusePreDownload(
+            request with { PreDownloadSourceVersion = "1.3.3" }, package));
+        Assert.False(GameInstaller.CanReusePreDownload(
+            request with { PreDownloadTargetVersion = "1.4.4" }, package));
     }
 
     [Fact]

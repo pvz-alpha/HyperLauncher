@@ -9,6 +9,7 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -25,15 +26,18 @@ public sealed record HomeStrings(
     string CloseDashboard)
 {
     public static HomeStrings From(ILocalizationService localization) => new(
-        localization["home.wallpaper_dynamic"],  
-        localization["home.wallpaper_static"],   
-        localization["home.no_content"],         
-        localization["home.no_content_hint"],    
+        localization["home.wallpaper_dynamic"],
+        localization["home.wallpaper_static"],
+        localization["home.no_content"],
+        localization["home.no_content_hint"],
         localization["home.hotspot_open"],
         localization["dashboard.open_character_dashboard"],
         localization["dashboard.close_character_dashboard"]);
 }
 
+/// <summary>
+/// 主页单个热点的已解析素材与跳转信息；缺少素材时由布尔属性驱动相应部分隐藏。
+/// </summary>
 public sealed class HotspotContent
 {
     public static readonly HotspotContent Empty = new();
@@ -67,9 +71,11 @@ public sealed class HotspotContent
     public bool HasTextButton => HasLink && !HasButtonArt;
 }
 
+/// <summary>
+/// 游戏主页的状态协调器，负责将当前游戏、远程内容、媒体缓存和用户设置汇总为可绑定的显示状态。
+/// </summary>
 public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 {
-
     private const double CompactWidth = 1024;
 
     private static readonly TimeSpan RemoteBackgroundBudget = TimeSpan.FromMilliseconds(200);
@@ -83,14 +89,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private static readonly Uri PopucomBackground =
         new("avares://HyperLauncher/Assets/Games/popucom/background.webp");
 
-    private readonly IContentService _content;
-    private readonly MediaFileCache _mediaCache;
-    private readonly IGameRegistry _registry;
-    private readonly ISettingsService _settings;
-    private readonly ILocalizationService _localization;
-    private readonly ITelemetry _telemetry;
+    // 设计器使用无参构造器，运行时构造器始终会覆盖这些占位值。
+    private readonly IContentService _content = null!;
+    private readonly MediaFileCache _mediaCache = null!;
+    private readonly IGameRegistry _registry = null!;
+    private readonly ISettingsService _settings = null!;
+    private readonly ILocalizationService _localization = null!;
+    private readonly ITelemetry _telemetry = null!;
 
-    private readonly StateSignal<int> _decodeWidth;
+    private readonly StateSignal<int> _decodeWidth = new(ArtworkCache.Bucket(1440));
     private readonly MultipleDisposable _lifetime = new();
 
     private string _appCode = string.Empty;
@@ -104,9 +111,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private int _contentRequestGeneration;
     private int _artworkGeneration;
 
+    /// <summary>选择目标游戏后、清空旧内容前触发，视图据此关闭浮窗并设置入场起点。</summary>
     public event EventHandler? PresentationChanging;
 
+    /// <summary>目标游戏身份已切换后触发，不等待网络内容以保持切换响应。</summary>
     public event EventHandler? PresentationPrepared;
+
+    [DesignOnly(true)]
+    public GameHomeViewModel()
+    {
+    }
 
     public GameHomeViewModel(
         IContentService content,
@@ -296,10 +310,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(DashboardToggleLabel));
         }
-    }
+    } = null!;
 
     public IImage? Background
     {
@@ -320,6 +335,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsMediaRailVisible));
             this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
@@ -335,6 +351,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
             this.RaisePropertyChanged(nameof(DashboardToggleLabel));
@@ -349,15 +366,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public Thickness FooterMargin => new(0, 0, 0, IsDashboardOpen ? 52 : 0);
 
-    public DashboardViewModel Dashboard { get; }
+    public DashboardViewModel Dashboard { get; } = null!;
 
-    public PrimaryActionViewModel Action { get; }
+    public PrimaryActionViewModel Action { get; } = null!;
 
     public bool HasVideo
     {
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
@@ -373,6 +391,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
@@ -382,10 +401,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public bool IsMotionReduced
     {
         get;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref field, value);
-        }
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public bool HasBanners
@@ -393,6 +409,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             RaiseFooterChanged();
         }
@@ -403,6 +420,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             RaiseFooterChanged();
         }
@@ -419,6 +437,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         get;
         private set
         {
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowBanners));
         }
@@ -431,6 +450,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (double.IsNaN(value) || value <= 0) return;
 
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             IsCompact = value < CompactWidth;
         }
@@ -443,20 +463,21 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (double.IsNaN(value) || value <= 0) return;
 
+            if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             _decodeWidth.OnNext(ArtworkCache.Bucket(value));
         }
     } = 1440;
 
-    public ReactiveCommand<RxVoid, RxVoid> UseDynamicWallpaper { get; }
+    public ReactiveCommand<RxVoid, RxVoid> UseDynamicWallpaper { get; } = null!;
 
-    public ReactiveCommand<RxVoid, RxVoid> UseStaticWallpaper { get; }
+    public ReactiveCommand<RxVoid, RxVoid> UseStaticWallpaper { get; } = null!;
 
-    public ReactiveCommand<string?, RxVoid> OpenLink { get; }
+    public ReactiveCommand<string?, RxVoid> OpenLink { get; } = null!;
 
-    public ReactiveCommand<RxVoid, RxVoid> OpenHotspot { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenHotspot { get; } = null!;
 
-    public ReactiveCommand<RxVoid, RxVoid> ToggleDashboard { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ToggleDashboard { get; } = null!;
 
     public bool TryUseCachedVideoAtLoopBoundary()
     {

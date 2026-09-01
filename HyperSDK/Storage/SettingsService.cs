@@ -1,11 +1,13 @@
-using System.Text.Json;
-using ReactiveUI.Primitives;
-using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
+using ReactiveUI.Primitives.Signals;
+using System.Text.Json;
 
 namespace HyperSDK.Storage;
 
+/// <summary>
+/// 启动器与游戏设置的单写入者。内存快照先发布、磁盘写入经防抖和原子替换提交，读取损坏文件会隔离而不覆盖。
+/// </summary>
 public sealed class SettingsService : ISettingsService, IDisposable
 {
 

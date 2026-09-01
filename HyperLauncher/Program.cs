@@ -1,52 +1,50 @@
 using Avalonia;
+using Avalonia.Controls;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
 
-namespace HyperLauncher
+namespace HyperLauncher;
+
+internal sealed class Program
 {
-    internal sealed class Program
+
+    internal static SingleInstanceGuard? Guard { get; private set; }
+
+    internal static BootstrapContext Bootstrap { get; private set; } = LauncherBootstrap.Create();
+
+    [STAThread]
+    public static int Main(string[] args)
     {
-
-        internal static SingleInstanceGuard? Guard { get; private set; }
-
-        internal static BootstrapContext Bootstrap { get; private set; } = LauncherBootstrap.Create();
-
-        [STAThread]
-        public static int Main(string[] args)
+        var guard = new SingleInstanceGuard(Bootstrap);
+        if (!guard.IsPrimary)
         {
-            Bootstrap = LauncherBootstrap.Create();
-
-            var guard = new SingleInstanceGuard(Bootstrap);
-            if (!guard.IsPrimary)
-            {
-                guard.SignalPrimaryAsync(Environment.CommandLine).GetAwaiter().GetResult();
-                guard.Dispose();
-                return 0;
-            }
-
-            Guard = guard;
-
-            try
-            {
-                BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-            }
-            finally
-            {
-                guard.Dispose();
-            }
-
+            guard.SignalPrimaryAsync(Environment.CommandLine).GetAwaiter().GetResult();
+            guard.Dispose();
             return 0;
         }
 
-        public static AppBuilder BuildAvaloniaApp()
-            => AppBuilder.Configure<App>()
-                .UsePlatformDetect()
-#if DEBUG
-                .WithDeveloperTools(_ => { })
-#endif
-                .WithInterFont()
-                .LogToTrace()
-                .UseReactiveUI(_ => { });
+        Guard = guard;
+
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        finally
+        {
+            guard.Dispose();
+        }
+
+        return 0;
     }
+
+    public static AppBuilder BuildAvaloniaApp()
+        => AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+#if DEBUG
+            .WithDeveloperTools(_ => { })
+#endif
+            .WithInterFont()
+            .LogToTrace()
+            .UseReactiveUI(_ => { });
 }

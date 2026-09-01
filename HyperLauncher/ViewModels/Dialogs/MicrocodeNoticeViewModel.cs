@@ -6,6 +6,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
+/// <summary>硬件微码提示和相关设置跳转的对话框状态。</summary>
 public sealed class MicrocodeNoticeViewModel : DialogViewModelBase
 {
     private readonly IMicrocodeService _microcode;

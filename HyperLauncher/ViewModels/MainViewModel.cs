@@ -9,6 +9,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
+/// <summary>
+/// 窗口级状态入口，协调页面导航、账号入口和沉浸模式，不承载具体游戏业务。
+/// </summary>
 public class MainViewModel : ViewModelBase
 {
     private readonly INavigationService _navigation;
@@ -154,6 +157,7 @@ public class MainViewModel : ViewModelBase
 
 }
 
+/// <summary>窗口标题栏需要随语言切换刷新的文本快照。</summary>
 public sealed record ChromeStrings(
     string SignIn,
     string MessageCenter,
@@ -177,6 +181,7 @@ public sealed record ChromeStrings(
         l["header.close"]);
 }
 
+/// <summary>右侧媒体栏的单个外部链接及其本地缓存缩略图状态。</summary>
 public sealed class MediaLink : ReactiveObject
 {
     private MediaLink(SidebarItem item)

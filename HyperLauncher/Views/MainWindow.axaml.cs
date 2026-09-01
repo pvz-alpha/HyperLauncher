@@ -5,6 +5,9 @@ using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Views
 {
+    /// <summary>
+    /// 无系统标题栏的固定尺寸窗口；仅在非交互区域接管拖动，避免吞掉内部按钮输入。
+    /// </summary>
     public partial class MainWindow : Window
     {
         public MainWindow()

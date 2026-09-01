@@ -27,13 +27,20 @@ public sealed record GameVersionInfo
     public bool IsPreDownload { get; init; }
 }
 
+/// <summary>把生产更新接口解析为安装、更新和预下载计划。</summary>
 public interface IGameContentResolver
 {
 
+    /// <summary>获取指定游戏与当前安装版本对应的正式目标版本。</summary>
     Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default);
 
-    Task<GameVersionInfo?> GetPreDownloadAsync(string uuid, CancellationToken cancellationToken = default);
+    /// <summary>获取指定游戏的预下载计划，并可强制刷新短时效元数据。</summary>
+    Task<GameVersionInfo?> GetPreDownloadAsync(
+        string uuid,
+        CancellationToken cancellationToken = default,
+        bool forceRefresh = false);
 
+    /// <summary>下载并解析目标版本的完整文件清单。</summary>
     Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default);
 }
 
@@ -44,7 +51,10 @@ public sealed class UnavailableContentResolver : IGameContentResolver
     public Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default) =>
         Task.FromResult<GameVersionInfo?>(null);
 
-    public Task<GameVersionInfo?> GetPreDownloadAsync(string uuid, CancellationToken cancellationToken = default) =>
+    public Task<GameVersionInfo?> GetPreDownloadAsync(
+        string uuid,
+        CancellationToken cancellationToken = default,
+        bool forceRefresh = false) =>
         Task.FromResult<GameVersionInfo?>(null);
 
     public Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default) =>
@@ -78,7 +88,10 @@ public sealed class StaticGameContentResolver : IGameContentResolver
     public Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default) =>
         Task.FromResult(_latest.TryGetValue(uuid, out var entry) ? entry.Version : null);
 
-    public Task<GameVersionInfo?> GetPreDownloadAsync(string uuid, CancellationToken cancellationToken = default) =>
+    public Task<GameVersionInfo?> GetPreDownloadAsync(
+        string uuid,
+        CancellationToken cancellationToken = default,
+        bool forceRefresh = false) =>
         Task.FromResult(_preload.TryGetValue(uuid, out var entry) ? entry.Version : null);
 
     public Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default)

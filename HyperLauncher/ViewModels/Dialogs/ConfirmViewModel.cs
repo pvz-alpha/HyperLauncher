@@ -5,6 +5,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
+/// <summary>嵌套确认框的单次答复状态，确保重复关闭不会多次完成同一个任务。</summary>
 public sealed class ConfirmViewModel : DialogViewModelBase
 {
     private readonly string _title;

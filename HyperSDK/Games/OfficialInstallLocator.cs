@@ -18,12 +18,7 @@ public static class OfficialInstallLocator
         @"Software\GRYPHLINK\Launcher",
     ];
 
-    private static readonly string[] InstallPathValueNames =
-    [
-        "install_path",
-
-        "intall_path",
-    ];
+    private const string InstallPathValueName = "install_path";
 
     private const string UninstallKeyPrefix =
         @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\";
@@ -62,8 +57,7 @@ public static class OfficialInstallLocator
                 using var product = key.OpenSubKey(name);
                 if (product is null) continue;
 
-                foreach (var value in InstallPathValueNames)
-                    Add(roots, product.GetString(value));
+                Add(roots, product.GetString(InstallPathValueName));
             }
         }
 

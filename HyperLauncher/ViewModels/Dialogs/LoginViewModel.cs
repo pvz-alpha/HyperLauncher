@@ -6,6 +6,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
+/// <summary>密码和短信验证码登录流程的短生命周期状态，敏感输入不持久化到设置。</summary>
 public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);

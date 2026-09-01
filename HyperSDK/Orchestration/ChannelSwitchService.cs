@@ -7,6 +7,9 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Orchestration;
 
+/// <summary>
+/// 按内置渠道上下文规划官方清单差异并事务化替换游戏文件；目标清单不可用时不会删除现有文件。
+/// </summary>
 public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
 {
     private readonly HttpClient _http;

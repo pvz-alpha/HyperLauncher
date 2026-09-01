@@ -14,6 +14,9 @@ using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Composition;
 
+/// <summary>
+/// 进程唯一的组合根。运行时只在应用初始化阶段构建一次；视图仅解析 ViewModel，具体服务注册集中在此处以保持 AOT 可审计。
+/// </summary>
 public static class AppHost
 {
     private static IServiceProvider? _services;
@@ -38,6 +41,7 @@ public static class AppHost
         BootstrapContext bootstrap,
         ISingleInstanceGuard? guard)
     {
+        // 工厂注册只用于需要运行时配置、共享实例或初始化副作用的服务；普通服务保持泛型注册供 AOT 生成构造代码。
         services.AddSingleton(bootstrap);
 
         if (guard is not null) services.AddSingleton(guard);
@@ -77,18 +81,8 @@ public static class AppHost
         services.AddSingleton<ITokenStore, TokenStore>();
         services.AddSingleton<IAccountService, AccountService>();
         services.AddSingleton<IContentService, ContentService>();
-
-        services.AddSingleton<IGameRegistry>(sp => new GameRegistry(
-            sp.GetRequiredService<BootstrapContext>(),
-            () => sp.GetRequiredService<IGameCatalogService>(),
-            sp.GetRequiredService<ISettingsService>(),
-            telemetry: sp.GetRequiredService<ITelemetry>()));
-
-        services.AddSingleton<IGameProcessLauncher>(sp => new GameProcessLauncher(
-            sp.GetRequiredService<BootstrapContext>(),
-            sp.GetRequiredService<ISettingsService>(),
-            localization: sp.GetRequiredService<ILocalizationService>(),
-            telemetry: sp.GetRequiredService<ITelemetry>()));
+        services.AddSingleton<IGameRegistry, GameRegistry>();
+        services.AddSingleton<IGameProcessLauncher, GameProcessLauncher>();
 
         services.AddSingleton<DownloadHost>(sp =>
         {
@@ -135,6 +129,7 @@ public static class AppHost
 
     private static void AddViewModels(IServiceCollection services)
     {
+        // ViewModel 与业务服务分组注册，避免 ViewModel 成为业务层的服务定位入口。
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<GameHomeViewModel>();
         services.AddSingleton<AllGamesViewModel>();
@@ -155,5 +150,11 @@ public static class AppHost
     {
         if (!IsBuilt) Build(LauncherBootstrap.Create());
         return Services.GetRequiredService<T>();
+    }
+
+    internal static IServiceProvider DesignBuild()
+    {
+        if (!IsBuilt) Build(LauncherBootstrap.Create());
+        return Services;
     }
 }

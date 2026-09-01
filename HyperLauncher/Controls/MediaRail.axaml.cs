@@ -7,6 +7,7 @@ using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>右侧媒体入口栏及其弹层打开状态。</summary>
 public partial class MediaRail : UserControl
 {
     private CancellationTokenSource? _closeDelay;

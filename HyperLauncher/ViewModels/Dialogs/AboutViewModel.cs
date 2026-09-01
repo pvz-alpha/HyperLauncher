@@ -7,6 +7,7 @@ namespace HyperLauncher.ViewModels.Dialogs;
 
 public sealed record LicenceEntry(string Component, string Licence, string Url);
 
+/// <summary>关于页的版本、许可证和诊断信息展示状态。</summary>
 public sealed class AboutViewModel : DialogViewModelBase
 {
     private readonly BootstrapContext _bootstrap;

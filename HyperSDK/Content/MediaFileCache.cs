@@ -30,6 +30,9 @@ public sealed record MediaFileCacheOptions
     public TimeSpan EvictionGracePeriod { get; init; } = TimeSpan.FromMinutes(1);
 }
 
+/// <summary>
+/// 实际渲染媒体的磁盘缓存。以 URL 哈希作为身份，分图片/视频预算淘汰，并用代次取消防止清理后的旧请求重新提交。
+/// </summary>
 public sealed class MediaFileCache : IDisposable
 {
     public const string DefaultSubdirectory = "Media";

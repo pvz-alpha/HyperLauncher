@@ -151,6 +151,10 @@ public sealed record UpdateRequest
 
     public string? PreDownloadStagingRoot { get; init; }
 
+    public string? PreDownloadSourceVersion { get; init; }
+
+    public string? PreDownloadTargetVersion { get; init; }
+
     public string? StagingRoot { get; init; }
 
     public bool RemoveObsoleteFiles { get; init; } = true;

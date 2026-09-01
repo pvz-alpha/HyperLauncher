@@ -335,6 +335,9 @@ public enum DashboardSample
     RegenDemo,
 }
 
+/// <summary>
+/// 游戏角色看板的按需数据加载器；不可用时主页会同时收起看板和与之相关的视觉分隔。
+/// </summary>
 public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, IDisposable
 {
 

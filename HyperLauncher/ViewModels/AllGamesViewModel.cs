@@ -7,6 +7,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
+/// <summary>
+/// 全部游戏页的横向网格状态，继承统一的游戏选择和持久化排序逻辑。
+/// </summary>
 public sealed class AllGamesViewModel : GameListViewModel
 {
 
@@ -130,6 +133,9 @@ public sealed class AllGamesViewModel : GameListViewModel
     }
 }
 
+/// <summary>
+/// 网格中的单行投影；把一维游戏集合按当前列数切分，避免 XAML 自行计算索引。
+/// </summary>
 public sealed class GameGridRowViewModel : ReactiveObject
 {
     public ObservableCollection<GameTileViewModel> Items { get; } = [];

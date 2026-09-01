@@ -5,13 +5,17 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Download;
 
+/// <summary>计算文件哈希并按照远程清单校验安装内容。</summary>
 public interface IIntegrityVerifier
 {
 
+    /// <summary>计算文件 MD5；文件不可读时返回 <see langword="null"/>。</summary>
     Task<string?> ComputeMd5Async(string fullPath, CancellationToken ct = default);
 
+    /// <summary>校验文件大小和可选 MD5。</summary>
     Task<bool> MatchesAsync(string fullPath, long expectedSize, string? expectedMd5, CancellationToken ct = default);
 
+    /// <summary>并行校验安装清单并生成修复计划。</summary>
     Task<VerificationReport> VerifyInstallAsync(
         string installRoot,
         IReadOnlyList<ManifestEntry> entries,

@@ -9,7 +9,7 @@ namespace HyperSDK.Games;
 public sealed class GameRegistry : IGameRegistry, IDisposable
 {
     private readonly BootstrapContext _bootstrap;
-    private readonly Func<IGameCatalogService?> _catalog;
+    //private readonly Func<IGameCatalogService?> _catalog;
     private readonly ISettingsService _settings;
     private readonly GameRegistryOptions _options;
     private readonly ITelemetry? _telemetry;
@@ -24,46 +24,17 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     public GameRegistry(
         BootstrapContext bootstrap,
-        IGameCatalogService catalog,
-        ISettingsService settings,
-        GameRegistryOptions? options = null,
-        ITelemetry? telemetry = null)
-        : this(bootstrap, CatalogAccessor(catalog), settings, options, telemetry)
-    {
-    }
-
-    public GameRegistry(
-        BootstrapContext bootstrap,
-        Func<IGameCatalogService?> catalog,
         ISettingsService settings,
         GameRegistryOptions? options = null,
         ITelemetry? telemetry = null)
     {
         ArgumentNullException.ThrowIfNull(bootstrap);
-        ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(settings);
 
         _bootstrap = bootstrap;
-        _catalog = catalog;
         _settings = settings;
         _options = options ?? GameRegistryOptions.Default;
         _telemetry = telemetry;
-    }
-
-    private static Func<IGameCatalogService?> CatalogAccessor(IGameCatalogService catalog)
-    {
-        ArgumentNullException.ThrowIfNull(catalog);
-        return () => catalog;
-    }
-
-    private IGameCatalogService? Catalog
-    {
-        get
-        {
-
-            try { return _catalog(); }
-            catch (InvalidOperationException) { return null; }
-        }
     }
 
     public IObservable<IReadOnlyList<InstalledGame>> Installed => _installed;
@@ -158,14 +129,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             best[game.Uuid] = (game, detected.Origin);
         }
 
-        var order = CatalogueOrder();
-        return
-        [
-            .. best.Values
-                .Select(e => e.Game)
-                .OrderBy(g => order.TryGetValue(g.Uuid, out var i) ? i : int.MaxValue)
-                .ThenBy(g => g.Uuid, StringComparer.Ordinal)
-        ];
+        return [.. best.Values.Select(e => e.Game)];
     }
 
     private IEnumerable<(string Directory, InstallOrigin Origin)> CandidateDirectories()
@@ -174,13 +138,6 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         {
             foreach (var directory in SelfAndChildren(extra))
                 yield return (directory, InstallOrigin.Detected);
-        }
-
-        foreach (var game in Catalog?.Current ?? [])
-        {
-            var recorded = _settings.GetGame(game.Uuid).InstallPath;
-            if (!string.IsNullOrWhiteSpace(recorded))
-                yield return (recorded, InstallOrigin.Recorded);
         }
 
         var installRoot = InstallLocations.ParentRoot(_settings, _bootstrap);
@@ -258,36 +215,10 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                  ])
         {
             if (string.IsNullOrWhiteSpace(candidate)) continue;
-            if (MatchCatalogue(candidate) is { } uuid) return uuid;
             if (KnownGames.ByIdentifier(candidate) is { } known) return known.Uuid;
         }
 
         return detected.State?.GameId ?? detected.AppCode ?? detected.Config?.Uuid;
-    }
-
-    private string? MatchCatalogue(string candidate)
-    {
-        if (Catalog is not { } catalog) return null;
-        if (catalog.Find(candidate) is not null) return candidate;
-
-        foreach (var game in catalog.Current)
-        {
-            if (string.Equals(game.AppCode, candidate, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(game.GameName, candidate, StringComparison.OrdinalIgnoreCase))
-            {
-                return game.Uuid;
-            }
-        }
-
-        return null;
-    }
-
-    private Dictionary<string, int> CatalogueOrder()
-    {
-        var order = new Dictionary<string, int>(StringComparer.Ordinal);
-        var index = 0;
-        foreach (var game in Catalog?.Current ?? []) order.TryAdd(game.Uuid, index++);
-        return order;
     }
 
     private static DateTimeOffset? CreationTimeOf(string directory)

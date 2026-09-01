@@ -21,8 +21,14 @@ public sealed partial class GameInstaller
         if (!string.Equals(package.TargetVersion, request.TargetVersion, StringComparison.Ordinal))
             throw new InstallException("The official patch target version does not match the update request.");
 
+        var reusablePreDownload = CanReusePreDownload(request, package)
+            ? request.PreDownloadStagingRoot
+            : null;
+
         RequireCleanManifest(request.TargetManifest);
-        var estimated = checked(package.Parts.Sum(static part => part.Size) +
+        var estimated = checked(EstimateOfficialDownloadBytes(package, reusablePreDownload) +
+                                (package.PatchInfo?.Size ?? 0) +
+                                (package.VerifyFiles?.Size ?? 0) +
                                 Math.Max(0, package.ExpandedSize));
         Preflight(staging, root, estimated);
 
@@ -54,7 +60,7 @@ public sealed partial class GameInstaller
         {
             var workspace = PrepareOfficialWorkspace(staging);
             var downloaded = await DownloadOfficialPayloadAsync(
-                package, request.PreDownloadStagingRoot, workspace, pump, ct).ConfigureAwait(false);
+                package, reusablePreDownload, workspace, pump, ct).ConfigureAwait(false);
             Fault(InstallFaultPoint.DownloadComplete, root);
 
             var patchManifest = await ReadOfficialPatchManifestAsync(
@@ -99,7 +105,7 @@ public sealed partial class GameInstaller
             await CommitAsync(
                 store, baseline, journal, request.TargetManifest, request.TargetVersion, staging,
                 InstallOperation.Update, ct).ConfigureAwait(false);
-            if (request.PreDownloadStagingRoot is { Length: > 0 } preDownload)
+            if (reusablePreDownload is { Length: > 0 } preDownload)
                 DurableFile.TryDeleteDirectory(preDownload);
 
             return new InstallResult
@@ -127,6 +133,29 @@ public sealed partial class GameInstaller
         {
             await journal.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    internal static bool CanReusePreDownload(UpdateRequest request, OfficialPatchPackage package) =>
+        request.PreDownloadStagingRoot is { Length: > 0 } &&
+        string.Equals(request.PreDownloadSourceVersion, package.SourceVersion, StringComparison.Ordinal) &&
+        string.Equals(request.PreDownloadTargetVersion, package.TargetVersion, StringComparison.Ordinal);
+
+    private static long EstimateOfficialDownloadBytes(
+        OfficialPatchPackage package,
+        string? preDownloadStaging)
+    {
+        var payload = preDownloadStaging is { Length: > 0 }
+            ? InstallPaths.PayloadDirectory(preDownloadStaging)
+            : null;
+        long bytes = 0;
+        foreach (var part in package.Parts)
+        {
+            if (payload is not null && DurableFile.LengthOf(Path.Combine(payload, part.FileName)) == part.Size)
+                continue;
+            bytes = checked(bytes + part.Size);
+        }
+
+        return bytes;
     }
 
     private static OfficialWorkspace PrepareOfficialWorkspace(string staging)

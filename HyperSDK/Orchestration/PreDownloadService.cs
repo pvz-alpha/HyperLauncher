@@ -9,10 +9,15 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Orchestration;
 
+/// <summary>
+/// 管理官方预下载缓存。预下载只保存已校验的加密分卷和身份标记，正式更新阶段才在取得密码后复用并解压。
+/// </summary>
 public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, IDisposable
 {
 
     public const string CompletionMarkerName = "completed";
+
+    public const string IdentityMarkerName = "identity";
 
     private const int CheckReportInterval = 256;
 
@@ -72,6 +77,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         _progress = new ThrottledPublisher<DownloadState?>(null, host.Options.ProgressInterval);
         _subscriptions.Add(selection.Current.Subscribe(OnSelectionChanged));
+        _subscriptions.Add(registry.Installed.Subscribe(OnRegistryChanged));
     }
 
     public IObservable<PreDownloadPresentation> Presentation => _presentation;
@@ -91,13 +97,23 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     public async Task RefreshAsync(string? uuid = null, CancellationToken cancellationToken = default)
     {
+        await RefreshAsync(uuid, forceContentRefresh: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RefreshAsync(
+        string? uuid,
+        bool forceContentRefresh,
+        CancellationToken cancellationToken)
+    {
         uuid ??= _selectedUuid;
         if (uuid is null) return;
 
         GameVersionInfo? version = null;
         try
         {
-            version = await _content.GetPreDownloadAsync(uuid, cancellationToken).ConfigureAwait(false);
+            version = await _content
+                .GetPreDownloadAsync(uuid, cancellationToken, forceContentRefresh)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { }
@@ -105,14 +121,22 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         var root = ResolveRoot(uuid);
         var staging = root is null ? null : InstallLocations.PreDownloadStagingRoot(root);
 
+        var payload = staging is null ? null : InstallPaths.PayloadDirectory(staging);
+        var official = version?.OfficialPreDownload;
+        var identity = staging is null ? null : ReadIdentity(staging);
+        var identityMatches = official is null || identity is not null &&
+            string.Equals(identity.Value.SourceVersion, official.SourceVersion, StringComparison.Ordinal) &&
+            string.Equals(identity.Value.TargetVersion, official.TargetVersion, StringComparison.Ordinal);
         var snapshot = new Snapshot
         {
             Uuid = uuid,
             InstallRoot = root,
             Version = version,
             IsComplete = version is not null && staging is not null &&
-                         string.Equals(ReadMarker(staging), version.Version, StringComparison.Ordinal),
-            HasStaged = InstallLocations.HasStagedPreDownload(root),
+                         identityMatches &&
+                         string.Equals(ReadMarker(staging), version.Version, StringComparison.Ordinal) &&
+                         (official is null || OfficialPartsHaveExpectedSize(official, payload!)),
+            HasStaged = identityMatches && InstallLocations.HasStagedPreDownload(root),
         };
 
         lock (_gate) _snapshots[uuid] = snapshot;
@@ -255,13 +279,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         catch (OperationCanceledException)
         {
             SetStatus(job, job.Intent == StopIntent.Pause ? OperationStatus.Paused : OperationStatus.Idle);
-            _progress.PostNow(null);
+            if (job.Intent != StopIntent.Pause) _progress.PostNow(null);
         }
         catch (Exception ex)
         {
             Fail(job.Uuid, ex.Message);
             SetStatus(job, OperationStatus.Faulted);
-            _progress.PostNow(null);
         }
         finally
         {
@@ -282,14 +305,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             return;
         }
 
-        if (InstallLocations.IsOfficialLauncherPath(root))
-        {
-            Fail(job.Uuid, "refusing to stage into the official launcher's directory");
-            SetStatus(job, OperationStatus.Faulted);
-            return;
-        }
-
-        var version = await _content.GetPreDownloadAsync(job.Uuid, job.Cts.Token).ConfigureAwait(false);
+        var version = await _content
+            .GetPreDownloadAsync(job.Uuid, job.Cts.Token, forceRefresh: true)
+            .ConfigureAwait(false);
         if (version is null)
         {
             SetStatus(job, OperationStatus.Idle);
@@ -301,6 +319,10 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         if (version.OfficialPreDownload is { } official)
         {
+            if (!PrepareOfficialStaging(job, official, staging)) return;
+            await WriteIdentityAsync(
+                    staging, official.SourceVersion, official.TargetVersion, job.Cts.Token)
+                .ConfigureAwait(false);
             if (!await StageOfficialAsync(job, version, official, root, payload).ConfigureAwait(false)) return;
             if (!await CheckOfficialStagedAsync(job, official, payload).ConfigureAwait(false)) return;
         }
@@ -343,8 +365,28 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         SetStatus(job, OperationStatus.Idle);
     }
 
-    private async Task<bool> StageAsync(
-        Job job, GameVersionInfo version, GameManifest manifest, string root, string payload)
+    private bool PrepareOfficialStaging(
+        Job job,
+        OfficialPreDownloadPackage package,
+        string staging)
+    {
+        var existing = ReadIdentity(staging);
+        if (existing is null && !DurableFile.DirectoryExists(staging)) return true;
+        if (existing is not null &&
+            string.Equals(existing.Value.SourceVersion, package.SourceVersion, StringComparison.Ordinal) &&
+            string.Equals(existing.Value.TargetVersion, package.TargetVersion, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (DurableFile.TryDeleteDirectory(staging)) return true;
+
+        Fail(job.Uuid, "the previous pre-download cache could not be cleared");
+        SetStatus(job, OperationStatus.Faulted);
+        return false;
+    }
+
+    private async Task<bool> StageAsync(Job job, GameVersionInfo version, GameManifest manifest, string root, string payload)
     {
         var items = TransferPlan.Build(manifest, version.FileUrlPrefix, root, payload);
 
@@ -381,7 +423,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
             case DownloadOutcome.Paused:
                 SetStatus(job, OperationStatus.Paused);
-                _progress.PostNow(null);
                 return false;
 
             case DownloadOutcome.Canceled:
@@ -394,7 +435,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                     ? result.Failures[0].ToString()
                     : "the pre-load failed with no reported cause");
                 SetStatus(job, OperationStatus.Faulted);
-                _progress.PostNow(null);
                 return false;
         }
     }
@@ -443,7 +483,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 return true;
             case DownloadOutcome.Paused:
                 SetStatus(job, OperationStatus.Paused);
-                _progress.PostNow(null);
                 return false;
             case DownloadOutcome.Canceled:
                 SetStatus(job, OperationStatus.Idle);
@@ -454,7 +493,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                     ? result.Failures[0].ToString()
                     : "the official pre-load failed with no reported cause");
                 SetStatus(job, OperationStatus.Faulted);
-                _progress.PostNow(null);
                 return false;
         }
     }
@@ -494,6 +532,18 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         ReportCheck(job, total, total);
+        return true;
+    }
+
+    private static bool OfficialPartsHaveExpectedSize(
+        OfficialPreDownloadPackage package,
+        string payload)
+    {
+        foreach (var part in package.Parts)
+        {
+            if (DurableFile.LengthOf(Path.Combine(payload, part.FileName)) != part.Size) return false;
+        }
+
         return true;
     }
 
@@ -644,6 +694,17 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         if (game is not null) _ = RefreshAsync(game.Uuid, CancellationToken.None);
     }
 
+    private void OnRegistryChanged(IReadOnlyList<InstalledGame> installed)
+    {
+        _ = installed;
+        var uuid = _selectedUuid;
+        if (uuid is not null)
+        {
+            lock (_gate) _snapshots.Remove(uuid);
+            _ = RefreshAsync(uuid, forceContentRefresh: true, cancellationToken: CancellationToken.None);
+        }
+    }
+
     private void PublishPresentation()
     {
         if (_disposed) return;
@@ -693,6 +754,22 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         catch (UnauthorizedAccessException) { return null; }
     }
 
+    public static (string SourceVersion, string TargetVersion)? ReadIdentity(string stagingRoot)
+    {
+        var path = Path.Combine(stagingRoot, IdentityMarkerName);
+
+        try
+        {
+            if (!DurableFile.Exists(path)) return null;
+            var lines = File.ReadAllLines(LongPath.Io(path));
+            if (lines.Length != 2 || string.IsNullOrWhiteSpace(lines[0]) || string.IsNullOrWhiteSpace(lines[1]))
+                return null;
+            return (lines[0].Trim(), lines[1].Trim());
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
     private static async Task WriteMarkerAsync(string stagingRoot, string version, CancellationToken ct)
     {
         try
@@ -705,6 +782,16 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+
+    private static Task WriteIdentityAsync(
+        string stagingRoot,
+        string sourceVersion,
+        string targetVersion,
+        CancellationToken ct) =>
+        DurableFile.WriteAllBytesAtomicAsync(
+            Path.Combine(stagingRoot, IdentityMarkerName),
+            Encoding.UTF8.GetBytes(sourceVersion + "\n" + targetVersion),
+            ct);
 
     private void Fail(string uuid, string message, string? messageKey = null)
     {

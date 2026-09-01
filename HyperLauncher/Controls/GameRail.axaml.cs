@@ -14,36 +14,39 @@ using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>
+/// 左侧游戏栏视图；纵向排序与全部游戏页共用 <see cref="ReorderGesture"/>，避免两套手势语义漂移。
+/// </summary>
 public partial class GameRail : UserControl
 {
     private readonly ReorderGesture _reorder;
+    private readonly GameRailViewModel _viewModel;
     private IDisposable? _activation;
 
     public GameRail()
     {
         InitializeComponent();
 
-        Root.DataContext = AppHost.Get<GameRailViewModel>();
+        _viewModel = AppHost.Get<GameRailViewModel>();
+        Root.DataContext = _viewModel;
 
         _reorder = new ReorderGesture(
             surface: TileSurface,
             orientation: Orientation.Vertical,
-            count: () => ViewModel?.Games.Count ?? 0,
+            count: () => _viewModel.Games.Count,
             containerAt: index => Tiles.ContainerFromIndex(index),
             indicator: ShowIndicator,
-            move: (from, to) => ViewModel?.Move(from, to),
-            commit: () => ViewModel?.PersistOrder.Execute().Subscribe(),
+            move: _viewModel.Move,
+            commit: () => _viewModel.PersistOrder.Execute().Subscribe(),
             click: OpenGameAt,
             scroll: () => TileScroll);
     }
-
-    private GameRailViewModel? ViewModel => Root.DataContext as GameRailViewModel;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
 
-        _activation = ViewModel?.Activator.Activate();
+        _activation = _viewModel.Activator.Activate();
         _reorder.Attach();
     }
 
@@ -58,10 +61,9 @@ public partial class GameRail : UserControl
 
     private void OpenGameAt(int index)
     {
-        if (ViewModel is not { } vm) return;
-        if ((uint)index >= (uint)vm.Games.Count) return;
+        if ((uint)index >= (uint)_viewModel.Games.Count) return;
 
-        vm.OpenGame.Execute(vm.Games[index]).Subscribe();
+        _viewModel.OpenGame.Execute(_viewModel.Games[index]).Subscribe();
     }
 
     private void ShowIndicator(Rect? area)
@@ -80,6 +82,9 @@ public partial class GameRail : UserControl
     }
 }
 
+/// <summary>
+/// 可复用的单轴长按拖动排序手势，负责指针捕获、边缘自动滚动和释放后的位移回弹。
+/// </summary>
 internal sealed class ReorderGesture
 {
 

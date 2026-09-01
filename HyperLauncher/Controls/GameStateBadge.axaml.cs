@@ -3,6 +3,7 @@ using Avalonia.Controls;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>游戏安装/下载状态的紧凑徽标，依据可用空间切换简略与展开布局。</summary>
 public partial class GameStateBadge : UserControl
 {
 

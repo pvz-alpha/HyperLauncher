@@ -7,6 +7,9 @@ using HyperSDK.Api;
 
 namespace HyperSDK.Content;
 
+/// <summary>
+/// 主页内容门面，协调生产 API、响应缓存和媒体缓存，并通过带 AppCode 的更新流避免异步切换串台。
+/// </summary>
 public sealed class ContentService : IContentService, IDisposable
 {
 

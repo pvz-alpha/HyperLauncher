@@ -254,7 +254,7 @@ public static class PathSafety
                 var attributes = File.GetAttributes(LongPath.Ext(dir));
                 if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
             }
-            catch (FileNotFoundException) {   }
+            catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
 
             dir = Path.GetDirectoryName(dir);

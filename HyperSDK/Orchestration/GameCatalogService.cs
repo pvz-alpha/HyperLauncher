@@ -8,9 +8,11 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Orchestration;
 
+/// <summary>获取启动器可展示的游戏目录。</summary>
 public interface IGameCatalogSource
 {
 
+    /// <summary>读取最新游戏目录；不可用时返回 <see langword="null"/>。</summary>
     Task<IReadOnlyList<Game>?> FetchAsync(CancellationToken cancellationToken = default);
 }
 
@@ -55,6 +57,9 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
         Task.FromResult<IReadOnlyList<Game>?>(Games);
 }
 
+/// <summary>
+/// 合并内置游戏目录、安装探测和运行中状态，向 UI 提供稳定的游戏集合及状态回写入口。
+/// </summary>
 public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, IDisposable
 {
     private readonly IGameCatalogSource _source;
@@ -84,7 +89,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         _settings = settings;
         _cachePath = CachePathFor(bootstrap);
 
-        _offered = NormalizeIdentities(LoadCache() ?? BuiltInGameCatalogSource.Games);
+        _offered = LoadCache() ?? BuiltInGameCatalogSource.Games;
         _games = new StateSignal<IReadOnlyList<Game>>(Merge());
 
         _registrySubscription = _registry.Installed.Subscribe(_ => Republish());
@@ -122,8 +127,6 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         }
 
         if (fetched is null || fetched.Count == 0) return;
-
-        fetched = NormalizeIdentities(fetched);
 
         lock (_gate) _offered = fetched;
 
@@ -200,17 +203,17 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             .Select(entry => entry.game)];
     }
 
-    private static IReadOnlyList<Game> NormalizeIdentities(IReadOnlyList<Game> games)
-    {
-        var normalized = new List<Game>(games.Count);
-        foreach (var game in games)
-        {
-            var known = KnownGames.ByUuid(game.Uuid);
-            normalized.Add(known is null ? game : game with { AppCode = known.AppCode });
-        }
+    //private static IReadOnlyList<Game> NormalizeIdentities(IReadOnlyList<Game> games)
+    //{
+    //    var normalized = new List<Game>(games.Count);
+    //    foreach (var game in games)
+    //    {
+    //        var known = KnownGames.ByUuid(game.Uuid);
+    //        normalized.Add(known is null ? game : game with { AppCode = known.AppCode });
+    //    }
 
-        return normalized;
-    }
+    //    return normalized;
+    //}
 
     private static string? CachePathFor(BootstrapContext? bootstrap) =>
         bootstrap?.DataDirectory is { Length: > 0 } dir

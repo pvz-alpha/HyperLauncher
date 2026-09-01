@@ -2,15 +2,20 @@ using System.Collections.Concurrent;
 
 namespace HyperSDK.Api;
 
+/// <summary>缓存启动器接口的原始 JSON 响应。</summary>
 public interface IResponseCache
 {
 
+    /// <summary>读取未过期的缓存载荷。</summary>
     ValueTask<string?> GetAsync(string key, CancellationToken cancellationToken = default);
 
+    /// <summary>按有效期写入缓存载荷。</summary>
     ValueTask SetAsync(string key, string payload, TimeSpan timeToLive, CancellationToken cancellationToken = default);
 
+    /// <summary>删除指定缓存项。</summary>
     ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default);
 
+    /// <summary>清空全部接口响应缓存。</summary>
     ValueTask ClearAsync(CancellationToken cancellationToken = default);
 }
 

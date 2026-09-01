@@ -12,6 +12,7 @@ using ReactiveUI.Avalonia;
 
 namespace HyperLauncher.Views.Panels;
 
+/// <summary>角色看板视图，负责向 ViewModel 反馈复制和用户交互，不自行拉取角色数据。</summary>
 public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
 {
 

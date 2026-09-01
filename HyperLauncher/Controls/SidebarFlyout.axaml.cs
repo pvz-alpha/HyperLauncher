@@ -12,6 +12,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>
+/// 右侧媒体栏的顶层弹层；弹层独立于主按钮指针事件，避免鼠标移入浮层时提前关闭。
+/// </summary>
 public partial class SidebarFlyout : UserControl
 {
     public static readonly StyledProperty<SidebarItem?> ItemProperty =

@@ -15,6 +15,7 @@ public sealed record BoundCharacter(string GameName, string Nickname, string Uid
     public string Monogram => string.IsNullOrWhiteSpace(Nickname) ? "?" : Nickname[..1].ToUpperInvariant();
 }
 
+/// <summary>当前账号与所选游戏关联角色的对话框状态。</summary>
 public sealed class PersonalCenterViewModel : DialogViewModelBase
 {
     private readonly IAccountService _account;

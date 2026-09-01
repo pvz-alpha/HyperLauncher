@@ -15,14 +15,19 @@ public enum AppPage
     NotAvailable,
 }
 
+/// <summary>维护主窗口页面导航和退场过渡。</summary>
 public interface INavigationService
 {
+    /// <summary>当前页面变化流。</summary>
     IObservable<AppPage> Current { get; }
 
+    /// <summary>页面切换开始事件流。</summary>
     IObservable<NavigationTransition> Transitioning { get; }
 
+    /// <summary>获取当前页面。</summary>
     AppPage CurrentPage { get; }
 
+    /// <summary>导航到指定页面。</summary>
     void NavigateTo(AppPage page);
 }
 
@@ -104,17 +109,23 @@ public enum AppDialog
     About,
 }
 
+/// <summary>显示应用对话框和确认提示。</summary>
 public interface IDialogService
 {
 
+    /// <summary>当前对话框请求变化流。</summary>
     IObservable<DialogRequest?> Requests { get; }
 
+    /// <summary>获取当前对话框请求。</summary>
     DialogRequest? CurrentRequest { get; }
 
+    /// <summary>显示指定应用对话框。</summary>
     void Show(AppDialog dialog, object? parameter = null);
 
+    /// <summary>关闭当前应用对话框。</summary>
     void Close();
 
+    /// <summary>显示确认提示并返回用户选择。</summary>
     Task<bool> ConfirmAsync(
         string title,
         string message,
@@ -164,10 +175,13 @@ public sealed record Toast(string Message, ToastKind Kind = ToastKind.Info, Time
     public TimeSpan Lifetime => Duration ?? TimeSpan.FromSeconds(Kind == ToastKind.Error ? 6 : 3);
 }
 
+/// <summary>发布短时提示消息。</summary>
 public interface IToastService
 {
+    /// <summary>提示消息事件流。</summary>
     IObservable<Toast> Toasts { get; }
 
+    /// <summary>显示指定类型和持续时间的提示。</summary>
     void Show(string message, ToastKind kind = ToastKind.Info, TimeSpan? duration = null);
 }
 

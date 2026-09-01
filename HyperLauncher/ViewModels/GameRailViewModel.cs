@@ -26,6 +26,7 @@ public enum GameBadgeKind
     Installed,
 }
 
+/// <summary>左栏和全部游戏页共享的游戏磁贴展示状态。</summary>
 public sealed class GameTileViewModel : ReactiveObject
 {
     private string _displayName = "";
@@ -403,6 +404,9 @@ public sealed class GameCatalogStrings
     };
 }
 
+/// <summary>
+/// 游戏集合的共享基类，负责把注册表变化映射为磁贴、当前选择与可持久化顺序。
+/// </summary>
 public abstract class GameListViewModel : ViewModelBase
 {
     private readonly IGameSelectionService _selection;
@@ -691,6 +695,7 @@ internal static class CatalogPadding
             : 0;
 }
 
+/// <summary>左侧游戏栏专用投影，维持紧凑列宽和当前游戏高亮。</summary>
 public sealed class GameRailViewModel : GameListViewModel
 {
     private readonly INavigationService _navigation;

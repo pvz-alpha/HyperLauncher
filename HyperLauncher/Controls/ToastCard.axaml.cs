@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>单条通知卡片，悬停时暂停其自动关闭计时。</summary>
 public partial class ToastCard : UserControl
 {
     public ToastCard()

@@ -29,6 +29,9 @@ public sealed record GameBuild
     public bool IsStale(DateTimeOffset now) => now >= StaleAt;
 }
 
+/// <summary>
+/// 解析官方 get_latest 响应、带时效的签名 URL 与游戏文件清单，为安装、更新、校验和渠道切换提供同一数据源。
+/// </summary>
 public sealed class LiveGameContentResolver : IGameContentResolver
 {
 
@@ -98,7 +101,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     {
         lock (_gate)
         {
-            _builds.Remove(uuid);
+            var prefix = uuid + '\0';
+            foreach (var key in _builds.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                _builds.Remove(key);
             _manifests.Clear();
         }
     }
@@ -111,15 +116,19 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return build is null ? null : ToVersionInfo(build);
     }
 
-    public async Task<GameVersionInfo?> GetPreDownloadAsync(string uuid, CancellationToken cancellationToken = default)
+    public async Task<GameVersionInfo?> GetPreDownloadAsync(
+        string uuid,
+        CancellationToken cancellationToken = default,
+        bool forceRefresh = false)
     {
         if (string.IsNullOrWhiteSpace(uuid)) return null;
 
-        var build = await GetBuildAsync(uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+        var build = await GetBuildAsync(uuid, forceRefresh, cancellationToken).ConfigureAwait(false);
         if (build?.Response.PrePatch is not { } pre) return null;
 
         var version = Trimmed(pre.Version);
-        if (version is null) return null;
+        var sourceVersion = Trimmed(build.Response.RequestVersion);
+        if (version is null || sourceVersion is null) return null;
 
         if (!TryArchiveParts(pre.Patches, out var parts)) return null;
 
@@ -135,9 +144,10 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             Uuid = uuid,
             Version = version,
             FileUrlPrefix = prefix,
-            TotalBytes = pre.PackageSize,
+            TotalBytes = parts.Sum(static part => part.Size),
             OfficialPreDownload = new OfficialPreDownloadPackage
             {
+                SourceVersion = sourceVersion,
                 TargetVersion = version,
                 Parts = parts,
             },
@@ -226,28 +236,30 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
     private Task<GameBuild?> GetBuildAsync(string uuid, bool forceRefresh, CancellationToken cancellationToken)
     {
+        var installedVersion = Trimmed(_registry?.Find(uuid)?.Version) ?? "";
+        var cacheKey = uuid + '\0' + installedVersion;
         Task<GameBuild?> pending;
 
         lock (_gate)
         {
             if (!forceRefresh &&
-                _builds.TryGetValue(uuid, out var cached) &&
+                _builds.TryGetValue(cacheKey, out var cached) &&
                 !cached.IsStale(Clock()))
             {
                 return Task.FromResult<GameBuild?>(cached);
             }
 
-            if (_inFlight.TryGetValue(uuid, out var running)) return running;
+            if (_inFlight.TryGetValue(cacheKey, out var running)) return running;
 
-            pending = FetchBuildAsync(uuid, cancellationToken);
-            _inFlight[uuid] = pending;
+            pending = FetchBuildAsync(uuid, installedVersion, cacheKey, cancellationToken);
+            _inFlight[cacheKey] = pending;
         }
 
-        return AwaitAndReleaseAsync(uuid, pending, cancellationToken);
+        return AwaitAndReleaseAsync(cacheKey, pending, cancellationToken);
     }
 
     private async Task<GameBuild?> AwaitAndReleaseAsync(
-        string uuid, Task<GameBuild?> pending, CancellationToken cancellationToken)
+        string cacheKey, Task<GameBuild?> pending, CancellationToken cancellationToken)
     {
         try
         {
@@ -262,15 +274,19 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             lock (_gate)
             {
-                if (_inFlight.TryGetValue(uuid, out var current) && ReferenceEquals(current, pending))
+                if (_inFlight.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, pending))
                 {
-                    _inFlight.Remove(uuid);
+                    _inFlight.Remove(cacheKey);
                 }
             }
         }
     }
 
-    private async Task<GameBuild?> FetchBuildAsync(string uuid, CancellationToken cancellationToken)
+    private async Task<GameBuild?> FetchBuildAsync(
+        string uuid,
+        string installedVersion,
+        string cacheKey,
+        CancellationToken cancellationToken)
     {
         var appCode = AppCodeFor(uuid);
         if (appCode is null)
@@ -281,16 +297,14 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             return null;
         }
 
-        var installed = Trimmed(_registry?.Find(uuid)?.Version) ?? "";
-
         var requestContext = await ResolveRequestContextAsync(uuid, cancellationToken).ConfigureAwait(false);
-        var response = await AskAsync(appCode, installed, requestContext, cancellationToken).ConfigureAwait(false);
+        var response = await AskAsync(appCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
 
-        if (response is not null && installed.Length > 0 && !HasFileTree(response))
+        if (response is not null && installedVersion.Length > 0 && !HasFileTree(response))
         {
             _telemetry?.Log(
                 TelemetryLevel.Info,
-                $"[{uuid}] the answer for installed version {installed} carried no file tree; re-asking as uninstalled.");
+                $"[{uuid}] the answer for installed version {installedVersion} carried no file tree; re-asking as uninstalled.");
             response = await AskAsync(appCode, "", requestContext, cancellationToken).ConfigureAwait(false) ?? response;
         }
 
@@ -308,7 +322,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             StaleAt = StaleAtFor(now, issuedAt),
         };
 
-        lock (_gate) _builds[uuid] = build;
+        lock (_gate) _builds[cacheKey] = build;
         return build;
     }
 

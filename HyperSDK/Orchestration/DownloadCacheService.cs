@@ -76,6 +76,11 @@ public sealed class DownloadCacheService : IDownloadCacheService
             if (DurableFile.TryDeleteDirectory(directory)) freed += size;
         }
 
+        foreach (var preDownload in _owners.OfType<IPreDownloadService>())
+        {
+            await preDownload.RefreshAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
         return freed;
     }
 
@@ -106,8 +111,6 @@ public sealed class DownloadCacheService : IDownloadCacheService
     private static void Add(HashSet<string> roots, string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
-
-        if (InstallLocations.IsOfficialLauncherPath(path)) return;
 
         try
         {

@@ -11,6 +11,7 @@ namespace HyperLauncher.ViewModels.Dialogs;
 
 public sealed record FileIssue(string Path, string Reason);
 
+/// <summary>完整性检查结果和修复进度的对话框状态；检查进行时复用主按钮进度。</summary>
 public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
 {
     private readonly IIntegrityService _integrity;

@@ -29,13 +29,17 @@ public readonly record struct PatchResult(bool Applied, string? Reason)
     public static PatchResult Rejected(string reason) => new(false, reason);
 }
 
+/// <summary>判断并应用单个增量补丁。</summary>
 public interface IPatchApplier
 {
 
+    /// <summary>获取补丁器实现名称。</summary>
     string Name { get; }
 
+    /// <summary>判断当前实现是否支持指定补丁描述。</summary>
     bool CanApply(PatchDescriptor descriptor);
 
+    /// <summary>应用补丁到隔离输出路径并报告产出字节。</summary>
     Task<PatchResult> ApplyAsync(
         PatchDescriptor descriptor, string outputPath, IProgress<long>? bytesDelta, CancellationToken ct);
 }

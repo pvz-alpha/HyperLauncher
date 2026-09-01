@@ -25,6 +25,9 @@ public sealed class LocalizedStrings : INotifyPropertyChanged
     }
 }
 
+/// <summary>
+/// 所有对话框的共同生命周期和关闭协议；具体视图由 <see cref="Views.Dialogs.DialogHost"/> 创建并激活。
+/// </summary>
 public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewModel
 {
     protected DialogViewModelBase(IDialogService dialogs, ILocalizationService localization)

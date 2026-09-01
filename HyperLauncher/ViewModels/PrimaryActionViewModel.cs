@@ -12,9 +12,83 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
+/// <summary>
+/// 主按钮或预下载按钮悬停时显示的下载浮窗数据。
+/// </summary>
+public sealed record DownloadCardModel
+{
+    public static DownloadCardModel Hidden { get; } = new();
+
+    public bool IsActive { get; init; }
+    public string Title { get; init; } = "";
+    public string? Subtitle { get; init; }
+    public string PercentText { get; init; } = "0%";
+    public string AmountText { get; init; } = "";
+    public string SpeedText { get; init; } = "";
+    public string EtaText { get; init; } = "";
+    public double Ratio { get; init; }
+    public bool IsIndeterminate { get; init; }
+    public bool ShowAmount { get; init; }
+    public bool ShowSpeed { get; init; }
+    public bool ShowEta { get; init; }
+}
+
+/// <summary>
+/// 将预下载按钮的可见状态集中为一个不可变快照，避免 XAML 绑定的多个派生属性在刷新间隙不同步。
+/// </summary>
+public sealed record PreDownloadButtonPresentation(
+    PreDownloadState State,
+    bool IsVisible,
+    string? Tooltip,
+    string AccessibleName,
+    DownloadCardModel Card)
+{
+    public static PreDownloadButtonPresentation Hidden { get; } = new(
+        PreDownloadState.None,
+        IsVisible: false,
+        Tooltip: null,
+        AccessibleName: string.Empty,
+        Card: DownloadCardModel.Hidden);
+
+    public bool ShowArrow => State is
+        PreDownloadState.DownloadGame or
+        PreDownloadState.ContinueDownload or
+        PreDownloadState.Downloading;
+
+    public bool IsDownloading => State == PreDownloadState.Downloading;
+
+    public bool ShowPause => State == PreDownloadState.DownloadPaused;
+
+    public bool ShowAlert => State == PreDownloadState.DownloadExcept;
+
+    public bool ShowSolidRing => State is
+        PreDownloadState.DownloadPaused or
+        PreDownloadState.DownloadExcept or
+        PreDownloadState.QueuingDownload;
+
+    public bool ShowChecking => State == PreDownloadState.CheckingDownloadZip;
+
+    public bool ShowQueue => State == PreDownloadState.QueuingDownload;
+
+    public bool ShowRetryOnHover => State is
+        PreDownloadState.DownloadPaused or
+        PreDownloadState.DownloadExcept or
+        PreDownloadState.QueuingDownload;
+
+    public bool IsComplete => State == PreDownloadState.PreDownloadFinish;
+}
+
+/// <summary>
+/// 把业务层的主操作、渠道切换和预下载状态转换为主页按钮与进度浮窗的展示模型。
+/// </summary>
 public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 {
+    /// <summary>
+    /// 下载展示模型改变时通知视图重新判断已打开的浮窗，避免浮窗在任务结束后滞留。
+    /// </summary>
+    public event EventHandler? ProgressCardChanged;
     private readonly IGameActionService _action;
+    private readonly IPreDownloadService _preDownload;
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
     private readonly ISettingsService _settings;
@@ -26,9 +100,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IChannelSwitchService _channels;
 
     private readonly StateSignal<MainButtonState> _stateChanges = new(MainButtonState.DownloadGame);
+    private readonly StateSignal<PreDownloadState> _preDownloadStateChanges = new(PreDownloadState.None);
 
     private MainButtonPresentation _presentation = new() { State = MainButtonState.DownloadGame };
+    private PreDownloadPresentation _preDownloadPresentation = new() { State = PreDownloadState.None };
     private DownloadState? _progress;
+    private DownloadState? _preDownloadProgress;
     private ChannelSwitchProgress? _channelProgress;
     private Game? _game;
 
@@ -37,9 +114,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private bool _isMenuVisible = true;
     private GameTheme _accent = GameTheme.Endfield;
     private IReadOnlyList<ActionMenuEntry> _menu = [];
+    private DownloadCardModel _mainDownloadCard = DownloadCardModel.Hidden;
+    private PreDownloadButtonPresentation _preDownloadButton = PreDownloadButtonPresentation.Hidden;
 
     public PrimaryActionViewModel(
         IGameActionService action,
+        IPreDownloadService preDownload,
         IGameSelectionService selection,
         ILocalizationService localization,
         ISettingsService settings,
@@ -51,6 +131,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IChannelSwitchService channels)
     {
         _action = action;
+        _preDownload = preDownload;
         _selection = selection;
         _localization = localization;
         _settings = settings;
@@ -64,6 +145,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         _game = selection.CurrentGame;
 
         var states = _stateChanges.DistinctUntilChanged();
+        var preDownloadStates = _preDownloadStateChanges.DistinctUntilChanged();
 
         Primary = ReactiveCommand.CreateFromTask(
             InvokePrimaryAsync,
@@ -104,6 +186,10 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
         GoToStore = ReactiveCommand.Create(OpenStore);
 
+        PreDownload = ReactiveCommand.CreateFromTask(
+            () => _preDownload.InvokeAsync(),
+            preDownloadStates.Select(static state => state != PreDownloadState.None));
+
         this.WhenActivated(disposables =>
         {
             _action.Presentation
@@ -124,6 +210,24 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 })
                 .DisposeWith(disposables);
 
+            _preDownload.Presentation
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(p =>
+                {
+                    _preDownloadPresentation = p;
+                    RefreshPreDownload();
+                })
+                .DisposeWith(disposables);
+
+            _preDownload.Progress
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(p =>
+                {
+                    _preDownloadProgress = p;
+                    RefreshPreDownload();
+                })
+                .DisposeWith(disposables);
+
             _channels.Progress
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(p =>
@@ -139,12 +243,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 {
                     _game = g;
                     Refresh();
+                    RefreshPreDownload();
                 })
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(_ => Refresh())
+                .Subscribe(_ =>
+                {
+                    Refresh();
+                    RefreshPreDownload();
+                })
                 .DisposeWith(disposables);
 
             _settings.GameChanged
@@ -164,14 +273,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                     CheckGameComplete.ThrownExceptions,
                     AddDesktopShortcut.ThrownExceptions,
                     ToggleRenderMode.ThrownExceptions,
-                    GoToStore.ThrownExceptions)
+                    GoToStore.ThrownExceptions,
+                    PreDownload.ThrownExceptions)
                 .Subscribe(static ex => Trace.WriteLine($"[action-button] command failed: {ex}"))
                 .DisposeWith(disposables);
 
             Refresh();
+            RefreshPreDownload();
         });
 
         Refresh();
+        RefreshPreDownload();
     }
 
     public MainButtonState State
@@ -238,6 +350,21 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public string? StoreUrl { get; set; }
 
+    public DownloadCardModel MainDownloadCard
+    {
+        get => _mainDownloadCard;
+        private set => this.RaiseAndSetIfChanged(ref _mainDownloadCard, value);
+    }
+
+    /// <summary>
+    /// 预下载圆形按钮的当前状态、可访问文本与浮窗内容。
+    /// </summary>
+    public PreDownloadButtonPresentation PreDownloadButton
+    {
+        get => _preDownloadButton;
+        private set => this.RaiseAndSetIfChanged(ref _preDownloadButton, value);
+    }
+
     public ReactiveCommand<RxVoid, RxVoid> Primary { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> Pause { get; }
@@ -260,6 +387,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RxVoid, RxVoid> GoToStore { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> PreDownload { get; }
+
     public void Dispose()
     {
         Primary.Dispose();
@@ -273,11 +402,58 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         AddDesktopShortcut.Dispose();
         ToggleRenderMode.Dispose();
         GoToStore.Dispose();
+        PreDownload.Dispose();
 
         _stateChanges.Dispose();
+        _preDownloadStateChanges.Dispose();
     }
 
     private string CurrentUuid => _game?.Uuid ?? _presentation.Uuid;
+
+    private void RefreshPreDownload()
+    {
+        var matches = string.Equals(
+            _preDownloadPresentation.Uuid,
+            CurrentUuid,
+            StringComparison.Ordinal);
+        var state = matches ? _preDownloadPresentation.State : PreDownloadState.None;
+        var display = ProgressDisplay.Resolve(
+            matches ? _preDownloadProgress : null,
+            PreDownloadGameState(state),
+            CultureInfo.CurrentCulture);
+        var showsCard = matches && display.IsActive && PreDownloadPolicy.ShowsProgress(state);
+        var tooltip = string.IsNullOrWhiteSpace(_preDownloadPresentation.Tooltip)
+            ? _preDownloadPresentation.TextNormal
+            : _preDownloadPresentation.Tooltip;
+        if (showsCard && !display.IsIndeterminate)
+            tooltip = string.Concat(tooltip, "  ", display.Percent.ToString(CultureInfo.CurrentCulture), "%");
+
+        var accessibleName = _preDownloadPresentation.TextNormal ??
+                             _preDownloadPresentation.Tooltip ??
+                             string.Empty;
+        var button = new PreDownloadButtonPresentation(
+            state,
+            IsVisible: state != PreDownloadState.None,
+            Tooltip: showsCard ? null : tooltip,
+            AccessibleName: accessibleName,
+            Card: BuildDownloadCard(
+                showsCard,
+                display,
+                _preDownloadPresentation.TextNormal,
+                _game?.DisplayName ?? _game?.GameName));
+
+        PreDownloadButton = button;
+        _preDownloadStateChanges.OnNext(button.State);
+        ProgressCardChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static GameState PreDownloadGameState(PreDownloadState state) => state switch
+    {
+        PreDownloadState.DownloadPaused => GameState.Pause,
+        PreDownloadState.QueuingDownload => GameState.Queue,
+        PreDownloadState.DownloadExcept => GameState.Except,
+        _ => GameState.Download,
+    };
 
     private void Refresh()
     {
@@ -297,15 +473,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             CultureInfo.CurrentCulture);
 
         var showsProgress = channelProgress is not null ||
-                            (ActionPolicy.IsProgress(state) && display.IsActive && _game?.IsPreDownload != true);
+                            (ActionPolicy.ShowsProgress(state) && display.IsActive && _game?.IsPreDownload != true);
 
         State = state;
         _stateChanges.OnNext(state);
 
         Label = ResolveCaption(state, channelProgress is not null);
-        Tooltip = channelProgress is not null || string.IsNullOrWhiteSpace(_presentation.Tooltip)
-            ? Label
-            : _presentation.Tooltip;
+        Tooltip = showsProgress
+            ? null
+            : channelProgress is not null || string.IsNullOrWhiteSpace(_presentation.Tooltip)
+                ? Label
+                : _presentation.Tooltip;
         Accent = _game?.Theme ?? GameTheme.Endfield;
 
         Ratio = showsProgress ? display.Ratio : 0;
@@ -313,12 +491,43 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         Readout = showsProgress && !display.IsIndeterminate
             ? display.Percent.ToString(CultureInfo.CurrentCulture) + "%"
             : null;
+        MainDownloadCard = BuildDownloadCard(
+            showsProgress,
+            display,
+            Label,
+            _game?.DisplayName ?? _game?.GameName);
+        ProgressCardChanged?.Invoke(this, EventArgs.Empty);
 
         SubLine = ComposeSubLine(state, showsProgress);
         IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
         Menu = channelProgress is { } active
             ? BuildChannelMenu(state, active)
             : BuildMenu(state);
+    }
+
+    private static DownloadCardModel BuildDownloadCard(
+        bool isActive,
+        DownloadDisplay display,
+        string? title,
+        string? subtitle)
+    {
+        if (!isActive) return DownloadCardModel.Hidden;
+
+        return new DownloadCardModel
+        {
+            IsActive = true,
+            Title = title ?? "",
+            Subtitle = subtitle,
+            PercentText = display.Percent.ToString(CultureInfo.CurrentCulture) + "%",
+            AmountText = display.AmountText,
+            SpeedText = display.SpeedText,
+            EtaText = display.EtaText,
+            Ratio = display.Ratio,
+            IsIndeterminate = display.IsIndeterminate,
+            ShowAmount = display.ShowAmount,
+            ShowSpeed = display.ShowSpeed,
+            ShowEta = display.ShowEta,
+        };
     }
 
     private static MainButtonState StateFor(ChannelSwitchStage stage) => stage switch
@@ -561,6 +770,16 @@ public static class ActionPolicy
         MainButtonState.Installing or
         MainButtonState.CheckingGameComplete;
 
+    public static bool ShowsProgress(MainButtonState state) => state is
+        MainButtonState.ContinueDownload or
+        MainButtonState.Downloading or
+        MainButtonState.CheckingDownloadZip or
+        MainButtonState.CheckingGameComplete or
+        MainButtonState.Installing or
+        MainButtonState.DownloadExcept or
+        MainButtonState.DownloadPaused or
+        MainButtonState.QueuingDownload;
+
     public static bool CanInvoke(MainButtonState state) => state is
         MainButtonState.DownloadGame or
         MainButtonState.UpdateGame or
@@ -614,4 +833,15 @@ public static class ActionPolicy
         MainButtonState.DownloadExcept => GameState.Except,
         _ => gameState ?? GameState.Download,
     };
+}
+
+public static class PreDownloadPolicy
+{
+    public static bool ShowsProgress(PreDownloadState state) => state is
+        PreDownloadState.ContinueDownload or
+        PreDownloadState.Downloading or
+        PreDownloadState.CheckingDownloadZip or
+        PreDownloadState.DownloadExcept or
+        PreDownloadState.DownloadPaused or
+        PreDownloadState.QueuingDownload;
 }

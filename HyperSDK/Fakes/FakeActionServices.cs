@@ -140,6 +140,8 @@ public sealed class FakePreDownloadService : IPreDownloadService
 
     public IObservable<DownloadState?> Progress { get; } = Signal.Emit<DownloadState?>(null);
 
+    public Task RefreshAsync(string? uuid = null, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
     public Task InvokeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task PauseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

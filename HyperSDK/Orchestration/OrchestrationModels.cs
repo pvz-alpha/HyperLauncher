@@ -121,16 +121,21 @@ public sealed record GameActionRequest
     public Uri? Uri { get; init; }
 }
 
+/// <summary>接收编排服务产生的游戏列表实时状态。</summary>
 public interface IGameStateSink
 {
 
+    /// <summary>发布指定游戏的状态、进度和预下载标记。</summary>
     void ReportGameState(string uuid, GameState state, DownloadState? download, bool isPreDownload = false);
 }
 
+/// <summary>表示持有可中止和清理暂存数据的服务。</summary>
 public interface IStagedDataOwner
 {
 
+    /// <summary>获取当前是否存在不能直接清理的活动任务。</summary>
     bool IsBusy { get; }
 
+    /// <summary>中止活动任务并放弃受管暂存工作。</summary>
     Task AbandonStagedWorkAsync(CancellationToken cancellationToken = default);
 }

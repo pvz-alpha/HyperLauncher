@@ -51,6 +51,7 @@ public sealed class MessageItem : ReactiveObject
     public bool IsUnread => !_isRead;
 }
 
+/// <summary>服务端消息列表、已读状态和跳转行为的对话框状态。</summary>
 public sealed class MessageCenterViewModel : DialogViewModelBase
 {
 

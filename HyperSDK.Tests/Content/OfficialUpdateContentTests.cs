@@ -74,9 +74,61 @@ public sealed class OfficialUpdateContentTests
 
         var pre = Assert.IsType<HyperSDK.Install.OfficialPreDownloadPackage>(
             preDownload?.OfficialPreDownload);
+        Assert.Equal("1.3.3", pre.SourceVersion);
         Assert.Equal("1.4.4", pre.TargetVersion);
         Assert.Equal("patch.zip.001", Assert.Single(pre.Parts).FileName);
         Assert.Equal(1024, preDownload?.TotalBytes);
+    }
+
+    [Theory]
+    [InlineData("1.2.4", 3, 41_321_100_013L)]
+    [InlineData("1.3.3", 2, 35_625_370_310L)]
+    public async Task ResolverKeepsSourceSpecificPatchPlan(
+        string sourceVersion,
+        int partCount,
+        long expandedSize)
+    {
+        var parts = string.Join(',', Enumerable.Range(1, partCount).Select(index => $$"""
+            {"url":"https://cdn.example/{{sourceVersion}}/patch.zip.{{index:000}}","md5":"11111111111111111111111111111111","package_size":"1024"}
+            """));
+        var response = $$"""
+            {
+              "seq":"1",
+              "proxy_rsps":[{
+                "kind":"get_latest_game",
+                "get_latest_game_rsp":{
+                  "request_version":"{{sourceVersion}}",
+                  "version":"1.4.4",
+                  "pkg":{"file_path":"https://cdn.example/1.4.4/files","total_size":"112037239895"},
+                  "patch":{
+                    "total_size":"{{expandedSize}}",
+                    "patches":[{{parts}}],
+                    "v2_patch_info_url":"https://cdn.example/{{sourceVersion}}/patch.json",
+                    "v2_patch_info_md5":"22222222222222222222222222222222",
+                    "v2_patch_info_size":"2048",
+                    "v2_verify_files_url":"https://cdn.example/{{sourceVersion}}/verify_files",
+                    "v2_verify_files_md5":"33333333333333333333333333333333",
+                    "v2_verify_files_size":"4096",
+                    "cd_key":"published-password"
+                  },
+                  "pre_patch":null
+                }
+              }]
+            }
+            """;
+        using var http = new HttpClient(new StaticHandler(response));
+        var resolver = new LiveGameContentResolver(
+            http,
+            options: LauncherApiOptions.Default with { MaxRetryAttempts = 0 });
+        resolver.MapAppCode("endfield", "6LL0KJuqHBVz33WK");
+
+        var latest = await resolver.GetLatestAsync("endfield");
+
+        var patch = Assert.IsType<HyperSDK.Install.OfficialPatchPackage>(latest?.OfficialPatch);
+        Assert.Equal(sourceVersion, patch.SourceVersion);
+        Assert.Equal("1.4.4", patch.TargetVersion);
+        Assert.Equal(expandedSize, patch.ExpandedSize);
+        Assert.Equal(partCount, patch.Parts.Count);
     }
 
     private sealed class StaticHandler(string body) : HttpMessageHandler

@@ -3,57 +3,77 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Abstractions;
 
+/// <summary>管理账号登录、登出以及本地会话恢复。</summary>
 public interface IAccountService
 {
 
+    /// <summary>账号状态变化流。</summary>
     IObservable<UserInfo?> User { get; }
 
+    /// <summary>获取当前已登录账号；未登录时为 <see langword="null"/>。</summary>
     UserInfo? CurrentUser { get; }
 
+    /// <summary>从安全存储恢复并验证上次会话。</summary>
     Task RestoreAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>向指定手机号发送登录验证码。</summary>
     Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
         CancellationToken cancellationToken = default);
 
+    /// <summary>使用手机号和密码登录。</summary>
     Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
         CancellationToken cancellationToken = default);
 
+    /// <summary>使用手机号和短信验证码登录。</summary>
     Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
         CancellationToken cancellationToken = default);
 
+    /// <summary>清除当前账号和持久化会话。</summary>
     Task SignOutAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>持久化受保护的账号会话载荷。</summary>
 public interface ITokenStore
 {
+    /// <summary>读取会话载荷；不存在或无法解密时返回 <see langword="null"/>。</summary>
     Task<string?> ReadAsync(CancellationToken cancellationToken = default);
+    /// <summary>写入并覆盖会话载荷。</summary>
     Task WriteAsync(string token, CancellationToken cancellationToken = default);
+    /// <summary>删除已保存的会话载荷。</summary>
     Task ClearAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>加载启动器主页内容和账号关联的游戏数据。</summary>
 public interface IContentService
 {
 
+    /// <summary>当前所选游戏的内容变化流。</summary>
     IObservable<MainContent?> Content { get; }
 
+    /// <summary>携带游戏身份的内容更新流。</summary>
     IObservable<ContentUpdate> Updates { get; }
 
+    /// <summary>获取当前所选游戏的主页内容。</summary>
     MainContent? CurrentContent { get; }
 
+    /// <summary>获取最近一次带身份的内容更新。</summary>
     ContentUpdate CurrentUpdate { get; }
 
+    /// <summary>加载指定 AppCode 的主页内容。</summary>
     Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default);
 
+    /// <summary>加载指定游戏和角色的角色看板。</summary>
     Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,
         GameAccount? account = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>加载指定游戏下的账号角色列表。</summary>
     Task<IReadOnlyList<GameAccount>> LoadGameAccountsAsync(
         string appCode,
         CancellationToken cancellationToken = default);

@@ -9,6 +9,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
+/// <summary>
+/// 公告面板的分类、选择和滚动状态；内容本身由主页内容服务提供。
+/// </summary>
 public sealed class NoticePanelViewModel : ViewModelBase
 {
     private readonly IContentService _content;
@@ -153,6 +156,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
 
 }
 
+/// <summary>公告分类页签的可绑定状态。</summary>
 public sealed class NoticeTab : ReactiveObject
 {
     public NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items)

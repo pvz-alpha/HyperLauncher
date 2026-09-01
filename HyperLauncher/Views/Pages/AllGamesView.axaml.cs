@@ -14,12 +14,16 @@ using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Views.Pages;
 
+/// <summary>
+/// 全部游戏页的视图协调器，负责页面入退场和横向拖动排序手势，不保存业务状态。
+/// </summary>
 public partial class AllGamesView : UserControl
 {
     private static readonly TimeSpan EnterDuration = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan ExitDuration = TimeSpan.FromMilliseconds(100);
 
     private readonly ReorderGesture _reorder;
+    private readonly AllGamesViewModel _viewModel;
     private readonly INavigationService _navigation;
     private readonly ISettingsService _settings;
 
@@ -33,31 +37,30 @@ public partial class AllGamesView : UserControl
     {
         InitializeComponent();
 
-        Root.DataContext = AppHost.Get<AllGamesViewModel>();
+        _viewModel = AppHost.Get<AllGamesViewModel>();
+        Root.DataContext = _viewModel;
         _navigation = AppHost.Get<INavigationService>();
         _settings = AppHost.Get<ISettingsService>();
 
         _reorder = new ReorderGesture(
             surface: GridSurface,
             orientation: Orientation.Horizontal,
-            count: () => ViewModel?.Games.Count ?? 0,
+            count: () => _viewModel.Games.Count,
             containerAt: CardAt,
             indicator: ShowIndicator,
-            move: (from, to) => ViewModel?.Move(from, to),
-            commit: () => ViewModel?.PersistOrder.Execute().Subscribe(),
+            move: _viewModel.Move,
+            commit: () => _viewModel.PersistOrder.Execute().Subscribe(),
             click: OpenGameAt,
             scroll: () => RowList.Scroll as ScrollViewer);
 
         GridSurface.SizeChanged += OnSurfaceSizeChanged;
     }
 
-    private AllGamesViewModel? ViewModel => Root.DataContext as AllGamesViewModel;
-
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
 
-        _activation = ViewModel?.Activator.Activate();
+        _activation = _viewModel.Activator.Activate();
         _reorder.Attach();
 
         _navigationWatch = _navigation.Current
@@ -106,6 +109,7 @@ public partial class AllGamesView : UserControl
             return;
         }
 
+        // 延后一帧写入目标值，确保 Avalonia 已先渲染隐藏起点而不是跳过入场动画。
         Dispatcher.UIThread.Post(() =>
         {
             if (generation == Volatile.Read(ref _motionGeneration) &&
@@ -165,13 +169,11 @@ public partial class AllGamesView : UserControl
     }
 
     private void OnSurfaceSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        ViewModel?.SetViewportWidth(e.NewSize.Width);
+        _viewModel.SetViewportWidth(e.NewSize.Width);
 
     private Control? CardAt(int index)
     {
-        if (ViewModel is not { } vm) return null;
-
-        var columns = Math.Max(1, vm.ColumnCount);
+        var columns = Math.Max(1, _viewModel.ColumnCount);
         if (RowList.ContainerFromIndex(index / columns) is not { } rowContainer) return null;
 
         return rowContainer.FindDescendantOfType<ItemsControl>()?.ContainerFromIndex(index % columns);
@@ -179,10 +181,9 @@ public partial class AllGamesView : UserControl
 
     private void OpenGameAt(int index)
     {
-        if (ViewModel is not { } vm) return;
-        if ((uint)index >= (uint)vm.Games.Count) return;
+        if ((uint)index >= (uint)_viewModel.Games.Count) return;
 
-        vm.OpenGame.Execute(vm.Games[index]).Subscribe();
+        _viewModel.OpenGame.Execute(_viewModel.Games[index]).Subscribe();
     }
 
     private void ShowIndicator(Rect? area)

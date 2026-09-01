@@ -10,6 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HyperLauncher
 {
+    /// <summary>
+    /// Avalonia 应用生命周期入口：完成设置加载后再创建窗口，并在窗口显示后并行刷新账号、游戏目录和预下载状态。
+    /// </summary>
     public partial class App : Application
     {
         private IDisposable? _mainViewModelActivation;
@@ -45,10 +48,12 @@ namespace HyperLauncher
                     services.GetRequiredService<ILocalizationService>(),
                     Program.Guard);
 
+                // 这些任务互不依赖，不能串行阻塞首帧；各服务自行发布可恢复的初始状态。
                 _ = services.GetRequiredService<IAccountService>().RestoreAsync();
 
                 _ = services.GetRequiredService<IGameRegistry>().RefreshAsync();
                 _ = services.GetRequiredService<IGameCatalogService>().RefreshAsync();
+                _ = services.GetRequiredService<IPreDownloadService>().RefreshAsync();
 
                 desktop.ShutdownRequested += (_, _) =>
                 {

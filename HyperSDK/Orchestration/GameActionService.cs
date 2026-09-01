@@ -8,6 +8,9 @@ using HyperSDK.Models;
 
 namespace HyperSDK.Orchestration;
 
+/// <summary>
+/// 主游戏操作编排器。它选择安装、更新、校验、修复或启动路径，并将底层进度规整为主按钮和游戏栏可消费的状态流。
+/// </summary>
 public sealed class GameActionService : IGameActionService, IStagedDataOwner, IDisposable
 {
     private readonly IGameSelectionService _selection;
@@ -482,14 +485,13 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         catch (OperationCanceledException)
         {
             SetStatus(job, job.Intent == StopIntent.Pause ? OperationStatus.Paused : OperationStatus.Idle);
-            _progress.PostNow(null);
+            if (job.Intent != StopIntent.Pause) _progress.PostNow(null);
         }
         catch (Exception ex) when (ex is InstallException or DownloadException or IOException or
                                        UnauthorizedAccessException or HttpRequestException)
         {
             Fail(job.Uuid, ex.Message);
             SetStatus(job, OperationStatus.Faulted);
-            _progress.PostNow(null);
         }
         finally
         {
@@ -536,7 +538,6 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
             case DownloadOutcome.Paused:
                 SetStatus(job, OperationStatus.Paused);
-                _progress.PostNow(null);
                 return false;
 
             case DownloadOutcome.Canceled:
@@ -549,7 +550,6 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                     ? result.Failures[0].ToString()
                     : "the transfer failed with no reported cause");
                 SetStatus(job, OperationStatus.Faulted);
-                _progress.PostNow(null);
                 return false;
         }
     }
@@ -568,6 +568,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         {
             if (job.Operation == LauncherOperation.Update)
             {
+                var preDownloadRoot = InstallLocations.PreDownloadStagingRoot(root);
+                var preDownloadIdentity = PreDownloadService.ReadIdentity(preDownloadRoot);
                 await installer.UpdateAsync(
                     new UpdateRequest
                     {
@@ -579,7 +581,9 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                         Patches = version.Patches,
                         Packages = version.Packages,
                         OfficialPatch = version.OfficialPatch,
-                        PreDownloadStagingRoot = InstallLocations.PreDownloadStagingRoot(root),
+                        PreDownloadStagingRoot = preDownloadRoot,
+                        PreDownloadSourceVersion = preDownloadIdentity?.SourceVersion,
+                        PreDownloadTargetVersion = preDownloadIdentity?.TargetVersion,
                         StagingRoot = staging,
                         Branch = version.Branch,
                     },

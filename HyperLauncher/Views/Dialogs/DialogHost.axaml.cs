@@ -18,10 +18,14 @@ using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
+using HyperSDK.Models;
 using ReactiveUI;
 
 namespace HyperLauncher.Views.Dialogs;
 
+/// <summary>
+/// 将对话框请求投射到顶层覆盖层，管理焦点、遮罩、确认框嵌套和当前游戏主题资源。
+/// </summary>
 public partial class DialogHost : UserControl, IDialogPlatform
 {
     private readonly IDialogService _dialogs;
@@ -89,6 +93,14 @@ public partial class DialogHost : UserControl, IDialogPlatform
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Constrain())
             .DisposeWith(_subscriptions);
+
+        var selection = Resolve<IGameSelectionService>();
+        selection.Current
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(game => ApplyGameTheme(game?.Theme))
+            .DisposeWith(_subscriptions);
+
+        ApplyGameTheme(selection.CurrentGame?.Theme);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -310,6 +322,36 @@ public partial class DialogHost : UserControl, IDialogPlatform
             dialog.RequestClose();
             e.Handled = true;
         }
+    }
+
+    private void ApplyGameTheme(GameTheme? theme)
+    {
+        var suffix = theme switch
+        {
+            GameTheme.Arknights => "Arknights",
+            GameTheme.Popucom => "Popucom",
+            _ => "Endfield",
+        };
+
+        CopyResource("HlAccentBrush", $"HlAccent{suffix}Brush");
+        CopyResource("HlAccentHoverBrush", $"HlAccent{suffix}HoverBrush");
+        CopyResource("HlAccentPressedBrush", $"HlAccent{suffix}PressedBrush");
+        CopyResource("HlAccentSubtleBrush", $"HlAccent{suffix}SubtleBrush");
+        CopyResource("HlSuccessBrush", $"HlAccent{suffix}Brush");
+        CopyResource("HlProgressFillBrush", $"HlAccent{suffix}Brush");
+
+        CopyResource("HlAccentColor", $"HlAccent{suffix}Color");
+        CopyResource("HlAccentHoverColor", $"HlAccent{suffix}HoverColor");
+        CopyResource("HlAccentPressedColor", $"HlAccent{suffix}PressedColor");
+        CopyResource("HlAccentSubtleColor", $"HlAccent{suffix}SubtleColor");
+    }
+
+    private void CopyResource(string targetKey, string sourceKey)
+    {
+        if (Application.Current?.TryFindResource(sourceKey, out var resource) != true || resource is null)
+            return;
+
+        _root.Resources[targetKey] = resource;
     }
 
     private void OnDialogPointerPressed(object? sender, PointerPressedEventArgs e)

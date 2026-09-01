@@ -12,6 +12,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
+/// <summary>
+/// 首页轮播图的索引、预加载与自动推进状态；目标图片未就绪时保留当前帧。
+/// </summary>
 public sealed class BannerCarouselViewModel : ViewModelBase
 {
     private readonly IContentService _content;
@@ -327,6 +330,7 @@ public sealed class BannerStrings
     public string Next { get; }
 }
 
+/// <summary>轮播控件当前与待切换图像的双帧状态。</summary>
 public sealed class BannerFrame : ReactiveObject
 {
     private Bitmap? _image;

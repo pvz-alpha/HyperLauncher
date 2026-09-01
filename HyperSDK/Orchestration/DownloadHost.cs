@@ -23,6 +23,9 @@ public sealed record OrchestrationOptions
     public HttpClient? HttpClient { get; init; }
 }
 
+/// <summary>
+/// 所有真实传输共享的 HTTP、并发和限速宿主；设置变化会实时调整同一总预算而不是仅影响后续任务。
+/// </summary>
 public sealed class DownloadHost : IDisposable
 {
     private readonly bool _ownsHttp;

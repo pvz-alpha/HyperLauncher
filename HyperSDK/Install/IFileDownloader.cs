@@ -18,9 +18,11 @@ public sealed record FileDownloadRequest
 
 public readonly record struct DownloadedFile(string Path, long Size, string? Md5);
 
+/// <summary>把单个远程或本地文件下载到指定目标并执行完整性校验。</summary>
 public interface IFileDownloader
 {
 
+    /// <summary>执行单文件下载并以增量字节报告进度。</summary>
     Task<DownloadedFile> DownloadAsync(
         FileDownloadRequest request, IProgress<long>? bytesDelta, CancellationToken ct);
 }

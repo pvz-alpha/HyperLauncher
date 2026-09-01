@@ -13,6 +13,9 @@ using HyperSDK.Content;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>
+/// 静态背景控件；通过缓存位图和交叉淡化保持游戏切换时的旧帧，避免窗口短暂露底。
+/// </summary>
 public sealed class BackgroundArt : Control
 {
 

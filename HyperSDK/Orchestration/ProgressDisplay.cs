@@ -104,7 +104,9 @@ public static class ProgressDisplay
             ShowAmount = showAmount,
             SpeedBytesPerSecond = speed,
             Remaining = remaining,
-            SpeedText = showSpeed ? FormatSpeed(speed, culture) : "",
+            SpeedText = showSpeed
+                ? suppressRates ? "0 MB/S" : FormatSpeed(speed, culture)
+                : "",
             EtaText = showEta ? FormatEta(suppressRates ? null : remaining, suppressRates) : "",
             AmountText = showAmount ? FormatAmount(progress.Value, progress.To, unit, culture) : "",
             IsActive = true,

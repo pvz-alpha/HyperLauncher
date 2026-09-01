@@ -15,6 +15,9 @@ using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>
+/// 应用级轻量通知宿主；通知以独立条目排队显示，不参与对话框的模态焦点链。
+/// </summary>
 public partial class ToastHost : UserControl
 {
     private IDisposable? _activation;

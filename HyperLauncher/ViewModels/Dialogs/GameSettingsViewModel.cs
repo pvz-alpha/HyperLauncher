@@ -14,6 +14,7 @@ public sealed record IntegrityCheckRequest(
     IntegrityReport Report,
     bool RepairWhenDamaged = false);
 
+/// <summary>当前游戏设置、完整性检查和渠道切换规划的对话框状态。</summary>
 public sealed class GameSettingsViewModel : DialogViewModelBase
 {
     private readonly ISettingsService _settings;

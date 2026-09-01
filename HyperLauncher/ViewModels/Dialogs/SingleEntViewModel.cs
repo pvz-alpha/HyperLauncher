@@ -7,6 +7,7 @@ using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
+/// <summary>单个热点活动内容和跳转入口的对话框状态。</summary>
 public sealed class SingleEntViewModel : DialogViewModelBase
 {
     private readonly IContentService _content;

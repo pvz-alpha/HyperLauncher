@@ -31,6 +31,7 @@ public sealed record OfficialPatchPackage
 
 public sealed record OfficialPreDownloadPackage
 {
+    public required string SourceVersion { get; init; }
     public required string TargetVersion { get; init; }
     public required IReadOnlyList<OfficialArchivePart> Parts { get; init; }
 }

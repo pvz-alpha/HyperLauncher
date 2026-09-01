@@ -12,6 +12,7 @@ using HyperSDK.Models;
 
 namespace HyperLauncher.Controls;
 
+/// <summary>公告列表视图，处理滚动边界和页签指示线的视觉同步。</summary>
 public partial class NoticePanel : UserControl
 {
     public static readonly StyledProperty<GameTheme> AccentProperty =

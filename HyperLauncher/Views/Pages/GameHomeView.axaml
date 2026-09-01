@@ -14,6 +14,49 @@
     <vm:GameHomeViewModel />
   </Design.DataContext>
 
+  <UserControl.Resources>
+    <ControlTheme x:Key="PreDownloadButtonTheme" TargetType="Button">
+      <Setter Property="Width" Value="{DynamicResource HlPreDownloadButtonSize}" />
+      <Setter Property="Height" Value="{DynamicResource HlPreDownloadButtonSize}" />
+      <Setter Property="MinWidth" Value="{DynamicResource HlPreDownloadButtonSize}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillLarge}" />
+      <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  ClipToBounds="True">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.2" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              Foreground="{TemplateBinding Foreground}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
+      </Style>
+      <Style Selector="^:pressed:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentPressedBrush}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
+        <Setter Property="Cursor" Value="Arrow" />
+      </Style>
+    </ControlTheme>
+  </UserControl.Resources>
+
   <UserControl.Styles>
 
     <Style Selector="Panel#WallpaperHotZone Border#WallpaperSwitch">
@@ -45,6 +88,76 @@
     <Style Selector="Button.wallpaper-tab.active /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HlOverlay80Brush}" />
     </Style>
+
+    <Style Selector="Panel.pre-download-show-on-hover">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.pre-download:pointerover Panel.pre-download-hide-on-hover">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.pre-download:pointerover Panel.pre-download-show-on-hover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <Style Selector="Path.pre-download-arrow.downloading:not(.motion-reduced)">
+      <Style.Animations>
+        <Animation Duration="0:0:2"
+                   Delay="0:0:1"
+                   IterationCount="Infinite"
+                   Easing="0.42,0,0.58,1">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="10%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="20%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="-3" />
+          </KeyFrame>
+          <KeyFrame Cue="50%">
+            <Setter Property="Opacity" Value="0.5" />
+            <Setter Property="TranslateTransform.Y" Value="20" />
+          </KeyFrame>
+          <KeyFrame Cue="51%">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="TranslateTransform.Y" Value="20" />
+          </KeyFrame>
+          <KeyFrame Cue="52%">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="TranslateTransform.Y" Value="-20" />
+          </KeyFrame>
+          <KeyFrame Cue="80%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="3" />
+          </KeyFrame>
+          <KeyFrame Cue="90%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="TranslateTransform.Y" Value="0" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+
+    <Style Selector="Panel.pre-download-checking:not(.motion-reduced)">
+      <Style.Animations>
+        <Animation Duration="0:0:1" IterationCount="Infinite" Easing="LinearEasing">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+
   </UserControl.Styles>
 
   <Panel Name="Root"
@@ -206,22 +319,188 @@
           </StackPanel>
         </Border>
 
-        <controls:PrimaryActionButton Grid.Column="2"
-                                      VerticalAlignment="Bottom"
-                                      HorizontalAlignment="Right"
-                                      State="{Binding Action.State}"
-                                      Label="{Binding Action.Label}"
-                                      Readout="{Binding Action.Readout}"
-                                      SubLine="{Binding Action.SubLine}"
-                                      Ratio="{Binding Action.Ratio}"
-                                      IsIndeterminate="{Binding Action.IsIndeterminate}"
-                                      Accent="{Binding Action.Accent}"
-                                      MenuItems="{Binding Action.Menu}"
-                                      IsMenuVisible="{Binding Action.IsMenuVisible}"
-                                      MenuTooltip="{Binding Action.MenuTooltip}"
-                                      IsMotionReduced="{Binding IsMotionReduced}"
-                                      Command="{Binding Action.Primary}"
-                                      ToolTip.Tip="{Binding Action.Tooltip}" />
+        <StackPanel Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="12"
+                    VerticalAlignment="Bottom"
+                    HorizontalAlignment="Right">
+          <Panel IsVisible="{Binding Action.PreDownloadButton.IsVisible}">
+            <Border CornerRadius="{DynamicResource HlCornerRadiusPillLarge}"
+                    BoxShadow="{DynamicResource HlShadowLevel3}">
+              <Button Name="PreDownloadButton"
+                      Classes="pre-download"
+                      Theme="{StaticResource PreDownloadButtonTheme}"
+                      Command="{Binding Action.PreDownload}"
+                      ToolTip.Tip="{Binding Action.PreDownloadButton.Tooltip}"
+                      AutomationProperties.Name="{Binding Action.PreDownloadButton.AccessibleName}"
+                      PointerEntered="OnPreDownloadPointerEntered"
+                      PointerExited="OnPreDownloadPointerExited">
+                <Panel Width="32" Height="32">
+                  <Panel Width="32"
+                         Height="32"
+                         ClipToBounds="True"
+                         IsVisible="{Binding Action.PreDownloadButton.ShowArrow}"
+                         Classes.pre-download-hide-on-hover="{Binding Action.PreDownloadButton.IsDownloading}">
+                    <Path Data="{DynamicResource IconPredownloadCloudOutline}"
+                          Width="32"
+                          Height="32"
+                          Stretch="None"
+                          Fill="{x:Null}"
+                          Stroke="{DynamicResource HlOnAccentBrush}"
+                          StrokeThickness="2" />
+                    <Path Classes="pre-download-arrow"
+                          Classes.downloading="{Binding Action.PreDownloadButton.IsDownloading}"
+                          Classes.motion-reduced="{Binding IsMotionReduced}"
+                          Data="{DynamicResource IconPredownloadCloudArrow}"
+                          Width="32"
+                          Height="32"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}">
+                      <Path.RenderTransform>
+                        <TranslateTransform />
+                      </Path.RenderTransform>
+                    </Path>
+                  </Panel>
+
+                  <Panel Classes="pre-download-hide-on-hover"
+                         Width="26"
+                         Height="26"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding Action.PreDownloadButton.ShowSolidRing}">
+                    <Path Data="{DynamicResource IconMainbtnRingSolid}"
+                          Stretch="None"
+                          Fill="{x:Null}"
+                          Stroke="{DynamicResource HlOnAccentBrush}"
+                          StrokeThickness="2" />
+                    <Path Data="{DynamicResource IconMainbtnPause}"
+                          IsVisible="{Binding Action.PreDownloadButton.ShowPause}"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}" />
+                    <Path Data="{DynamicResource IconMainbtnAlertExclamation}"
+                          IsVisible="{Binding Action.PreDownloadButton.ShowAlert}"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}" />
+                    <Path Data="{DynamicResource IconMainbtnQueueClock}"
+                          IsVisible="{Binding Action.PreDownloadButton.ShowQueue}"
+                          Stretch="None"
+                          Fill="{x:Null}"
+                          Stroke="{DynamicResource HlOnAccentBrush}"
+                          StrokeThickness="4" />
+                  </Panel>
+
+                  <Panel Width="26"
+                         Height="26"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding Action.PreDownloadButton.ShowChecking}">
+                    <Ellipse Width="24"
+                             Height="24"
+                             Stroke="{DynamicResource HlOnAccentBrush}"
+                             StrokeThickness="2"
+                             Opacity="0.2" />
+                    <Panel Classes="pre-download-checking"
+                           Classes.motion-reduced="{Binding IsMotionReduced}"
+                           RenderTransformOrigin="50%,50%">
+                      <Panel.RenderTransform>
+                        <RotateTransform />
+                      </Panel.RenderTransform>
+                      <Path Data="{DynamicResource IconPredownloadLoadingArcDown}"
+                            Stretch="None"
+                            Fill="{x:Null}"
+                            Stroke="{DynamicResource HlOnAccentBrush}"
+                            StrokeThickness="2" />
+                      <Path Data="{DynamicResource IconPredownloadLoadingArcUp}"
+                            Stretch="None"
+                            Fill="{x:Null}"
+                            Stroke="{DynamicResource HlOnAccentBrush}"
+                            StrokeThickness="2" />
+                    </Panel>
+                    <Path Data="{DynamicResource IconMainbtnPlayTriangle}"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}" />
+                  </Panel>
+
+                  <Image Source="{StaticResource IconArtPredownloadCloudCheck}"
+                         IsVisible="{Binding Action.PreDownloadButton.IsComplete}"
+                         Width="32"
+                         Height="32"
+                         Stretch="Uniform" />
+
+                  <Panel Classes="pre-download-show-on-hover"
+                         Width="32"
+                         Height="32"
+                         ClipToBounds="True"
+                         IsVisible="{Binding Action.PreDownloadButton.ShowRetryOnHover}">
+                    <Path Data="{DynamicResource IconPredownloadCloudOutline}"
+                          Width="32"
+                          Height="32"
+                          Stretch="None"
+                          Fill="{x:Null}"
+                          Stroke="{DynamicResource HlOnAccentBrush}"
+                          StrokeThickness="2" />
+                    <Path Data="{DynamicResource IconPredownloadCloudArrow}"
+                          Width="32"
+                          Height="32"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}" />
+                  </Panel>
+
+                  <Panel Classes="pre-download-show-on-hover"
+                         Width="26"
+                         Height="26"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding Action.PreDownloadButton.IsDownloading}">
+                    <Path Data="{DynamicResource IconMainbtnRingSolid}"
+                          Stretch="None"
+                          Fill="{x:Null}"
+                          Stroke="{DynamicResource HlOnAccentBrush}"
+                          StrokeThickness="2" />
+                    <Path Data="{DynamicResource IconMainbtnPause}"
+                          Stretch="None"
+                          Fill="{DynamicResource HlOnAccentBrush}" />
+                  </Panel>
+                </Panel>
+              </Button>
+            </Border>
+            <Popup Name="PreDownloadProgressPopup"
+                   PlacementTarget="{Binding #PreDownloadButton}"
+                   Placement="Top"
+                   VerticalOffset="-12"
+                   IsLightDismissEnabled="False">
+              <controls:DownloadProgressCard DataContext="{Binding Action.PreDownloadButton.Card}" />
+            </Popup>
+          </Panel>
+
+          <Panel>
+            <controls:PrimaryActionButton Name="MainActionButton"
+                                          VerticalAlignment="Bottom"
+                                          HorizontalAlignment="Right"
+                                          State="{Binding Action.State}"
+                                          Label="{Binding Action.Label}"
+                                          Readout="{Binding Action.Readout}"
+                                          SubLine="{Binding Action.SubLine}"
+                                          Ratio="{Binding Action.Ratio}"
+                                          IsIndeterminate="{Binding Action.IsIndeterminate}"
+                                          Accent="{Binding Action.Accent}"
+                                          MenuItems="{Binding Action.Menu}"
+                                          IsMenuVisible="{Binding Action.IsMenuVisible}"
+                                          MenuTooltip="{Binding Action.MenuTooltip}"
+                                          IsMotionReduced="{Binding IsMotionReduced}"
+                                          Command="{Binding Action.Primary}"
+                                          ToolTip.Tip="{Binding Action.Tooltip}"
+                                          PointerEntered="OnMainActionPointerEntered"
+                                          PointerExited="OnMainActionPointerExited" />
+            <Popup Name="MainDownloadProgressPopup"
+                   PlacementTarget="{Binding #MainActionButton}"
+                   Placement="Top"
+                   VerticalOffset="-4"
+                   IsLightDismissEnabled="False">
+              <controls:DownloadProgressCard DataContext="{Binding Action.MainDownloadCard}" />
+            </Popup>
+          </Panel>
+        </StackPanel>
       </Grid>
     </Grid>
 

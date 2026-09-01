@@ -2,7 +2,8 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using HyperLauncher.Composition;
@@ -11,6 +12,9 @@ using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Views.Pages;
 
+/// <summary>
+/// 游戏主页的视图协调器：只处理视觉树生命周期、视频淡入淡出和悬停浮窗，业务状态由 <see cref="GameHomeViewModel"/> 提供。
+/// </summary>
 public partial class GameHomeView : UserControl
 {
     private static readonly TimeSpan ResizeSettle = TimeSpan.FromMilliseconds(120);
@@ -21,7 +25,7 @@ public partial class GameHomeView : UserControl
     private const double BackgroundOverscan = 1.027;
     private const double DecodeQualityMargin = 1.1;
 
-    private readonly GameHomeViewModel? _model;
+    private readonly GameHomeViewModel _model;
     private readonly Control _footerArea;
     private readonly Control _hotspotArea;
     private readonly MediaRail _mediaRailArea;
@@ -29,6 +33,8 @@ public partial class GameHomeView : UserControl
     private IDisposable? _layoutWatch;
     private string? _openedVideoSource;
     private int _presentationGeneration;
+    private bool _mainActionHovered;
+    private bool _preDownloadHovered;
 
     public GameHomeView()
     {
@@ -45,8 +51,6 @@ public partial class GameHomeView : UserControl
     {
         base.OnAttachedToVisualTree(e);
 
-        if (_model is null) return;
-
         var topLevel = TopLevel.GetTopLevel(this);
         var renderScaling = topLevel is null
             ? Signal.Emit(1d)
@@ -57,6 +61,7 @@ public partial class GameHomeView : UserControl
                 .Select(_ => topLevel.RenderScaling)
                 .StartWith(topLevel.RenderScaling);
 
+        // 解码宽度按实际像素密度计算；节流避免窗口布局过程中反复重取远程图片。
         _layoutWatch = this.GetObservable(BoundsProperty)
             .CombineLatest(renderScaling, static (bounds, scaling) => (bounds, scaling))
             .DistinctUntilChanged()
@@ -69,25 +74,21 @@ public partial class GameHomeView : UserControl
 
         _model.PresentationChanging += OnPresentationChanging;
         _model.PresentationPrepared += OnPresentationPrepared;
+        _model.Action.ProgressCardChanged += OnProgressCardChanged;
         _model.Activator.Activate();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CloseDownloadPopups();
         Interlocked.Increment(ref _presentationGeneration);
         _layoutWatch?.Dispose();
         _layoutWatch = null;
-        if (_model is not null)
-        {
-            _model.PresentationChanging -= OnPresentationChanging;
-            _model.PresentationPrepared -= OnPresentationPrepared;
-        }
+        _model.PresentationChanging -= OnPresentationChanging;
+        _model.PresentationPrepared -= OnPresentationPrepared;
+        _model.Action.ProgressCardChanged -= OnProgressCardChanged;
         SetContentMotion(hidden: false, animate: false);
-
-        if (_model is not null)
-        {
-            _model.Activator.Deactivate();
-        }
+        _model.Activator.Deactivate();
 
         base.OnDetachedFromVisualTree(e);
     }
@@ -110,7 +111,7 @@ public partial class GameHomeView : UserControl
     {
         if (sender is not FfmpegVideoSurface player) return;
 
-        if (Motion.IsReduced(_model?.IsMotionReduced ?? false))
+        if (Motion.IsReduced(_model.IsMotionReduced))
         {
             SetVideoOpacityWithoutTransition(player, 0);
             return;
@@ -126,7 +127,7 @@ public partial class GameHomeView : UserControl
 
         Dispatcher.UIThread.Post(() =>
         {
-            if (_model?.ShowDynamicWallpaper != true ||
+            if (!_model.ShowDynamicWallpaper ||
                 !VideoSourcesEqual(player.Source, _model.BackgroundVideoSource))
             {
                 return;
@@ -146,12 +147,12 @@ public partial class GameHomeView : UserControl
     private void OnBackgroundVideoFailed(object? sender, EventArgs e)
     {
         if (sender is FfmpegVideoSurface player)
-            _model?.TryRecoverFromCachedVideoFailure(player.Source);
+            _model.TryRecoverFromCachedVideoFailure(player.Source);
     }
 
     private void OnBackgroundVideoEnded(object? sender, EventArgs e)
     {
-        if (sender is not FfmpegVideoSurface player || _model?.ShowDynamicWallpaper != true) return;
+        if (sender is not FfmpegVideoSurface player || !_model.ShowDynamicWallpaper) return;
         if (!player.IsEnded) return;
         if (!VideoSourcesEqual(_openedVideoSource, _model.BackgroundVideoSource)) return;
 
@@ -206,14 +207,54 @@ public partial class GameHomeView : UserControl
     private void OnPresentationChanging(object? sender, EventArgs e)
     {
         Interlocked.Increment(ref _presentationGeneration);
+        CloseDownloadPopups();
         _mediaRailArea.CloseFlyouts();
         SetContentMotion(hidden: true, animate: false);
     }
 
+    private void OnMainActionPointerEntered(object? sender, PointerEventArgs e) =>
+        SetMainDownloadHover(true);
+
+    private void OnMainActionPointerExited(object? sender, PointerEventArgs e) => SetMainDownloadHover(false);
+
+    private void OnPreDownloadPointerEntered(object? sender, PointerEventArgs e) => SetPreDownloadHover(true);
+
+    private void OnPreDownloadPointerExited(object? sender, PointerEventArgs e) => SetPreDownloadHover(false);
+
+    private void SetMainDownloadHover(bool hovered)
+    {
+        _mainActionHovered = hovered;
+        UpdateProgressPopup(MainDownloadProgressPopup, hovered, _model.Action.MainDownloadCard);
+    }
+
+    private void SetPreDownloadHover(bool hovered)
+    {
+        _preDownloadHovered = hovered;
+        UpdateProgressPopup(PreDownloadProgressPopup, hovered, _model.Action.PreDownloadButton.Card);
+    }
+
+    private void OnProgressCardChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(RefreshDownloadPopups, DispatcherPriority.Render);
+
+    private void RefreshDownloadPopups()
+    {
+        UpdateProgressPopup(MainDownloadProgressPopup, _mainActionHovered, _model.Action.MainDownloadCard);
+        UpdateProgressPopup(PreDownloadProgressPopup, _preDownloadHovered, _model.Action.PreDownloadButton.Card);
+    }
+
+    private void CloseDownloadPopups()
+    {
+        MainDownloadProgressPopup.IsOpen = false;
+        PreDownloadProgressPopup.IsOpen = false;
+    }
+
+    private static void UpdateProgressPopup(Popup popup, bool hovered, DownloadCardModel card) =>
+        popup.IsOpen = hovered && card.IsActive;
+
     private void OnPresentationPrepared(object? sender, EventArgs e)
     {
         var generation = Volatile.Read(ref _presentationGeneration);
-        if (Motion.IsReduced(_model?.IsMotionReduced ?? false))
+        if (Motion.IsReduced(_model.IsMotionReduced))
         {
             SetContentMotion(hidden: false, animate: false);
             return;

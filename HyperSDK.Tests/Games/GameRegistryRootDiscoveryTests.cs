@@ -57,7 +57,6 @@ public sealed class GameRegistryRootDiscoveryTests
     private static GameRegistry CreateRegistry(ISettingsService settings) =>
         new(
             new BootstrapContext(),
-            static () => null,
             settings,
             new GameRegistryOptions
             {

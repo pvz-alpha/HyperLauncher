@@ -6,6 +6,9 @@ using InstallVerification = HyperSDK.Install.VerificationReport;
 
 namespace HyperSDK.Orchestration;
 
+/// <summary>
+/// 以远程清单为依据验证和修复已安装文件；进度经适配后复用下载展示模型。
+/// </summary>
 public sealed class IntegrityService : IIntegrityService
 {
     private readonly IGameRegistry _registry;
