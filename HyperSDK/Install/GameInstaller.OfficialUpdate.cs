@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using HyperSDK.Content;
@@ -84,7 +85,7 @@ public sealed partial class GameInstaller
                 workspace.Extracted, request.TargetManifest, staged.Keys);
             Fault(InstallFaultPoint.DecompressComplete, root);
 
-            pump.Begin(DownloadPhase.Copy, staged.Count + removals.Count);
+            pump.Begin(DownloadPhase.Copy, staged.Count);
             foreach (var (relative, source) in staged.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase))
             {
                 ct.ThrowIfCancellationRequested();
@@ -92,7 +93,13 @@ public sealed partial class GameInstaller
                 Fault(InstallFaultPoint.FilePlaced, relative);
                 pump.Add(1, relative);
             }
+            pump.Complete();
 
+            // 官方在完整文件和 patch_tmp 复制完成后按 verify_files 校验最终安装目录，
+            // 该清单只包含本次 move/patch 目标，不等同于完整 game_files。
+            await VerifyOfficialInstalledFilesAsync(verifyManifest, root, pump, ct).ConfigureAwait(false);
+
+            pump.Begin(DownloadPhase.Copy, removals.Count);
             foreach (var relative in removals)
             {
                 ct.ThrowIfCancellationRequested();
@@ -462,6 +469,40 @@ public sealed partial class GameInstaller
 
         if (fallback.Count > 0) pump.Complete();
         return staged;
+    }
+
+    private async Task VerifyOfficialInstalledFilesAsync(
+        GameManifest verifyManifest,
+        string installRoot,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        pump.Begin(DownloadPhase.Check, verifyManifest.TotalSize);
+        var failed = new ConcurrentQueue<string>();
+
+        await Parallel.ForEachAsync(
+            verifyManifest.Files,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, _options.HashConcurrency),
+                CancellationToken = ct,
+            },
+            async (expected, token) =>
+            {
+                var installed = FinalPathFor(installRoot, expected.Path);
+                if (!await MatchesAsync(installed, expected, sizeOnly: false, token).ConfigureAwait(false))
+                    failed.Enqueue(expected.Path);
+
+                pump.Add(expected.Size, expected.Path);
+            }).ConfigureAwait(false);
+
+        pump.Complete();
+        if (!failed.IsEmpty)
+        {
+            var sample = string.Join(", ", failed.Take(5));
+            throw new InstallException(
+                $"The official post-copy verification failed for {failed.Count} file(s): {sample}");
+        }
     }
 
     private static async Task CollectExtractedFilesAsync(

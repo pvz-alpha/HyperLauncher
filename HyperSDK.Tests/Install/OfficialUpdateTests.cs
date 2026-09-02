@@ -109,6 +109,75 @@ public sealed class OfficialUpdateTests
     }
 
     [Fact]
+    public async Task OfficialUpdateRollsBackWhenPostCopyVerificationFails()
+    {
+        using var fixture = new TempFixture();
+        var installRoot = Path.Combine(fixture.Root, "game");
+        var sourceRoot = Path.Combine(fixture.Root, "source");
+        Directory.CreateDirectory(installRoot);
+        Directory.CreateDirectory(sourceRoot);
+        await File.WriteAllTextAsync(Path.Combine(installRoot, "payload.txt"), "old");
+
+        var archive = Convert.FromBase64String(AesArchiveBase64);
+        var archivePath = fixture.Write("patch.zip.001", archive);
+        var expected = Encoding.UTF8.GetBytes("HyperLauncher official v2 archive probe.\n");
+        var expectedMd5 = Convert.ToHexStringLower(MD5.HashData(expected));
+        var patchInfoPath = fixture.Write("patch.json", Encoding.UTF8.GetBytes($$"""
+            {"version":"2.0.0","vfs_base_path":"","files":[{"name":"payload.txt","md5":"{{expectedMd5}}","size":{{expected.Length}},"diffType":1,"local_path":"payload.txt"}]}
+            """));
+        var verifyPlain = JsonSerializer.SerializeToUtf8Bytes(
+            new VerifyManifest
+            {
+                Move = [new ManifestEntry { Path = "payload.txt", Md5 = expectedMd5, Size = expected.Length }],
+            },
+            InstallJsonContext.Default.VerifyManifest);
+        var verifyPath = fixture.Write("verify_files", EncryptManifest(verifyPlain));
+        await new InstallStateStore(installRoot).SaveAsync(new InstallStateDocument
+        {
+            InstallRoot = installRoot,
+            Version = "1.0.0",
+            InstalledAt = DateTimeOffset.UtcNow,
+        });
+
+        var installer = new GameInstaller(
+            new LocalFileDownloader { ComputeHash = true },
+            new ManagedSingleStreamPatchApplier(),
+            new InstallerOptions { EnforceDiskSpace = false });
+        installer.FaultHook = (point, detail) =>
+        {
+            if (point == InstallFaultPoint.FilePlaced && detail == "payload.txt")
+                File.WriteAllText(Path.Combine(installRoot, "payload.txt"), "corrupted");
+        };
+
+        await Assert.ThrowsAsync<InstallException>(() => installer.UpdateAsync(new UpdateRequest
+        {
+            InstallRoot = installRoot,
+            TargetManifest = ManifestParser.FromFiles(
+            [new ManifestFile
+            {
+                Path = "payload.txt", Md5 = expectedMd5, Size = expected.Length, Section = ManifestSection.Move,
+            }]),
+            TargetVersion = "2.0.0",
+            FileUrlPrefix = new Uri(sourceRoot + Path.DirectorySeparatorChar),
+            OfficialPatch = new OfficialPatchPackage
+            {
+                SourceVersion = "1.0.0", TargetVersion = "2.0.0", Password = "ProbeSecret42",
+                ExpandedSize = expected.Length,
+                Parts =
+                [new OfficialArchivePart
+                {
+                    Url = new Uri(archivePath), FileName = "patch.zip.001", Size = archive.Length,
+                    Md5 = Convert.ToHexStringLower(MD5.HashData(archive)),
+                }],
+                PatchInfo = RemoteFile(patchInfoPath), VerifyFiles = RemoteFile(verifyPath),
+            },
+        }));
+
+        Assert.Equal("old", await File.ReadAllTextAsync(Path.Combine(installRoot, "payload.txt")));
+        Assert.Equal("1.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
+    }
+
+    [Fact]
     public void OfficialPreDownloadReuseRequiresMatchingSourceAndTargetVersions()
     {
         var package = new OfficialPatchPackage

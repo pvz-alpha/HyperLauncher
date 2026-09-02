@@ -54,7 +54,8 @@ public class ActionMenuButton : Button
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == ItemsProperty) RebuildFlyout();
+        if (change.Property == ItemsProperty && !MenuItemsEqual(change.GetOldValue<IReadOnlyList<ActionMenuEntry>?>(), Items))
+            RebuildFlyout();
         else if (change.Property == IsMotionReducedProperty)
         {
             UpdateMotionPseudoClass();
@@ -136,6 +137,12 @@ public class ActionMenuButton : Button
             .DistinctUntilChanged()
             .Subscribe(isOpen => UpdateMenuState(isOpen, immediate: false));
     }
+
+    private static bool MenuItemsEqual(
+        IReadOnlyList<ActionMenuEntry>? previous,
+        IReadOnlyList<ActionMenuEntry>? current) =>
+        ReferenceEquals(previous, current) ||
+        (previous is not null && current is not null && previous.SequenceEqual(current));
 
     private void UpdateMenuState(bool isOpen, bool immediate)
     {
