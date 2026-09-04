@@ -101,6 +101,9 @@ public sealed record PackageEntry
 
     public required string Path { get; init; }
 
+    // 完整安装包的 URL 来自 pkg.packs[]，它带有短期签名，不能再拼接到 files 前缀。
+    public Uri? Url { get; init; }
+
     public string? Md5 { get; init; }
 
     public long Size { get; init; }
@@ -123,6 +126,9 @@ public sealed record InstallRequest
     public required Uri FileUrlPrefix { get; init; }
 
     public IReadOnlyList<PackageEntry>? Packages { get; init; }
+
+    // pkg.total_size 表示官方整包安装的峰值占用；为零时回退到本地清单估算。
+    public long TotalBytes { get; init; }
 
     public string? StagingRoot { get; init; }
 

@@ -82,6 +82,7 @@ public static class AppHost
         services.AddSingleton<IAccountService, AccountService>();
         services.AddSingleton<IContentService, ContentService>();
         services.AddSingleton<IGameRegistry, GameRegistry>();
+        services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
         services.AddSingleton<IGameProcessLauncher, GameProcessLauncher>();
 
         services.AddSingleton<DownloadHost>(sp =>

@@ -1,24 +1,31 @@
 # 游戏系统
 
+> 核对日期：2026-09-02。实际模型是 `InstalledGame`，安装路径和版本来自注册表探测、加密 `config.ini` 或 HyperLauncher
+> 状态文件；下文的旧接口片段只表达职责，不应直接复制到生产代码。
+
 ## 概述
 
 游戏系统管理三款游戏（终末地、明日方舟、泡姆泡姆）的安装探测、注册、启动和选择。
 
 ## GameRegistry
 
-`csharp
+```csharp
 public interface IGameRegistry
 {
-    IObservable<IReadOnlyList<Game>> Current { get; }
-    Task RefreshAsync();
-    InstallLocation? FindInstall(Game game);
+    IObservable<IReadOnlyList<InstalledGame>> Installed { get; }
+    IReadOnlyList<InstalledGame> Current { get; }
+    InstalledGame? Find(string uuid);
+    Task RefreshAsync(CancellationToken cancellationToken = default);
+    Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default);
+    Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default);
 }
-`
-
+```
 **实现：**
 - 从官方启动器安装目录探测已安装游戏
 - 支持多游戏并发探测
 - 游戏目录按只读证据源处理，不主动写入
+- `GameProbe` 读取 `.hyperlauncher/state.json`、加密 `config.ini`、可执行文件和 Unity `_Data` 目录；尺寸扫描在后台执行，
+  不阻塞首帧。
 
 ## KnownGames
 
@@ -30,13 +37,13 @@ KnownGames.cs 统一定义游戏能力和配置：
 
 ## GameProcessLauncher
 
-`csharp
+```csharp
 public interface IGameProcessLauncher
 {
-    Task LaunchAsync(Game game, GameLaunchProfile profile);
+    Task<GameLaunchResult> LaunchAsync(InstalledGame game, GameSettings settings,
+        CancellationToken cancellationToken = default);
 }
-`
-
+```
 **启动命令行构造：**
 - AppCode（游戏标识）
 - 渠道（官服/哔哩哔哩服）
@@ -46,16 +53,15 @@ public interface IGameProcessLauncher
 
 ## GameSelectionService
 
-`csharp
+```csharp
 public interface IGameSelectionService
 {
     IObservable<Game?> Current { get; }
-    IObservable<IReadOnlyList<Game>> Order { get; }
     Game? CurrentGame { get; }
-    Task SelectAsync(Game game);
+    Task SelectAsync(string uuid, CancellationToken cancellationToken = default);
+    Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default);
 }
-`
-
+```
 **实现：**
 - 当前选中游戏持久化到 ISettingsService
 - 游戏顺序可通过拖拽排序（ReorderGesture）
@@ -72,3 +78,14 @@ public interface IGameSelectionService
 - 切换执行：比较 API 清单的 Size/Md5 → 下载差异文件 → 校验 → 事务替换
 - 主按钮显示进度和阶段文字
 - 切换进行时禁止启动游戏
+
+渠道切换不会修改注册表。它只读取安装目录 `config.ini` 识别 `channel/sub_channel`，用代码内置的 `1/1` 与 `2/2`
+请求上下文，比较目标清单的 `Size/Md5` 并通过安装事务替换差异。成功后才写入新的游戏配置；目标清单获取失败时不生成
+删除计划。
+
+## 更新与版本身份
+
+普通游戏更新请求必须带当前安装版本，官方服务可能直接返回跨多个版本的专用 patch，例如 `75.0.0 -> 76.0.0`；
+不能假设必须逐版本升级。`LiveGameContentResolver` 使用 native `batch_proxy` 响应，避免把直连接口返回的另一套分卷
+计划与正式元数据混用。正式普通 `patch.url`、预下载缓存分卷和 `cd_key` 都以同一次响应为身份边界；只有完整匹配的
+预下载缓存才使用 `cd_key` 解密，未命中时不下载或解密 `patch.patches[]`。

@@ -22,18 +22,29 @@ public sealed partial class GameInstaller
         if (!string.Equals(package.TargetVersion, request.TargetVersion, StringComparison.Ordinal))
             throw new InstallException("The official patch target version does not match the update request.");
 
-        var reusablePreDownload = CanReusePreDownload(request, package)
+        RequireCleanManifest(request.TargetManifest);
+        var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
+        var preDownloadCandidate = CanReusePreDownload(request, package)
             ? request.PreDownloadStagingRoot
             : null;
+        var reusablePreDownload = preDownloadCandidate is not null &&
+                                  package.Parts.Count > 0 &&
+                                  !string.IsNullOrWhiteSpace(package.Password) &&
+                                  await HasCompletePreDownloadAsync(package, preDownloadCandidate, pump, ct)
+            ? preDownloadCandidate
+            : null;
+        var regularPackageSize = reusablePreDownload is null &&
+                                 package.RegularPackage is { IsSizeAuthoritative: false } regular &&
+                                 _downloader is IFileSizeProbe sizeProbe
+            ? await sizeProbe.TryGetSizeAsync(regular.Url, ct).ConfigureAwait(false)
+            : null;
 
-        RequireCleanManifest(request.TargetManifest);
-        var estimated = checked(EstimateOfficialDownloadBytes(package, reusablePreDownload) +
+        var estimated = checked(EstimateOfficialDownloadBytes(package, reusablePreDownload, regularPackageSize) +
                                 (package.PatchInfo?.Size ?? 0) +
                                 (package.VerifyFiles?.Size ?? 0) +
                                 Math.Max(0, package.ExpandedSize));
         Preflight(staging, root, estimated);
 
-        var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
         var pending = new PendingOperation
         {
             Operation = InstallOperation.Update,
@@ -61,7 +72,7 @@ public sealed partial class GameInstaller
         {
             var workspace = PrepareOfficialWorkspace(staging);
             var downloaded = await DownloadOfficialPayloadAsync(
-                package, reusablePreDownload, workspace, pump, ct).ConfigureAwait(false);
+                package, reusablePreDownload, regularPackageSize, workspace, pump, ct).ConfigureAwait(false);
             Fault(InstallFaultPoint.DownloadComplete, root);
 
             var patchManifest = await ReadOfficialPatchManifestAsync(
@@ -77,7 +88,8 @@ public sealed partial class GameInstaller
             Fault(InstallFaultPoint.CheckComplete, root);
 
             var extractedFiles = await ExtractOfficialArchiveAsync(
-                downloaded.Volumes, package, workspace.Extracted, pump, ct).ConfigureAwait(false);
+                downloaded.Volumes, package, downloaded.IsEncrypted,
+                workspace.Extracted, pump, ct).ConfigureAwait(false);
 
             var staged = await PrepareOfficialFilesAsync(
                 request, patchManifest, verifyManifest, root, workspace, pump, ct).ConfigureAwait(false);
@@ -112,7 +124,7 @@ public sealed partial class GameInstaller
             await CommitAsync(
                 store, baseline, journal, request.TargetManifest, request.TargetVersion, staging,
                 InstallOperation.Update, ct).ConfigureAwait(false);
-            if (reusablePreDownload is { Length: > 0 } preDownload)
+            if (preDownloadCandidate is { Length: > 0 } preDownload)
                 DurableFile.TryDeleteDirectory(preDownload);
 
             return new InstallResult
@@ -149,8 +161,17 @@ public sealed partial class GameInstaller
 
     private static long EstimateOfficialDownloadBytes(
         OfficialPatchPackage package,
-        string? preDownloadStaging)
+        string? preDownloadStaging,
+        long? regularPackageSize)
     {
+        if (preDownloadStaging is null)
+        {
+            if (package.RegularPackage is { } regular && regular.IsSizeAuthoritative)
+                return Math.Max(0, regular.Size);
+
+            return Math.Max(0, regularPackageSize ?? 0);
+        }
+
         var payload = preDownloadStaging is { Length: > 0 }
             ? InstallPaths.PayloadDirectory(preDownloadStaging)
             : null;
@@ -163,6 +184,27 @@ public sealed partial class GameInstaller
         }
 
         return bytes;
+    }
+
+    private static async Task<bool> HasCompletePreDownloadAsync(
+        OfficialPatchPackage package, string staging, ProgressPump pump, CancellationToken ct)
+    {
+        if (package.Parts.Count == 0 || string.IsNullOrWhiteSpace(package.Password)) return false;
+
+        var payload = InstallPaths.PayloadDirectory(staging);
+        pump.Begin(DownloadPhase.Check, package.Parts.Sum(static part => Math.Max(0, part.Size)));
+        foreach (var part in package.Parts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = Path.Combine(payload, part.FileName);
+            if (!await MatchesOfficialAsync(path, part.Size, part.Md5, ct).ConfigureAwait(false))
+                return false;
+
+            pump.Add(part.Size, part.FileName);
+        }
+
+        pump.Complete();
+        return true;
     }
 
     private static OfficialWorkspace PrepareOfficialWorkspace(string staging)
@@ -193,77 +235,142 @@ public sealed partial class GameInstaller
     private async Task<OfficialDownloads> DownloadOfficialPayloadAsync(
         OfficialPatchPackage package,
         string? preDownloadStaging,
+        long? regularPackageSize,
         OfficialWorkspace workspace,
         ProgressPump pump,
         CancellationToken ct)
     {
-        var total = checked(package.Parts.Sum(static part => part.Size) +
+        var useEncryptedPreDownload = preDownloadStaging is not null;
+        var regular = package.RegularPackage;
+        if (!useEncryptedPreDownload && regular is null)
+            throw new InstallException("The official update has no usable regular patch archive.");
+
+        var archiveBytes = useEncryptedPreDownload
+            ? package.Parts.Sum(static part => Math.Max(0, part.Size))
+            : Math.Max(0, regular!.IsSizeAuthoritative ? regular.Size : regularPackageSize ?? 0);
+        var total = checked(archiveBytes +
                             (package.PatchInfo?.Size ?? 0) +
                             (package.VerifyFiles?.Size ?? 0));
         pump.Begin(DownloadPhase.Download, total);
 
-        var volumes = new List<string>(package.Parts.Count);
+        var volumes = new List<string>(useEncryptedPreDownload
+            ? package.Parts.Count
+            : 1);
         long transferred = 0;
         var files = 0;
-        foreach (var part in package.Parts)
+        if (useEncryptedPreDownload)
         {
-            ct.ThrowIfCancellationRequested();
-            var reusable = preDownloadStaging is null
-                ? null
-                : Path.Combine(InstallPaths.PayloadDirectory(preDownloadStaging), part.FileName);
-
-            if (reusable is not null && await MatchesOfficialAsync(reusable, part.Size, part.Md5, ct).ConfigureAwait(false))
+            foreach (var part in package.Parts)
             {
-                volumes.Add(reusable);
-                pump.Add(part.Size, part.FileName);
-                continue;
+                ct.ThrowIfCancellationRequested();
+                var reusable = preDownloadStaging is null
+                    ? null
+                    : Path.Combine(InstallPaths.PayloadDirectory(preDownloadStaging), part.FileName);
+
+                if (reusable is not null)
+                {
+                    if (!await MatchesOfficialAsync(reusable, part.Size, part.Md5, ct).ConfigureAwait(false))
+                        throw new InstallException($"Pre-download archive volume '{part.FileName}' is incomplete.");
+
+                    volumes.Add(reusable);
+                    pump.Add(part.Size, part.FileName);
+                    continue;
+                }
+
+                var destination = Path.Combine(workspace.Archives, part.FileName);
+                if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
+                {
+                    await _downloader.DownloadAsync(
+                        new FileDownloadRequest
+                        {
+                            Source = part.Url,
+                            DestinationPath = destination,
+                            ExpectedSize = part.Size,
+                            ExpectedMd5 = part.Md5,
+                            AllowResume = true,
+                            RelativePath = part.FileName,
+                        }, pump.ByteSink(part.FileName), ct).ConfigureAwait(false);
+                    transferred += part.Size;
+                    files++;
+                }
+                else
+                {
+                    pump.Add(part.Size, part.FileName);
+                }
+
+                if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
+                    throw new InstallException($"Official archive volume '{part.FileName}' failed verification.");
+                volumes.Add(destination);
             }
-
-            var destination = Path.Combine(workspace.Archives, part.FileName);
-            if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
+        }
+        else
+        {
+            var destination = Path.Combine(workspace.Archives, SafeArchiveFileName(regular!.Url));
+            var expectedSize = regular.IsSizeAuthoritative ? regular.Size : regularPackageSize ?? -1;
+            if (!await MatchesOfficialAsync(
+                    destination,
+                    expectedSize,
+                    regular.Md5,
+                    ct).ConfigureAwait(false))
             {
-                await _downloader.DownloadAsync(
+                var downloaded = await _downloader.DownloadAsync(
                     new FileDownloadRequest
                     {
-                        Source = part.Url,
+                        Source = regular.Url,
                         DestinationPath = destination,
-                        ExpectedSize = part.Size,
-                        ExpectedMd5 = part.Md5,
+                        ExpectedSize = expectedSize,
+                        ExpectedMd5 = regular.Md5,
                         AllowResume = true,
-                        RelativePath = part.FileName,
-                    }, pump.ByteSink(part.FileName), ct).ConfigureAwait(false);
-                transferred += part.Size;
+                        RelativePath = Path.GetFileName(destination),
+                    }, pump.ByteSink(Path.GetFileName(destination)), ct).ConfigureAwait(false);
+                transferred += Math.Max(0, downloaded.Size);
                 files++;
             }
             else
             {
-                pump.Add(part.Size, part.FileName);
+                pump.Add(Math.Max(0, expectedSize), Path.GetFileName(destination));
             }
 
-            if (!await MatchesOfficialAsync(destination, part.Size, part.Md5, ct).ConfigureAwait(false))
-                throw new InstallException($"Official archive volume '{part.FileName}' failed verification.");
+            if (!await MatchesOfficialAsync(
+                    destination,
+                    expectedSize,
+                    regular.Md5,
+                    ct).ConfigureAwait(false))
+                throw new InstallException("The official regular patch archive failed verification.");
+            if (expectedSize < 0)
+            {
+                var actualSize = DurableFile.LengthOf(destination);
+                if (actualSize < 0) throw new InstallException("The official regular patch archive disappeared.");
+                pump.SetTotal(checked(actualSize +
+                                      (package.PatchInfo?.Size ?? 0) +
+                                      (package.VerifyFiles?.Size ?? 0)));
+            }
             volumes.Add(destination);
         }
 
-        var patchInfo = await DownloadOfficialMetadataAsync(
+        var patchInfoDownload = await DownloadOfficialMetadataAsync(
             package.PatchInfo, Path.Combine(workspace.Metadata, "patch.json"), pump, ct).ConfigureAwait(false);
-        var verifyFiles = await DownloadOfficialMetadataAsync(
+        var verifyFilesDownload = await DownloadOfficialMetadataAsync(
             package.VerifyFiles, Path.Combine(workspace.Metadata, "verify_files"), pump, ct).ConfigureAwait(false);
-        transferred += package.PatchInfo?.Size ?? 0;
-        transferred += package.VerifyFiles?.Size ?? 0;
-        files += 2;
+        transferred += patchInfoDownload.BytesTransferred + verifyFilesDownload.BytesTransferred;
+        files += patchInfoDownload.WasDownloaded ? 1 : 0;
+        files += verifyFilesDownload.WasDownloaded ? 1 : 0;
         pump.Complete();
 
-        return new OfficialDownloads(volumes, patchInfo, verifyFiles, files, transferred);
+        return new OfficialDownloads(
+            volumes, patchInfoDownload.Path, verifyFilesDownload.Path,
+            files, transferred, useEncryptedPreDownload);
     }
 
-    private async Task<string> DownloadOfficialMetadataAsync(
+    private async Task<MetadataDownload> DownloadOfficialMetadataAsync(
         OfficialRemoteFile? file, string destination, ProgressPump pump, CancellationToken ct)
     {
         if (file is null) throw new InstallException("The official patch metadata is incomplete.");
+        var wasDownloaded = false;
+        long bytesTransferred = 0;
         if (!await MatchesOfficialAsync(destination, file.Size, file.Md5, ct).ConfigureAwait(false))
         {
-            await _downloader.DownloadAsync(
+            var downloaded = await _downloader.DownloadAsync(
                 new FileDownloadRequest
                 {
                     Source = file.Url,
@@ -273,6 +380,8 @@ public sealed partial class GameInstaller
                     AllowResume = true,
                     RelativePath = Path.GetFileName(destination),
                 }, pump.ByteSink(Path.GetFileName(destination)), ct).ConfigureAwait(false);
+            wasDownloaded = true;
+            bytesTransferred = Math.Max(0, downloaded.Size);
         }
         else
         {
@@ -281,7 +390,7 @@ public sealed partial class GameInstaller
 
         if (!await MatchesOfficialAsync(destination, file.Size, file.Md5, ct).ConfigureAwait(false))
             throw new InstallException($"Official metadata '{Path.GetFileName(destination)}' failed verification.");
-        return destination;
+        return new MetadataDownload(destination, wasDownloaded, bytesTransferred);
     }
 
     private static async Task<OfficialPatchManifest> ReadOfficialPatchManifestAsync(
@@ -319,6 +428,7 @@ public sealed partial class GameInstaller
     private static async Task<int> ExtractOfficialArchiveAsync(
         IReadOnlyList<string> volumes,
         OfficialPatchPackage package,
+        bool encrypted,
         string extracted,
         ProgressPump pump,
         CancellationToken ct)
@@ -330,8 +440,20 @@ public sealed partial class GameInstaller
             var delta = value.BytesWritten - Interlocked.Exchange(ref last, value.BytesWritten);
             if (delta > 0) pump.Add(delta, value.EntryName);
         });
-        var report = await EncryptedArchiveExtractor.ExtractAsync(
-            volumes, package.Password, extracted, ZipSlipPolicy.Fail, adapter, ct).ConfigureAwait(false);
+        ExtractionReport report;
+        if (encrypted)
+        {
+            if (string.IsNullOrWhiteSpace(package.Password))
+                throw new InstallException("The pre-download archive password was not published.");
+
+            report = await ArchiveExtractor.ExtractWithPasswordAsync(
+                volumes, package.Password, extracted, ZipSlipPolicy.Fail, adapter, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            report = await ArchiveExtractor.ExtractAsync(
+                volumes, extracted, ZipSlipPolicy.Fail, adapter, ct).ConfigureAwait(false);
+        }
         pump.Complete();
         return report.FilesWritten;
     }
@@ -563,7 +685,8 @@ public sealed partial class GameInstaller
     private static async Task<bool> MatchesOfficialAsync(
         string path, long size, string? md5, CancellationToken ct)
     {
-        if (DurableFile.LengthOf(path) != size) return false;
+        var actualSize = DurableFile.LengthOf(path);
+        if (actualSize < 0 || size >= 0 && actualSize != size) return false;
         if (md5 is not { Length: 32 }) return true;
         var actual = await DurableFile.TryComputeMd5Async(path, null, ct).ConfigureAwait(false);
         return string.Equals(actual, md5, StringComparison.OrdinalIgnoreCase);
@@ -598,7 +721,19 @@ public sealed partial class GameInstaller
         string PatchInfo,
         string VerifyFiles,
         int DownloadedFiles,
-        long DownloadedBytes);
+        long DownloadedBytes,
+        bool IsEncrypted);
+
+    private sealed record MetadataDownload(string Path, bool WasDownloaded, long BytesTransferred);
+
+    private static string SafeArchiveFileName(Uri url)
+    {
+        var fileName = Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InstallException("The official regular patch URL has no safe file name.");
+        return fileName;
+    }
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {

@@ -15,5 +15,7 @@ namespace HyperSDK.Storage;
 [JsonSerializable(typeof(SettingsDocument))]
 [JsonSerializable(typeof(LauncherSettings))]
 [JsonSerializable(typeof(GameSettings))]
+[JsonSerializable(typeof(GameInjectionSettings))]
+[JsonSerializable(typeof(InjectionMethod))]
 [JsonSerializable(typeof(WindowPlacement))]
 internal sealed partial class StorageJsonContext : JsonSerializerContext;

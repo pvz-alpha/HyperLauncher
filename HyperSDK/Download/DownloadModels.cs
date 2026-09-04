@@ -11,6 +11,9 @@ public sealed record DownloadItem
 
     public long Size { get; init; }
 
+    // 某些接口只提供展示用的大小；未知长度仍可通过响应流和 MD5 校验。
+    public bool IsSizeKnown { get; init; } = true;
+
     public string? Md5 { get; init; }
 
     public static DownloadItem FromManifest(ManifestEntry entry, Uri baseUri)

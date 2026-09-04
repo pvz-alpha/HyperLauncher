@@ -1,19 +1,20 @@
 # GameRailViewModel
 
+> 核对日期：2026-09-02。`GameRailViewModel` 和全部游戏页共享游戏列表与排序规则；服务实例由 DI 提供，不再使用静态 Resolve。
+
 ## 概述
 
 GameRailViewModel 是左侧游戏栏的 ViewModel，管理三款游戏的列表展示、选中状态、进度/徽章和拖拽排序。它同时是 AllGamesViewModel 的基类（通过 GameListViewModel）。
 
 ## 继承链
 
-`
+```
 ViewModelBase
 ├── GameListViewModel (GameRailViewModel 的基类，AllGamesViewModel 也继承它)
 │   ├── GameRailViewModel (左侧游戏栏)
 │   └── AllGamesViewModel (全部游戏页)
-`
-
-GameListViewModel 提供共享的 Resolve<T>()（已移除，改为 DI）和排序逻辑。
+```
+GameListViewModel 提供共享的排序逻辑；ViewModel 依赖通过组合根注入。
 
 ## 构造函数依赖
 
@@ -26,7 +27,7 @@ GameListViewModel 提供共享的 Resolve<T>()（已移除，改为 DI）和排�
 | localization | ILocalizationService | 多语言 |
 | 
 avigation | INavigationService | 导航（切到全部游戏页） |
-| ctions | IGameActionService | 游戏操作（快捷操作） |
+| Actions | IGameActionService | 游戏操作（快捷操作） |
 
 ## 属性
 
@@ -35,13 +36,13 @@ avigation | INavigationService | 导航（切到全部游戏页） |
 | 属性 | 类型 | 说明 |
 |------|------|------|
 | Games | IReadOnlyList<GameTileViewModel> | 游戏瓷砖列表 |
-| HasGames | ool | 是否有游戏（ield 半自动属性） |
+| HasGames | bool | 是否有游戏（field 半自动属性） |
 
 ### 派生属性（OAPH）
 
 | 属性 | 类型 | 来源流 | 说明 |
 |------|------|--------|------|
-| IsAllGamesOpen | ool | 
+| IsAllGamesOpen | bool | 是否打开全部游戏页 |
 avigation.Current | 是否在全部游戏页 |
 
 ### 命令
@@ -59,15 +60,15 @@ avigation.Current | 是否在全部游戏页 |
 | 属性 | 类型 | 说明 |
 |------|------|------|
 | Game | Game | 游戏对象 |
-| IsSelected | ool | 是否选中（ield 半自动属性） |
-| CanQuickAction | ool | 是否可快捷操作（ield 半自动属性） |
-| HasProgress | ool | 是否显示进度（ield 半自动属性） |
-| Progress | double | 进度百分比（ield 半自动属性） |
-| Badge | string? | 徽章图标（ield 半自动属性） |
-| BadgeIcon | string? | 徽章图标键（ield 半自动属性） |
-| BadgeFill | IBrush? | 徽章填充色（ield 半自动属性） |
-| BadgeStroke | IBrush? | 徽章描边色（ield 半自动属性） |
-| BadgeStrokeThickness | double | 徽章描边粗细（ield 半自动属性） |
+| IsSelected | bool | 是否选中（field 半自动属性） |
+| CanQuickAction | bool | 是否可快捷操作（field 半自动属性） |
+| HasProgress | bool | 是否显示进度（field 半自动属性） |
+| Progress | double | 进度百分比（field 半自动属性） |
+| Badge | string? | 徽章图标（field 半自动属性） |
+| BadgeIcon | string? | 徽章图标键（field 半自动属性） |
+| BadgeFill | IBrush? | 徽章填充色（field 半自动属性） |
+| BadgeStroke | IBrush? | 徽章描边色（field 半自动属性） |
+| BadgeStrokeThickness | double | 徽章描边粗细（field 半自动属性） |
 | BadgeLabel | string? | 徽章标签文字 |
 
 ## 游戏排序

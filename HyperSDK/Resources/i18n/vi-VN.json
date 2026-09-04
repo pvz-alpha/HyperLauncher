@@ -1,7 +1,7 @@
 {
   "404": "Chưa có game",
   "_meta.hyperlauncher_authored": "0",
-  "_meta.hyperlauncher_keys": "332",
+  "_meta.hyperlauncher_keys": "338",
   "_meta.hyperlauncher_report": "Temp/findings/S2-i18n.md",
   "_meta.locale": "vi-VN",
   "_meta.schema": "2",
@@ -260,6 +260,8 @@
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "Chế Độ Khắc Phục Sự Cố",
   "gamesetting.game_logs": "Nhật Ký Game",
   "gamesetting.game_resource": "Quản lý game",
+  "gamesetting.injection.method.remote_thread": "RemoteThread",
+  "gamesetting.injection.method.thread_context": "ThreadContext",
   "gamesetting.ok": "Xác nhận",
   "gamesetting.uninstallation_failed": "Gỡ cài đặt thất bại.",
   "gamesetting.uninstallation_successful": "Gỡ cài đặt thành công.",

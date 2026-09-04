@@ -44,6 +44,36 @@
           </Border>
         </ControlTemplate>
       </Setter>
+      <Style Selector="^.endfield">
+        <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+      </Style>
+      <Style Selector="^.arknights">
+        <Setter Property="Background" Value="{DynamicResource HlAccentArknightsBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+      </Style>
+      <Style Selector="^.popucom">
+        <Setter Property="Background" Value="{DynamicResource HlAccentPopucomBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+      </Style>
+      <Style Selector="^.endfield:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldHoverBrush}" />
+      </Style>
+      <Style Selector="^.arknights:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentArknightsHoverBrush}" />
+      </Style>
+      <Style Selector="^.popucom:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentPopucomHoverBrush}" />
+      </Style>
+      <Style Selector="^.endfield:pressed:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldPressedBrush}" />
+      </Style>
+      <Style Selector="^.arknights:pressed:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentArknightsPressedBrush}" />
+      </Style>
+      <Style Selector="^.popucom:pressed:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource HlAccentPopucomPressedBrush}" />
+      </Style>
       <Style Selector="^:pointerover:not(:disabled)">
         <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
       </Style>
@@ -329,6 +359,9 @@
                     BoxShadow="{DynamicResource HlShadowLevel3}">
               <Button Name="PreDownloadButton"
                       Classes="pre-download"
+                      Classes.endfield="{Binding Action.PreDownloadButton.IsEndfield}"
+                      Classes.arknights="{Binding Action.PreDownloadButton.IsArknights}"
+                      Classes.popucom="{Binding Action.PreDownloadButton.IsPopucom}"
                       Theme="{StaticResource PreDownloadButtonTheme}"
                       Command="{Binding Action.PreDownload}"
                       ToolTip.Tip="{Binding Action.PreDownloadButton.Tooltip}"

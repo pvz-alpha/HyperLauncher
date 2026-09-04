@@ -808,6 +808,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         _rgbFrame->data[1] = data[1];
         _rgbFrame->data[2] = data[2];
         _rgbFrame->data[3] = data[3];
+        // sws_scale_frame 通过 AVFrame 读取输出格式和尺寸；显式填写这些字段，
+        // 避免依赖 av_image_fill_arrays 只初始化 data/linesize 的实现细节。
+        _rgbFrame->format = (int)AVPixelFormat.AV_PIX_FMT_BGRA;
+        _rgbFrame->width = width;
+        _rgbFrame->height = height;
         _rgbFrame->linesize[0] = linesize[0];
         _rgbFrame->linesize[1] = linesize[1];
         _rgbFrame->linesize[2] = linesize[2];
@@ -843,10 +848,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         if (generation != Volatile.Read(ref _mediaGeneration)) return;
 
-        ffmpeg.sws_scale(
-            _swsContext,
-            _frame->data, _frame->linesize, 0, height,
-            _rgbFrame->data, _rgbFrame->linesize);
+        // 不使用 sws_scale 的 byte*[]/int[] 重载：FFmpeg.AutoGen 在 .NET 11
+        // 下会经过数组封送，原生端可能收到损坏的平面指针并在 swscale 中崩溃。
+        // AVFrame 版本直接传递原生结构，避免该封送路径。
+        if (ffmpeg.sws_scale_frame(_swsContext, _rgbFrame, _frame) < 0)
+            return;
 
         var rgbStride = _rgbFrame->linesize[0];
 

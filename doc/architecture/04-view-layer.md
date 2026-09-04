@@ -1,12 +1,14 @@
 # View 层
 
+> 核对日期：2026-09-02。视图不创建业务服务，也不在事件处理器中执行下载或网络请求；通过注入的 ViewModel 消费状态快照。
+
 ## 概述
 
 项目使用 Avalonia 12.1 作为 UI 框架。窗口固定 1312 x 754，CanResize=False，使用 XAML 编译绑定和 ControlTheme 风格体系。
 
 ## 主窗口布局
 
-`
+```
 MainWindow
 ├── Border (Margin=16, 圆角, 阴影)
 │   ├── GameRail (Grid.Column=0, Width=88)     # 左侧游戏栏
@@ -19,19 +21,17 @@ MainWindow
 ├── HotspotPanel (热点面板)
 ├── MediaRail (右侧媒体栏, Width=56)
 └── DialogHost (对话框层)
-`
-
+```
 ## 编译绑定
 
 所有 XAML 使用编译绑定（x:CompileBindings="True"），避免运行时反射：
 
-`xml
+```xml
 <Panel x:DataType="vm:GameHomeViewModel"
        x:CompileBindings="True">
     <Border IsVisible="{Binding ShowDynamicWallpaper}" />
 </Panel>
-`
-
+```
 ## 页面架构
 
 ### GameHomeView
@@ -42,6 +42,8 @@ MainWindow
 - **顶栏渐变遮罩**：HlTopScrimGradient（96px）
 - **底栏渐变遮罩**：HlBottomScrimGradient（300px）
 - **页脚区域**：BannerCarousel（轮播）+ NoticePanel（公告）+ PrimaryActionButton（主按钮）
+- **预下载按钮**：位于主按钮左侧的 60px 圆形按钮。它单独使用 `PreDownloadButtonTheme`，通过
+  `PreDownloadButtonPresentation` 的 `endfield`、`arknights`、`popucom` 类选择正常、悬停和按下强调色；完成图为独立位图。
 - **Dashboard 面板**：角色看板
 - **热点面板**：HotspotPanel
 - **媒体侧栏**：MediaRail
@@ -103,8 +105,11 @@ MainWindow
 
 项目使用 ControlTheme 风格体系，定义在 Themes/ 目录下。颜色、圆角、阴影等通过 DynamicResource 引用，支持三款游戏各自的主题强调色：
 
-- 终末地：蓝色系
-- 明日方舟：橙色系
-- 泡姆泡姆：绿色系
+- 终末地：黄色系
+- 明日方舟：青蓝色系
+- 泡姆泡姆：蓝色系
 
 各游戏通过 GameTheme 枚举映射到对应的 DynamicResource 键。
+
+`DynamicResource` 用于可能随主题切换的画刷，`StaticResource` 用于尺寸、几何和不可变图像。预下载按钮使用自有的
+`ControlTheme`，因为默认 Fluent Button 模板会额外叠加悬停层，造成圆形按钮在指针进入时亮度和透明度不受控。

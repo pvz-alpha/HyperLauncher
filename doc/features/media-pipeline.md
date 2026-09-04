@@ -1,5 +1,7 @@
 # 媒体管线
 
+> 核对日期：2026-09-02。媒体管线只负责主页实际使用的图片、视频和侧栏素材；游戏下载与热更新缓存是另一套生命周期。
+
 ## 概述
 
 项目的动态壁纸功能使用 FFmpeg.AutoGen 进行视频解码。视频帧通过 sws_scale 转换为 BGRA 格式，再经 Avalonia Skia 绘制到界面。缓存和源切换有完整的生命周期管理。
@@ -9,7 +11,7 @@
 | 组件 | 用途 |
 |------|------|
 | FFmpeg.AutoGen 9.0.1 | FFmpeg 绑定（静态 DllImport） |
-| vcodec-63 / vformat-63 / vutil-61 / swscale-10 | 原生 FFmpeg 库 |
+| avcodec-63 / avformat-63 / avutil-61 / swscale-10 | 原生 FFmpeg 库 |
 | Avalonia.Skia | Skia 渲染 |
 | MediaFileCache | 磁盘缓存 |
 | FfmpegVideoSurface | 自定义控件 |
@@ -18,7 +20,7 @@
 
 ### 架构
 
-`
+```
 FfmpegVideoSurface (Avalonia Control)
 ├── 解码线程 (FfmpegVideoSurfaceDecode)
 │   ├── avformat_open_input (打开文件/URL/内存)
@@ -35,11 +37,10 @@ FfmpegVideoSurface (Avalonia Control)
     ├── FirstFramePresented
     ├── MediaEnded
     └── MediaFailed
-`
-
+```
 ### 解码循环
 
-`csharp
+```csharp
 private void DecodeLoop(string source, int generation, CancellationToken ct)
 {
     EnsureLibraryPath();  // 设置 ffmpeg.RootPath
@@ -54,13 +55,12 @@ private void DecodeLoop(string source, int generation, CancellationToken ct)
         → PaceFrame (帧率控制)
     }
 }
-`
-
+```
 ### 循环处理
 
 EOF 时先通知 UI 层（MediaEnded），等待上层决定是否继续循环：
 
-`csharp
+```csharp
 // 解码线程
 IsEnded = true;
 _loopGate.Reset();
@@ -72,8 +72,7 @@ while (generation == _mediaGeneration && !_loopGate.Wait(50))
 
 // 如果上层调了 Play() → 继续循环
 // 如果上层切换了源 → 退出循环
-`
-
+```
 上层（GameHomeViewModel）在 MediaEnded 时检查缓存是否就绪，决定切源还是继续。
 
 ### 源切换（远程 → 缓存）
@@ -90,14 +89,13 @@ while (generation == _mediaGeneration && !_loopGate.Wait(50))
 
 清除缓存后，MediaFileCache.GetBytesAsync 下载远程视频到内存，RegisterMemorySource 注册。后续循环从内存读取，避免 HTTP seek 卡顿：
 
-`csharp
+```csharp
 // 自定义 AVIO 从 byte[] 读取
 var io = avio_alloc_context(buffer, size, 0, opaque, MemoryRead, null, MemorySeek);
 formatContext->pb = io;
 formatContext->flags |= AVFMT_FLAG_CUSTOM_IO;
 avformat_open_input(&formatContext, "", null, null);
-`
-
+```
 内存源通过 MemorySourceRegistered 事件通知实例自动 Reload()。
 
 ## 媒体缓存
@@ -125,7 +123,7 @@ avformat_open_input(&formatContext, "", null, null);
 
 PaceFrame 使用 PTS（Presentation Time Stamp）和 Stopwatch 控制帧率：
 
-`csharp
+```csharp
 private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
 {
     while (!ct.IsCancellationRequested)
@@ -136,7 +134,12 @@ private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
         else Thread.Yield();
     }
 }
-`
+```
+## 主题和页面切换
+
+媒体资源不携带主题色。游戏切换时由 `GameHomeViewModel` 先提交目标身份、清除旧游戏的内容列表，再并行读取媒体；
+`GameHomeView` 保留旧背景直到目标帧就绪。按钮和公告等 UI 画刷由 `GameTheme` 独立解析，避免把背景缓存或远程内容
+当成颜色配置来源。
 
 ## 线程模型
 

@@ -1,7 +1,7 @@
 {
   "404": "ยังไม่มีเกม",
   "_meta.hyperlauncher_authored": "0",
-  "_meta.hyperlauncher_keys": "332",
+  "_meta.hyperlauncher_keys": "338",
   "_meta.hyperlauncher_report": "Temp/findings/S2-i18n.md",
   "_meta.locale": "th-TH",
   "_meta.schema": "2",
@@ -260,6 +260,8 @@
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "โหมดแก้ไขปัญหา",
   "gamesetting.game_logs": "บันทึกเกม",
   "gamesetting.game_resource": "จัดการเกม",
+  "gamesetting.injection.method.remote_thread": "RemoteThread",
+  "gamesetting.injection.method.thread_context": "ThreadContext",
   "gamesetting.ok": "ยืนยัน",
   "gamesetting.uninstallation_failed": "ถอนการติดตั้งไม่สำเร็จ",
   "gamesetting.uninstallation_successful": "ถอนการติดตั้งสำเร็จ",

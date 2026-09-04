@@ -30,6 +30,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private readonly RunningGameStore _store;
     private readonly ILocalizationService? _localization;
     private readonly ITelemetry? _telemetry;
+    private readonly IGameInjectionService? _injection;
 
     private readonly ConcurrentDictionary<int, TrackedProcess> _tracked = new();
     private readonly StateSignal<IReadOnlySet<string>> _running = new(Empty);
@@ -43,7 +44,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         ISettingsService settings,
         GameLaunchProfile? profile = null,
         ILocalizationService? localization = null,
-        ITelemetry? telemetry = null)
+        ITelemetry? telemetry = null,
+        IGameInjectionService? injection = null)
     {
         ArgumentNullException.ThrowIfNull(bootstrap);
         ArgumentNullException.ThrowIfNull(settings);
@@ -53,6 +55,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         _profile = profile ?? GameLaunchProfile.Default;
         _localization = localization;
         _telemetry = telemetry;
+        _injection = injection;
         _store = new RunningGameStore(bootstrap.DataDirectory);
     }
 
@@ -127,7 +130,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var workingDirectory = Path.GetDirectoryName(executable) ?? game.InstallPath;
 
         cancellationToken.ThrowIfCancellationRequested();
-        return Start(game.Uuid, executable, workingDirectory, commandLine);
+        return await Start(game.Uuid, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task ReattachAsync(CancellationToken cancellationToken = default)
@@ -163,7 +167,13 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         }
     }
 
-    private GameLaunchResult Start(string uuid, string executable, string workingDirectory, GameCommandLine commandLine)
+    private async Task<GameLaunchResult> Start(
+        string uuid,
+        string executable,
+        string workingDirectory,
+        GameCommandLine commandLine,
+        GameInjectionSettings injectionSettings,
+        CancellationToken cancellationToken)
     {
         Process? process;
         var elevated = false;
@@ -218,6 +228,58 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             };
         }
 
+        // 注入在独立线程执行；Process.Start 后不能把耗时的 Win32 调用放回 Avalonia 调度线程。
+        if (_injection is not null && injectionSettings.Enabled && injectionSettings.DllPaths is { Count: > 0 })
+        {
+            GameInjectionResult injection;
+            try
+            {
+                injection = await Task.Run(
+                        () => _injection.Inject(process.Id, injectionSettings),
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException)
+            {
+                TerminateUntrackedProcess(process);
+                _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {uuid} failed.", ex);
+                return new GameLaunchResult
+                {
+                    Started = false,
+                    ProcessId = process.Id,
+                    CommandLine = commandLine.FullCommandLine,
+                    Error = Text(TextKeys.Failed),
+                };
+            }
+
+            if (!injection.Succeeded || cancellationToken.IsCancellationRequested)
+            {
+                TerminateUntrackedProcess(process);
+                _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
+                {
+                    ["uuid"] = uuid,
+                    ["method"] = injectionSettings.Method.ToString(),
+                    ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["error"] = (injection.Win32Error ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+                return new GameLaunchResult
+                {
+                    Started = false,
+                    ProcessId = process.Id,
+                    CommandLine = commandLine.FullCommandLine,
+                    Error = Text(TextKeys.Failed),
+                };
+            }
+
+            _telemetry?.Event("launcher_game_injection", new Dictionary<string, string>
+            {
+                ["uuid"] = uuid,
+                ["method"] = injectionSettings.Method.ToString(),
+                ["count"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
+        }
+
         var startedAt = StartTimeOf(process);
         Attach(uuid, process, startedAt, executable, commandLine.FullCommandLine, elevated);
         PublishRunning();
@@ -236,6 +298,23 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             ProcessId = process.Id,
             CommandLine = commandLine.FullCommandLine,
         };
+    }
+
+    private static void TerminateUntrackedProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            process.WaitForExit(2_000);
+        }
+        catch (Exception)
+        {
+            // 进程可能已自行退出；失败路径不能把它登记到 RunningGameStore。
+        }
+        finally
+        {
+            process.Dispose();
+        }
     }
 
     private static ProcessStartInfo PlainStartInfo(string executable, string workingDirectory, GameCommandLine commandLine) =>

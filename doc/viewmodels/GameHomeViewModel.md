@@ -1,5 +1,7 @@
 # GameHomeViewModel
 
+> 核对日期：2026-09-02。主页 ViewModel 只编排内容和子 ViewModel，视图负责 Popup、指针和动画，不执行下载。
+
 ## 概述
 
 GameHomeViewModel 是游戏主页的 ViewModel，管理动态/静态壁纸背景、公告、轮播、热点、主按钮和角色看板。它通过 IGameSelectionService 监听当前选中游戏，动态加载对应内容。
@@ -14,11 +16,11 @@ GameHomeViewModel 是游戏主页的 ViewModel，管理动态/静态壁纸背景
 | egistry | IGameRegistry | 游戏注册信息 |
 | settings | ISettingsService | 启动器设置（动态壁纸、动态效果） |
 | localization | ILocalizationService | 多语言字符串 |
-| ccount | IAccountService | 账号信息（角色看板） |
+| Account | IAccountService | 账号信息（角色看板） |
 | dialogs | IDialogService | 打开对话框 |
-| 	oasts | IToastService | 消息提示 |
+| toasts | IToastService | 消息提示 |
 | 	elemetry | ITelemetry | 遥测 |
-| ction | PrimaryActionViewModel | 主按钮 ViewModel（由 DI 注入） |
+| Action | PrimaryActionViewModel | 主按钮 ViewModel（由 DI 注入） |
 
 ## 属性
 
@@ -29,28 +31,28 @@ GameHomeViewModel 是游戏主页的 ViewModel，管理动态/静态壁纸背景
 | Strings | HomeStrings | 本地化字符串（动态/静态壁纸切换标签等） |
 | Background | IImage? | 当前静态背景图 |
 | Hotspot | HotspotContent | 当前热点内容 |
-| HasVideo | ool | 是否有视频源。变更时联动通知 ShowDynamicWallpaper 和 BackgroundVideoSource |
-| IsDynamicWallpaper | ool | 是否使用动态壁纸。变更时联动通知 ShowDynamicWallpaper 和 BackgroundVideoSource |
-| IsMotionReduced | ool | 是否减少动态效果（通过 settings.LauncherChanged 同步） |
-| HasBanners | ool | 是否有轮播图。变更时联动通知页脚 |
-| HasNotices | ool | 是否有公告。变更时联动通知页脚 |
-| HasMediaLinks | ool | 是否有媒体链接。变更时联动通知侧栏 |
-| IsCompact | ool | 是否紧凑模式（窗口较窄时压缩轮播） |
+| HasVideo | bool | 是否有视频源。变更时联动通知 ShowDynamicWallpaper 和 BackgroundVideoSource |
+| IsDynamicWallpaper | bool | 是否使用动态壁纸。变更时联动通知 ShowDynamicWallpaper 和 BackgroundVideoSource |
+| IsMotionReduced | bool | 是否减少动态效果（通过 settings.LauncherChanged 同步） |
+| HasBanners | bool | 是否有轮播图。变更时联动通知页脚 |
+| HasNotices | bool | 是否有公告。变更时联动通知页脚 |
+| HasMediaLinks | bool | 是否有媒体链接。变更时联动通知侧栏 |
+| IsCompact | bool | 是否紧凑模式（窗口较窄时压缩轮播） |
 | DisplayWidth | double | 显示宽度（由 View 设置，带动 IsCompact 和 ArtworkWidth） |
 | ArtworkWidth | double | 背景图请求宽度（根据 DisplayWidth 和渲染缩放计算） |
-| IsDashboardOpen | ool | 角色看板是否展开。联动通知 IsDashboardPanelVisible、DashboardToggleLabel、FooterMargin |
+| IsDashboardOpen | bool | 角色看板是否展开。联动通知 IsDashboardPanelVisible、DashboardToggleLabel、FooterMargin |
 
 ### 计算属性
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| ShowDynamicWallpaper | ool | HasVideo && IsDynamicWallpaper |
+| ShowDynamicWallpaper | bool | HasVideo && IsDynamicWallpaper |
 | BackgroundVideoSource | string? | ShowDynamicWallpaper ? _availableVideoSource : null |
-| ShowBanners | ool | HasBanners && !IsCompact |
-| HasFooterContent | ool | HasBanners \|\| HasNotices |
-| ShowEmptyFooterNote | ool | !HasFooterContent |
-| IsMediaRailVisible | ool | HasMediaLinks \|\| Dashboard.IsAvailable |
-| IsDashboardPanelVisible | ool | Dashboard.IsAvailable && IsDashboardOpen |
+| ShowBanners | bool | HasBanners && !IsCompact |
+| HasFooterContent | bool | HasBanners \|\| HasNotices |
+| ShowEmptyFooterNote | bool | !HasFooterContent |
+| IsMediaRailVisible | bool | HasMediaLinks \|\| Dashboard.IsAvailable |
+| IsDashboardPanelVisible | bool | Dashboard.IsAvailable && IsDashboardOpen |
 | DashboardToggleLabel | string | IsDashboardOpen ? Strings.CloseDashboard : Strings.OpenDashboard |
 | FooterMargin | Thickness | 根据 Dashboard 是否展开调整页脚边距 |
 
@@ -73,7 +75,7 @@ GameHomeViewModel 是游戏主页的 ViewModel，管理动态/静态壁纸背景
 
 ## WhenActivated 订阅
 
-`csharp
+```csharp
 this.WhenActivated(disposables =>
 {
     // 1. 语言变化 → 更新 Strings
@@ -114,8 +116,7 @@ this.WhenActivated(disposables =>
         .Switch()
         .Subscribe(...);
 });
-`
-
+```
 ## 内容加载流程
 
 ### ApplyContent
@@ -147,17 +148,22 @@ LoadArtworkAsync 加载游戏的静态背景图：
 2. 远程超时时使用嵌入式默认背景（ArtworkCache.GetEmbedded）
 3. 远程加载完成后替换背景
 
+## 更新和预下载状态
+
+主页同时消费 `Action` 的主按钮状态和 `PreDownloadButton` 快照。正式更新中的下载、解压、校验、复制阶段显示在主按钮；
+有 `pre_patch` 时，预下载按钮显示在主按钮左侧。预下载只缓存加密分卷，正式期取得密码后由安装器复用，ViewModel 不接触
+压缩包密码或文件系统替换。
+
 ## 相关类型
 
 ### HomeStrings
 
-`csharp
+```csharp
 public sealed record HomeStrings(
     string DynamicWallpaper, string StaticWallpaper,
     string Install, string Update, string Start,
     string OpenDashboard, string CloseDashboard, ...);
-`
-
+```
 ### HotspotContent
 
 热点内容，包含 JumpUrl、SingleEnt 等字段。

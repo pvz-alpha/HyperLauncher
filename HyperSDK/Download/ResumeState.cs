@@ -23,6 +23,8 @@ public sealed record PartialFileState
 
     [JsonPropertyName("size")] public long Size { get; init; }
 
+    [JsonPropertyName("size_known")] public bool IsSizeKnown { get; init; } = true;
+
     [JsonPropertyName("md5")] public string? Md5 { get; init; }
 
     [JsonPropertyName("validator")] public string? Validator { get; init; }
@@ -35,7 +37,8 @@ public sealed record PartialFileState
 
     public bool Matches(DownloadItem item) =>
         Version == ResumeStore.FormatVersion
-        && Size == item.Size
+        && IsSizeKnown == item.IsSizeKnown
+        && (!item.IsSizeKnown || Size == item.Size)
         && string.Equals(Url, item.Url.AbsoluteUri, StringComparison.Ordinal)
         && (item.Md5 is null || Md5 is null || string.Equals(Md5, item.Md5, StringComparison.OrdinalIgnoreCase));
 }
@@ -45,6 +48,7 @@ public sealed record SessionItemState
     [JsonPropertyName("path")] public string Path { get; init; } = "";
     [JsonPropertyName("url")] public string Url { get; init; } = "";
     [JsonPropertyName("size")] public long Size { get; init; }
+    [JsonPropertyName("size_known")] public bool IsSizeKnown { get; init; } = true;
     [JsonPropertyName("md5")] public string? Md5 { get; init; }
 }
 
@@ -205,6 +209,7 @@ public static class ResumeStore
                 RelativePath = item.Path,
                 Url = uri,
                 Size = item.Size,
+                IsSizeKnown = item.IsSizeKnown,
                 Md5 = item.Md5,
             });
         }

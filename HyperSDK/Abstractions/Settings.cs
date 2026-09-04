@@ -61,4 +61,25 @@ public sealed record GameSettings
     public bool AutoPreDownload { get; init; }
 
     public bool DeepProfiler { get; init; }
+
+    /// <summary>当前游戏启动时使用的 DLL 注入配置。</summary>
+    public GameInjectionSettings Injection { get; init; } = new();
+}
+
+/// <summary>按游戏保存的进程注入设置。默认关闭，空路径不会触发任何注入操作。</summary>
+public sealed record GameInjectionSettings
+{
+    public bool Enabled { get; init; }
+
+    public InjectionMethod Method { get; init; } = InjectionMethod.RemoteThread;
+
+    public IReadOnlyList<string> DllPaths { get; init; } = [];
+}
+
+/// <summary>启动游戏时执行 DLL 加载的注入策略。</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<InjectionMethod>))]
+public enum InjectionMethod
+{
+    [JsonStringEnumMemberName("remote_thread")] RemoteThread,
+    [JsonStringEnumMemberName("thread_context")] ThreadContext,
 }

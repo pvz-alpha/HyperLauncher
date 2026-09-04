@@ -1,40 +1,46 @@
 # SettingsService
 
+> 核对日期：2026-09-02。设置服务是应用内唯一的设置写入者；接口定义位于 `HyperSDK/Abstractions/ISettingsService.cs`。
+
 ## 概述
 
 ISettingsService 管理启动器和游戏设置，数据持久化到 JSON 文件（%LOCALAPPDATA%\HyperLauncher\），通过 IObservable 提供响应式设置变更通知。
 
 ## 接口
 
-`csharp
+```csharp
 public interface ISettingsService
 {
     LauncherSettings Launcher { get; }
     IObservable<LauncherSettings> LauncherChanged { get; }
-    Task<GameSettings> GetGameSettingsAsync(string appCode);
-    Task UpdateLauncherAsync(Func<LauncherSettings, LauncherSettings> update);
-    Task UpdateGameAsync(string appCode, Func<GameSettings, GameSettings> update);
+    Task UpdateLauncherAsync(Func<LauncherSettings, LauncherSettings> update, CancellationToken cancellationToken = default);
+    Task FlushAsync(CancellationToken cancellationToken = default);
+    GameSettings GetGame(string uuid);
+    IObservable<GameSettings> GameChanged { get; }
+    Task UpdateGameAsync(string uuid, Func<GameSettings, GameSettings> update, CancellationToken cancellationToken = default);
+    Task LoadAsync(CancellationToken cancellationToken = default);
 }
-`
+```
+实际接口还提供 `FlushAsync`、`GetGame`、`GameChanged` 和 `LoadAsync`。`GetGame` 是同步快照读取，游戏设置按 UUID 保存，
+不要把 AppCode 当作设置主键；AppCode 只用于访问官方接口。
 
 ## 实现
 
-`csharp
+```csharp
 public class SettingsService : ISettingsService
 {
     private readonly BootstrapContext _bootstrap;
     private readonly bool _importOfficialOnFirstRun;
     private readonly StateSignal<LauncherSettings> _launcher;
 }
-`
-
+```
 - StateSignal<LauncherSettings> 是 ISettingsService 内部使用的 BehaviorSubject 等价物（ReactiveUI.Primitives），保存当前设置值
 - LauncherChanged 暴露为 IObservable<LauncherSettings>，供 ViewModel 订阅
 - UpdateLauncherAsync 使用 Func<LauncherSettings, LauncherSettings> 进行不可变更新（with 表达式）
 
 ## 启动器设置 (LauncherSettings)
 
-`csharp
+```csharp
 public record LauncherSettings
 {
     public bool DynamicWallpaper { get; init; }
@@ -48,27 +54,34 @@ public record LauncherSettings
     public string InstallRoot { get; init; }
     public IReadOnlyList<string> GameOrder { get; init; }
 }
-`
+```
+当前启动器设置还包括 `LastGameUuid`、窗口位置、`MicrocodeNoticeAcknowledged`、`DownloadSpeedLimit`（字节/秒）和
+`ReduceMotion`。默认游戏下载根目录由 `InstallLocations.DefaultParentRoot` 决定，设置为空时不应在不同服务中各自构造
+备用路径。
 
 ## 游戏设置 (GameSettings)
 
-`csharp
+```csharp
 public record GameSettings
 {
-    public string InstallPath { get; init; }
-    public bool UseDirectX11 { get; init; }
-    public string LaunchArguments { get; init; }
-    public bool AutoUpdate { get; init; }
+    public string Uuid { get; init; }
+    public string? InstallPath { get; init; }
+    public string? InstalledVersion { get; init; }
+    public RenderMode RenderMode { get; init; }
+    public string? LaunchArguments { get; init; }
+    public string? ServerId { get; init; }
+    public bool AutoPreDownload { get; init; }
 }
-`
-
+```
 - LaunchArguments 对三款游戏都有效
 - AutoUpdate 暂无生产消费者，仅用于设置兼容
 
+渠道切换实际写入游戏目录的加密 `config.ini`，不是 `settings.json` 中的 `ServerId`；`ServerId` 只作为兼容性设置字段，
+不能用它判断硬盘上当前渠道。启动时由 `GameConfigReader` 读取 `config.ini` 的 `channel/sub_channel`。
+
 ## 持久化
 
-- 启动器设置：settings.json
-- 游戏设置：game_{appCode}.json
+- 启动器设置和全部游戏设置：同一个 `settings.json` 文档中的 `launcher` 与 `games` 节点
 - 首次运行时从官方启动器导入（importOfficialOnFirstRun: true）
 - 使用 System.Text.Json 源生成 JsonSerializerContext
 
@@ -76,26 +89,34 @@ public record GameSettings
 
 StateSignal<T> 在 UpdateLauncherAsync 中更新时自动通知所有 LauncherChanged 订阅者。GameHomeViewModel、MainViewModel 等通过 _settings.LauncherChanged.Subscribe(...) 接收变更。
 
+更新采用不可变 `with` 变换：先在内存中发布新快照，再由 500ms 防抖、最长 2s 的定时器批量写盘。写盘先生成同目录临时
+文件并原子替换；序列化或 I/O 失败会重新标记 dirty，避免内存状态与磁盘状态无提示地分叉。损坏的 settings 文件会被隔离，
+随后使用默认值或官方首次导入值恢复。
+
 # LocalizationService
 
 ## 概述
 
-ILocalizationService 提供多语言支持，支持中文简体、中文繁体、英文。
+ILocalizationService 提供多语言支持，支持中文简体、中文繁体、英文，并通过 `LanguageChanged` 发出新的语言标签。
 
 ## 接口
 
-`csharp
+```csharp
 public interface ILocalizationService
 {
     string this[string key] { get; }
-    IObservable<RxVoid> LanguageChanged { get; }
+    string Language { get; }
+    IReadOnlyList<LocaleInfo> Available { get; }
+    IObservable<string> LanguageChanged { get; }
+    string Get(string key);
+    string Format(string key, params object?[] args);
+    Task SetLanguageAsync(string language, CancellationToken cancellationToken = default);
 }
-`
-
+```
 ## 实现
 
 - 语言资源存储在 Resources/ 目录
-- LanguageChanged 是 Signal<RxVoid>（Subject 等价物），在语言切换时触发
+- LanguageChanged 是带语言标签的 Signal，在语言切换时触发
 - 所有 ViewModel 通过 LanguageChanged.Subscribe(...) 或 LanguageChanged.Select(_ => ...).ToProperty(...) 响应语言变化
 
 # TrayLifecycleService

@@ -1,7 +1,7 @@
 {
   "404": "Игр пока нет",
   "_meta.hyperlauncher_authored": "0",
-  "_meta.hyperlauncher_keys": "332",
+  "_meta.hyperlauncher_keys": "338",
   "_meta.hyperlauncher_report": "Temp/findings/S2-i18n.md",
   "_meta.locale": "ru-RU",
   "_meta.schema": "2",
@@ -271,6 +271,8 @@
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "Режим устранения неполадок",
   "gamesetting.game_logs": "Логи игры",
   "gamesetting.game_resource": "Управление играми",
+  "gamesetting.injection.method.remote_thread": "RemoteThread",
+  "gamesetting.injection.method.thread_context": "ThreadContext",
   "gamesetting.ok": "Подтвердить",
   "gamesetting.uninstallation_failed": "Не удалось удалить.",
   "gamesetting.uninstallation_successful": "Удаление завершено.",

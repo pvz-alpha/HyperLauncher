@@ -251,18 +251,19 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         {
             ct.ThrowIfCancellationRequested();
 
-            var size = Math.Max(item.Size, 0);
+            var sizeKnown = item.IsSizeKnown;
+            var size = sizeKnown ? Math.Max(item.Size, 0) : 0;
             totalBytes += size;
 
             var destination = PathSafety.ResolveUnderRoot(root, item.RelativePath);
             var info = new FileInfo(destination);
 
-            if (info.Exists && info.Length == size)
+            if (info.Exists && (!sizeKnown || info.Length == size))
             {
                 if (_options.ExistingFilePolicy == ExistingFilePolicy.SizeOnly || string.IsNullOrEmpty(item.Md5))
                 {
                     present++;
-                    presentBytes += size;
+                    presentBytes += sizeKnown ? size : info.Length;
                     ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
                     continue;
                 }
@@ -300,7 +301,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                 if (verdicts[i])
                 {
                     present++;
-                    presentBytes += item.Size;
+                    presentBytes += item.IsSizeKnown ? item.Size : SafeLength(destination);
                     ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
                     continue;
                 }
@@ -312,7 +313,11 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         }
 
         long stillNeeded = 0;
-        foreach (var file in pending) stillNeeded += Math.Max(file.Item.Size - file.ResumeOffset, 0);
+        foreach (var file in pending)
+        {
+            if (file.Item.IsSizeKnown)
+                stillNeeded += Math.Max(file.Item.Size - file.ResumeOffset, 0);
+        }
 
         return new DownloadPlan
         {
@@ -346,7 +351,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                 ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
                 state = null;
             }
-            else if (part.Length > item.Size)
+            else if (item.IsSizeKnown && part.Length > item.Size)
             {
                 Log($"partial longer than the manifest says, discarding: {item.RelativePath}");
                 ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
@@ -514,7 +519,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
         var item = file.Item;
 
-        if (item.Size == 0)
+        if (item.IsSizeKnown && item.Size == 0)
         {
             PathSafety.EnsureParentDirectory(file.PartPath);
             await File.WriteAllBytesAsync(file.PartPath, [], ctx.Combined).ConfigureAwait(false);
@@ -522,7 +527,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         }
 
         var offset = SafeLength(file.PartPath);
-        if (offset >= item.Size) return;
+        if (item.IsSizeKnown && offset >= item.Size) return;
 
         using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Combined);
         attemptCts.CancelAfter(_options.ResponseTimeout);
@@ -605,7 +610,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         if (range.From.Value != offset)
             throw new DownloadTransportException($"206 starts at {range.From.Value}, expected {offset}");
 
-        if (range.Length is { } total && item.Size > 0 && total != item.Size)
+        if (item.IsSizeKnown && range.Length is { } total && item.Size > 0 && total != item.Size)
             throw new DownloadSizeMismatchException($"Content-Range length {total} != manifest size {item.Size}");
 
         return offset;
@@ -613,7 +618,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
     private static void ValidateBodyLength(HttpResponseMessage response, DownloadItem item, long writeOffset)
     {
-        if (item.Size <= 0) return;
+        if (!item.IsSizeKnown || item.Size <= 0) return;
         if (response.Content.Headers.ContentLength is not { } length) return;
 
         var expected = item.Size - writeOffset;
@@ -630,6 +635,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         {
             Url = file.Item.Url.AbsoluteUri,
             Size = file.Item.Size,
+            IsSizeKnown = file.Item.IsSizeKnown,
             Md5 = file.Item.Md5,
             Validator = validator,
             SessionId = file.SessionId,
@@ -661,7 +667,10 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         var item = file.Item;
         var token = attemptCts.Token;
 
-        var bufferSize = (int)Math.Clamp(item.Size, 64L * 1024, _options.MaxIoBufferBytes);
+        var bufferSize = (int)Math.Clamp(
+            item.IsSizeKnown ? item.Size : 0,
+            64L * 1024,
+            _options.MaxIoBufferBytes);
         var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
 
         PathSafety.EnsureParentDirectory(file.PartPath);
@@ -766,7 +775,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         if (length < 0)
             throw new DownloadTransportException("partial file vanished after the transfer");
 
-        if (item.Size > 0 && length != item.Size)
+        if (item.IsSizeKnown && item.Size > 0 && length != item.Size)
             throw new DownloadTransportException($"staged {length} bytes, expected {item.Size}");
 
         var mustVerify = (_options.VerifyAfterDownload || file.ForceVerify) && !string.IsNullOrEmpty(item.Md5);
@@ -851,6 +860,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                     Path = item.RelativePath,
                     Url = item.Url.AbsoluteUri,
                     Size = item.Size,
+                    IsSizeKnown = item.IsSizeKnown,
                     Md5 = item.Md5,
                 });
             }

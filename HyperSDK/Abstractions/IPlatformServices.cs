@@ -47,6 +47,32 @@ public interface IShortcutService
     bool DesktopShortcutExists(string name);
 }
 
+/// <summary>向指定的已启动游戏进程加载用户明确选择的 DLL。</summary>
+public interface IGameInjectionService
+{
+    /// <summary>按配置顺序注入 DLL；全部成功或没有启用配置时返回成功。</summary>
+    GameInjectionResult Inject(int processId, GameInjectionSettings settings);
+}
+
+public sealed record GameInjectionResult
+{
+    public bool Succeeded { get; init; }
+
+    public int InjectedCount { get; init; }
+
+    public int? FailedIndex { get; init; }
+
+    public int? Win32Error { get; init; }
+
+    public string? Error { get; init; }
+
+    public static GameInjectionResult Success(int count) => new()
+    {
+        Succeeded = true,
+        InjectedCount = count,
+    };
+}
+
 /// <summary>检测处理器微代码并提供兼容性公告入口。</summary>
 public interface IMicrocodeService
 {

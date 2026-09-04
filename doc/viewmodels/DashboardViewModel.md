@@ -1,5 +1,7 @@
 # DashboardViewModel
 
+> 核对日期：2026-09-02。看板是游戏主页的可选子面板；它不参与游戏更新和账号会话写入。
+
 ## 概述
 
 DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统计数据、角色选择和筛选。
@@ -8,11 +10,11 @@ DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统
 
 | 参数 | 类型 | 用途 |
 |------|------|------|
-| ccount | IAccountService | 账号信息 |
+| Account | IAccountService | 账号信息 |
 | content | IContentService | 游戏内容 |
 | selection | IGameSelectionService | 当前游戏 |
 | localization | ILocalizationService | 多语言 |
-| 	oasts | IToastService? | 消息提示（可选） |
+| toasts | IToastService? | 消息提示（可选） |
 | dialogs | IDialogService? | 对话框（可选） |
 
 ## 属性
@@ -23,9 +25,9 @@ DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统
 |------|------|------|
 | Strings | DashboardStrings | 本地化字符串 |
 | Snapshot | DashboardStatViewModel? | 统计数据快照 |
-| IsAvailable | ool | 是否可用（有数据） |
-| IsPickerOpen | ool | 角色选择器是否展开 |
-| IsPickerBusy | ool | 角色选择器是否忙碌 |
+| IsAvailable | bool | 是否可用（有数据） |
+| IsPickerOpen | bool | 角色选择器是否展开 |
+| IsPickerBusy | bool | 角色选择器是否忙碌 |
 | SelectedCharacter | CharacterOptionViewModel? | 当前选中角色 |
 | ServerFilter | string | 服务器筛选 |
 
@@ -58,4 +60,4 @@ DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统
 
 ## 创建方式
 
-DashboardViewModel 由 GameHomeViewModel 内部创建（传入 ccount、content、selection、localization、	oasts、dialogs），未注册到 DI。
+DashboardViewModel 由 GameHomeViewModel 内部创建（传入 Account、content、selection、localization、toasts、dialogs），未注册到 DI。

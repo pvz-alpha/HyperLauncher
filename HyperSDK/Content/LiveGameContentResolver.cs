@@ -412,12 +412,26 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             return null;
         }
 
+        IReadOnlyList<PackageEntry>? packages = null;
+        if (TryFullInstallParts(response.Package, out var packageParts))
+        {
+            packages = packageParts
+                .Select(static part => new PackageEntry
+                {
+                    Path = part.FileName,
+                    Url = part.Url,
+                    Md5 = part.Md5,
+                    Size = part.Size,
+                })
+                .ToArray();
+        }
+
         return new GameVersionInfo
         {
             Uuid = build.Uuid,
             Version = version,
 
-            Packages = null,
+            Packages = packages,
             Patches = null,
             PatchUrlPrefix = null,
             OfficialPatch = TryOfficialPatch(response, version),
@@ -429,6 +443,46 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
             IsPreDownload = false,
         };
+    }
+
+    private static bool TryFullInstallParts(
+        GamePackageInfo? package,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IReadOnlyList<OfficialArchivePart>? parts)
+    {
+        if (package is null)
+        {
+            parts = null;
+            return false;
+        }
+
+        if (TryArchiveParts(package.Packs, out parts)) return true;
+
+        parts = null;
+        if (!TryHttpUri(package.Url, out var url) ||
+            package.PackageSize <= 0 ||
+            NormalisedMd5(package.Md5) is not { } md5)
+        {
+            return false;
+        }
+
+        var fileName = Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return false;
+        }
+
+        parts =
+        [
+            new OfficialArchivePart
+            {
+                Url = url,
+                FileName = fileName,
+                Size = package.PackageSize,
+                Md5 = md5,
+            },
+        ];
+        return true;
     }
 
     private static bool HasFileTree(GetLatestGameResponse? response) =>
@@ -455,9 +509,14 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var patch = response.Patch;
         var sourceVersion = Trimmed(response.RequestVersion);
         var password = Trimmed(patch?.CdKey);
+        var parts = TryArchiveParts(patch?.Patches, out var parsedParts)
+            ? parsedParts
+            : [];
+        var regularPackage = TryRegularPatchPackage(patch, out var parsedRegularPackage)
+            ? parsedRegularPackage
+            : null;
 
-        if (patch is null || sourceVersion is null || password is null ||
-            !TryArchiveParts(patch.Patches, out var parts) ||
+        if (patch is null || sourceVersion is null || regularPackage is null ||
             !TryRemoteFile(patch.PatchInfoUrl, patch.PatchInfoSize, patch.PatchInfoMd5, out var patchInfo) ||
             !TryRemoteFile(patch.VerifyFilesUrl, patch.VerifyFilesSize, patch.VerifyFilesMd5, out var verifyFiles))
         {
@@ -469,12 +528,36 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             SourceVersion = sourceVersion,
             TargetVersion = targetVersion,
             Parts = parts,
+            RegularPackage = regularPackage,
             ExpandedSize = patch.TotalSize,
             Password = password,
             PatchInfo = patchInfo,
             VerifyFiles = verifyFiles,
             VerifyCategories = patch.VerifyCategories ?? [],
         };
+    }
+
+    private static bool TryRegularPatchPackage(
+        GamePatchInfo? patch,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out OfficialRemoteFile? file)
+    {
+        file = null;
+        if (patch is null || !TryHttpUri(patch.Url, out var url) ||
+            NormalisedMd5(patch.Md5) is not { } md5)
+        {
+            return false;
+        }
+
+        // 当前生产响应中的 patch.package_size 是 patch.patches[] 的总量，
+        // 只保留作展示；patch.url 普通 ZIP 在下载后按 MD5 校验。
+        file = new OfficialRemoteFile
+        {
+            Url = url,
+            Size = patch.PackageSize > 0 ? patch.PackageSize : -1,
+            IsSizeAuthoritative = false,
+            Md5 = md5,
+        };
+        return true;
     }
 
     private static bool TryArchiveParts(

@@ -27,6 +27,13 @@ public interface IFileDownloader
         FileDownloadRequest request, IProgress<long>? bytesDelta, CancellationToken ct);
 }
 
+/// <summary>在实际传输前探测单文件的真实长度，用于服务端元数据不可信时的磁盘预检。</summary>
+public interface IFileSizeProbe
+{
+    /// <summary>返回远端或本地源的真实字节数；无法可靠确定时返回 null。</summary>
+    Task<long?> TryGetSizeAsync(Uri source, CancellationToken ct);
+}
+
 public sealed class FileDownloadException : Exception
 {
     public FileDownloadException(string message, Exception? inner = null) : base(message, inner) { }

@@ -1,7 +1,7 @@
 {
   "404": "Aún no hay juegos",
   "_meta.hyperlauncher_authored": "0",
-  "_meta.hyperlauncher_keys": "332",
+  "_meta.hyperlauncher_keys": "338",
   "_meta.hyperlauncher_report": "Temp/findings/S2-i18n.md",
   "_meta.locale": "es-MX",
   "_meta.schema": "2",
@@ -271,6 +271,8 @@
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "Modo de solución de problemas",
   "gamesetting.game_logs": "Registros del juego",
   "gamesetting.game_resource": "Administrar juegos",
+  "gamesetting.injection.method.remote_thread": "RemoteThread",
+  "gamesetting.injection.method.thread_context": "ThreadContext",
   "gamesetting.ok": "Confirmar",
   "gamesetting.uninstallation_failed": "Error en la desinstalación.",
   "gamesetting.uninstallation_successful": "Desinstalación completada.",

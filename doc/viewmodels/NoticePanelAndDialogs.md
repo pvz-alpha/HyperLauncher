@@ -1,5 +1,7 @@
 # NoticePanelViewModel
 
+> 核对日期：2026-09-02。公告面板和弹窗 ViewModel 使用本地化资源与服务接口，运行时参数由 `DialogHost` 创建时注入。
+
 ## 概述
 
 管理公告面板的页签和文章列表。
@@ -93,5 +95,8 @@
 
 ## 创建方式
 
-由 DialogHost 按需创建，通过 AppDialog 枚举和 switch 分发。运行时参数 ViewModel 未注册到 DI，直接 
-ew 构建。
+由 DialogHost 按需创建，通过 AppDialog 枚举和 switch 分发。运行时参数 ViewModel 未注册到 DI，直接使用 `new` 构建。
+
+设置页中的渠道选择先从游戏目录加密 `config.ini` 读取当前 `channel/sub_channel`，清单规划完成后才显示差异列表；它不通过
+网络请求判断当前服务器，因此打开设置页不会等待完整性扫描。含标题、确认回调或游戏 UUID 等运行时参数的 ViewModel 不注册
+为全局 singleton，而是在打开时构造并在关闭时释放。

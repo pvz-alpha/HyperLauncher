@@ -1,16 +1,17 @@
 # FfmpegVideoSurface
 
+> 核对日期：2026-09-02。该控件只在 Windows x64 运行时使用 FFmpeg 原生库，媒体源和缓存失败都必须可回退。
+
 ## 概述
 
 FfmpegVideoSurface 是自定义 Avalonia 控件，使用 FFmpeg.AutoGen 进行视频解码，将 BGRA 帧通过 Skia 绘制到界面。支持文件、HTTP URL 和内存源三种输入。
 
 ## 继承链
 
-`
+```
 Control (Avalonia)
 └── FfmpegVideoSurface : IDisposable
-`
-
+```
 ## 公开 API
 
 ### 属性
@@ -19,7 +20,7 @@ Control (Avalonia)
 |------|------|------|
 | Source | string? | 视频源（文件路径、HTTP URL 或内存源键） |
 | Stretch | Stretch | 缩放模式（UniformToFill 用于背景） |
-| IsEnded | ool | 是否已播放到结尾 |
+| IsEnded | bool | 是否已播放到结尾 |
 
 ### 事件
 
@@ -43,7 +44,7 @@ Control (Avalonia)
 
 ### 静态成员
 
-`csharp
+```csharp
 // 内存源注册表
 private static readonly Dictionary<string, byte[]> MemorySources;
 private static readonly Lock MemorySourcesGate;
@@ -54,11 +55,10 @@ public static event EventHandler? MemorySourceRegistered;
 // FFmpeg 库路径设置
 private static readonly Lock LibraryPathGate;
 private static int _libraryPathReady;
-`
-
+```
 ### 实例字段
 
-`csharp
+```csharp
 // FFmpeg 解码状态（仅解码线程访问）
 private AVFormatContext* _formatContext;
 private AVCodecContext* _codecContext;
@@ -78,25 +78,23 @@ private int _currentBuffer;
 private Thread? _decodeThread;
 private CancellationTokenSource? _decodeCancellation;
 private readonly ManualResetEventSlim _loopGate;  // 循环协调
-`
-
+```
 ### 双缓冲
 
 两个 BGRA 帧缓冲，解码线程和渲染线程交替使用：
 
-`
+```
 解码线程: 写入缓冲 1 → 设置 _currentBuffer = 1 → 通知 UI
 渲染线程: 读取 _currentBuffer → Skia 绘制
 解码线程: 写入缓冲 0 → 设置 _currentBuffer = 0 → 通知 UI
-`
-
+```
 - Lock 保护每个缓冲，Monitor.TryEnter 非阻塞获取
 - 解码线程跳过 _currentBuffer，写入另一个缓冲
 - 渲染线程读取 _currentBuffer，持有锁
 
 ## 解码循环
 
-`csharp
+```csharp
 private void DecodeLoop(string source, int generation, CancellationToken ct)
 {
     EnsureLibraryPath();           // 设置 ffmpeg.RootPath
@@ -134,13 +132,12 @@ private void DecodeLoop(string source, int generation, CancellationToken ct)
         av_packet_unref(_packet);
     }
 }
-`
-
+```
 ## 内存源
 
 通过 RegisterMemorySource(url, byte[]) 注册，后续打开该 URL 时从内存读取：
 
-`csharp
+```csharp
 private static int MemoryRead(void* opaque, byte* buffer, int size)
 {
     var state = (MemoryReadState)GCHandle.FromIntPtr((nint)opaque).Target!;
@@ -156,9 +153,8 @@ private static long MemorySeek(void* opaque, long offset, int whence)
     // SEEK_SET / SEEK_CUR / SEEK_END / AVSEEK_SIZE
     ...
 }
-`
-
-使用 vio_alloc_context + AVFMT_FLAG_CUSTOM_IO 创建自定义 I/O 上下文。
+```
+使用 avio_alloc_context + AVFMT_FLAG_CUSTOM_IO 创建自定义 I/O 上下文。
 
 ## 源切换
 
@@ -172,7 +168,7 @@ private static long MemorySeek(void* opaque, long offset, int whence)
 
 ## 帧率控制
 
-`csharp
+```csharp
 private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
 {
     while (!ct.IsCancellationRequested)
@@ -183,8 +179,7 @@ private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
         else Thread.Yield();
     }
 }
-`
-
+```
 ## 线程安全
 
 - **解码线程**：FfmpegVideoSurfaceDecode（后台，IsBackground = true）
@@ -193,3 +188,9 @@ private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
 - Lock 保护双缓冲
 - ManualResetEventSlim 协调 EOF 循环决策
 - Volatile.Read / Interlocked 保护共享状态
+
+## 与主页 Popup 的边界
+
+视频控件不处理下载、主题或弹窗。主页在游戏选择变化时先淡出旧视频，收到新源首帧后淡入；下载进度浮窗由
+`GameHomeView` 单独管理，不叠加在解码线程回调中。这样视频帧刷新不会触发按钮模板重建，也不会让 Popup 生命周期依赖
+FFmpeg 的事件顺序。

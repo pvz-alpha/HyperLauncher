@@ -322,7 +322,7 @@ public static class InstallLocations
 
     public static bool HasStagedWork(string? installRoot) =>
         installRoot is { Length: > 0 } &&
-        HasAnyFile(InstallPaths.PayloadDirectory(InstallPaths.DefaultStagingRoot(installRoot)));
+        HasAnyFile(InstallPaths.DefaultStagingRoot(installRoot));
 
     public static bool HasStagedPreDownload(string? installRoot) =>
         installRoot is { Length: > 0 } &&

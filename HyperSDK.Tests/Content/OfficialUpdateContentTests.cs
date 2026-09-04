@@ -21,9 +21,17 @@ public sealed class OfficialUpdateContentTests
                   "version": "1.4.4",
                   "pkg": {
                     "file_path": "https://cdn.example/1.4.4/files",
-                    "total_size": "35625370310"
+                    "total_size": "35625370310",
+                    "packs": [{
+                      "url": "https://cdn.example/1.4.4/package.zip.001",
+                      "md5": "44444444444444444444444444444444",
+                      "package_size": "8192"
+                    }]
                   },
                   "patch": {
+                    "url": "https://cdn.example/1.4.4/regular-patch.zip",
+                    "md5": "55555555555555555555555555555555",
+                    "package_size": "16384",
                     "total_size": "35625370310",
                     "patches": [{
                       "url": "https://cdn.example/patch.zip.001",
@@ -63,11 +71,19 @@ public sealed class OfficialUpdateContentTests
         var preDownload = await resolver.GetPreDownloadAsync("endfield");
 
         var patch = Assert.IsType<HyperSDK.Install.OfficialPatchPackage>(latest?.OfficialPatch);
+        var package = Assert.Single(latest?.Packages ?? []);
+        Assert.Equal("package.zip.001", package.Path);
+        Assert.Equal(new Uri("https://cdn.example/1.4.4/package.zip.001"), package.Url);
+        Assert.Equal(8192, package.Size);
+        Assert.Equal("44444444444444444444444444444444", package.Md5);
         Assert.Equal("1.3.3", patch.SourceVersion);
         Assert.Equal("1.4.4", patch.TargetVersion);
         Assert.Equal(35_625_370_310, patch.ExpandedSize);
         Assert.Equal("0123456789abcdef0123456789abcdef", patch.Password);
         Assert.Equal("patch.zip.001", Assert.Single(patch.Parts).FileName);
+        Assert.Equal(new Uri("https://cdn.example/1.4.4/regular-patch.zip"), patch.RegularPackage?.Url);
+        Assert.Equal(16384, patch.RegularPackage?.Size);
+        Assert.False(patch.RegularPackage?.IsSizeAuthoritative);
         Assert.Equal(new Uri("https://cdn.example/patch.json"), patch.PatchInfo?.Url);
         Assert.Equal(new Uri("https://cdn.example/verify_files"), patch.VerifyFiles?.Url);
         Assert.Equal(["move", "patch"], patch.VerifyCategories);
@@ -78,6 +94,48 @@ public sealed class OfficialUpdateContentTests
         Assert.Equal("1.4.4", pre.TargetVersion);
         Assert.Equal("patch.zip.001", Assert.Single(pre.Parts).FileName);
         Assert.Equal(1024, preDownload?.TotalBytes);
+    }
+
+    [Fact]
+    public async Task ResolverKeepsRegularPatchWithoutEncryptedPartsOrPassword()
+    {
+        const string response = """
+            {
+              "seq":"1",
+              "proxy_rsps":[{
+                "kind":"get_latest_game",
+                "get_latest_game_rsp":{
+                  "request_version":"1.0.0",
+                  "version":"2.0.0",
+                  "pkg":{"file_path":"https://cdn.example/2.0.0/files"},
+                  "patch":{
+                    "url":"https://cdn.example/regular-patch.zip",
+                    "md5":"11111111111111111111111111111111",
+                    "package_size":"1234",
+                    "total_size":"5678",
+                    "v2_patch_info_url":"https://cdn.example/patch.json",
+                    "v2_patch_info_md5":"22222222222222222222222222222222",
+                    "v2_patch_info_size":"42",
+                    "v2_verify_files_url":"https://cdn.example/verify_files",
+                    "v2_verify_files_md5":"33333333333333333333333333333333",
+                    "v2_verify_files_size":"84"
+                  }
+                }
+              }]
+            }
+            """;
+        using var http = new HttpClient(new StaticHandler(response));
+        var resolver = new LiveGameContentResolver(
+            http,
+            options: LauncherApiOptions.Default with { MaxRetryAttempts = 0 });
+        resolver.MapAppCode("endfield", "6LL0KJuqHBVz33WK");
+
+        var patch = Assert.IsType<HyperSDK.Install.OfficialPatchPackage>(
+            (await resolver.GetLatestAsync("endfield"))?.OfficialPatch);
+
+        Assert.Empty(patch.Parts);
+        Assert.Null(patch.Password);
+        Assert.Equal(new Uri("https://cdn.example/regular-patch.zip"), patch.RegularPackage?.Url);
     }
 
     [Theory]
@@ -101,6 +159,9 @@ public sealed class OfficialUpdateContentTests
                   "version":"1.4.4",
                   "pkg":{"file_path":"https://cdn.example/1.4.4/files","total_size":"112037239895"},
                   "patch":{
+                    "url":"https://cdn.example/{{sourceVersion}}/regular-patch.zip",
+                    "md5":"55555555555555555555555555555555",
+                    "package_size":"8192",
                     "total_size":"{{expandedSize}}",
                     "patches":[{{parts}}],
                     "v2_patch_info_url":"https://cdn.example/{{sourceVersion}}/patch.json",

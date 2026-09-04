@@ -1,6 +1,6 @@
 namespace HyperSDK.Install;
 
-public sealed class LocalFileDownloader : IFileDownloader
+public sealed class LocalFileDownloader : IFileDownloader, IFileSizeProbe
 {
 
     public bool ComputeHash { get; init; }
@@ -38,6 +38,14 @@ public sealed class LocalFileDownloader : IFileDownloader
             : null;
 
         return new DownloadedFile(request.DestinationPath, size, md5);
+    }
+
+    public Task<long?> TryGetSizeAsync(Uri source, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ct.ThrowIfCancellationRequested();
+        var length = DurableFile.LengthOf(ToLocalPath(source));
+        return Task.FromResult<long?>(length >= 0 ? length : null);
     }
 
     private static string ToLocalPath(Uri uri) =>

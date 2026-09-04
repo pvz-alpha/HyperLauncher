@@ -10,6 +10,13 @@ public interface IDialogPlatform
         string? startAt = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>显示文件选择器并返回用户选中的本地路径。</summary>
+    Task<IReadOnlyList<string>> PickFilesAsync(
+        string title,
+        string? startAt = null,
+        bool allowMultiple = true,
+        CancellationToken cancellationToken = default);
+
     /// <summary>使用系统默认程序打开 HTTP(S) 地址。</summary>
     void OpenUrl(Uri uri);
 
@@ -32,6 +39,13 @@ public sealed class NullDialogPlatform : IDialogPlatform
         string title,
         string? startAt = null,
         CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
+    public Task<IReadOnlyList<string>> PickFilesAsync(
+        string title,
+        string? startAt = null,
+        bool allowMultiple = true,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 
     public void OpenUrl(Uri uri)
     {

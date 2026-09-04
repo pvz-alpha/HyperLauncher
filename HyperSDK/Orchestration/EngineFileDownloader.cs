@@ -1,10 +1,11 @@
+using System.Net;
 using HyperSDK.Download;
 using HyperSDK.Install;
 using HyperSDK.Models;
 
 namespace HyperSDK.Orchestration;
 
-public sealed class EngineFileDownloader : IFileDownloader, IDisposable
+public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDisposable
 {
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
@@ -93,6 +94,41 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
 
     public bool IsStopped => Volatile.Read(ref _stop) != StopNone;
 
+    public async Task<long?> TryGetSizeAsync(Uri source, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_template.ResponseTimeout);
+        using var request = new HttpRequestMessage(HttpMethod.Get, source)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
+        request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
+        if (_template.UserAgent is { Length: > 0 } userAgent)
+            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+
+        try
+        {
+            using var response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            if (response.Content.Headers.ContentRange?.Length is > 0 and var rangeLength) return rangeLength;
+            return response.Content.Headers.ContentLength is > 0 and var contentLength ? contentLength : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
     public async Task<DownloadedFile> DownloadAsync(
         FileDownloadRequest request, IProgress<long>? bytesDelta, CancellationToken ct)
     {
@@ -121,7 +157,8 @@ public sealed class EngineFileDownloader : IFileDownloader, IDisposable
                 {
                     RelativePath = Path.GetFileName(destination),
                     Url = request.Source,
-                    Size = Math.Max(request.ExpectedSize, 0),
+                    Size = request.ExpectedSize > 0 ? request.ExpectedSize : 0,
+                    IsSizeKnown = request.ExpectedSize >= 0,
                     Md5 = request.ExpectedMd5,
                 },
             ],

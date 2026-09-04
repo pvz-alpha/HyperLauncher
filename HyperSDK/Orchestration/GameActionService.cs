@@ -502,8 +502,13 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     private async Task<bool> PrefetchAsync(
         Job job, GameVersionInfo version, GameManifest manifest, string root, string payload)
     {
-        // 官方 v2 更新的传输单位是加密分卷，不能在这里预取完整目标文件树。
+        // 官方 v2 更新由安装器选择正式普通 ZIP 或完整预下载缓存的加密分卷；
+        // 两种归档都必须由同一事务链处理，不能在这里预取完整目标文件树。
         if (job.Operation == LauncherOperation.Update && version.OfficialPatch is not null) return true;
+
+        // 完整安装包由 GameInstaller 在 staging 中下载并校验，避免预取阶段先按
+        // game_files 逐文件传输一遍。
+        if (job.Operation == LauncherOperation.Install && version.Packages is { Count: > 0 }) return true;
 
         var items = TransferPlan.Build(manifest, version.FileUrlPrefix, root, payload);
         if (items.Count == 0) return true;
@@ -559,6 +564,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     {
         using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
         job.Downloader = downloader;
+        // 整包安装和官方 v2 更新跳过逐文件预取，但仍应立即进入可暂停/取消的运行态。
+        SetStatus(job, OperationStatus.Running);
 
         var installer = new GameInstaller(
             downloader, new ManagedSingleStreamPatchApplier(), _host.CreateInstallerOptions());
@@ -579,7 +586,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                         FileUrlPrefix = version.FileUrlPrefix,
                         PatchUrlPrefix = version.PatchUrlPrefix,
                         Patches = version.Patches,
-                        Packages = version.Packages,
+                        // pkg.packs[] 是全新安装的整包分卷，更新由 patch 或 files/ 清单驱动。
+                        Packages = null,
                         OfficialPatch = version.OfficialPatch,
                         PreDownloadStagingRoot = preDownloadRoot,
                         PreDownloadSourceVersion = preDownloadIdentity?.SourceVersion,
@@ -613,6 +621,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                         Branch = version.Branch,
                         FileUrlPrefix = version.FileUrlPrefix,
                         Packages = version.Packages,
+                        TotalBytes = version.TotalBytes,
                         StagingRoot = staging,
                         AllowNonEmptyTarget = true,
                     },

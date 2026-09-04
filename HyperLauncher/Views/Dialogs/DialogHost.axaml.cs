@@ -589,6 +589,52 @@ public partial class DialogHost : UserControl, IDialogPlatform
         return picked.Count == 0 ? null : picked[0].TryGetLocalPath();
     }
 
+    public async Task<IReadOnlyList<string>> PickFilesAsync(
+        string title,
+        string? startAt = null,
+        bool allowMultiple = true,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null || !storage.CanOpen) return [];
+
+        IStorageFolder? start = null;
+        if (!string.IsNullOrWhiteSpace(startAt))
+        {
+            try
+            {
+                // StorageProvider 的建议目录只接受文件夹，安装路径正好可作为 DLL 选择器的起点。
+                start = await storage.TryGetFolderFromPathAsync(startAt).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[dialogs] start folder '{startAt}' rejected: {ex.Message}");
+            }
+        }
+
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = allowMultiple,
+            SuggestedStartLocation = start,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(title) { Patterns = ["*.dll"] },
+            ],
+        }).ConfigureAwait(true);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return picked
+            .Select(file => file.TryGetLocalPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => path!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
     public void OpenUrl(Uri uri)
     {
         if (uri.Scheme is not ("http" or "https")) return;

@@ -1,7 +1,7 @@
 {
   "404": "현재 설치된 게임이 없습니다",
   "_meta.hyperlauncher_authored": "0",
-  "_meta.hyperlauncher_keys": "332",
+  "_meta.hyperlauncher_keys": "338",
   "_meta.hyperlauncher_report": "Temp/findings/S2-i18n.md",
   "_meta.locale": "ko-KR",
   "_meta.schema": "2",
@@ -271,6 +271,8 @@
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "게임 오류 진단 모드",
   "gamesetting.game_logs": "게임 로그",
   "gamesetting.game_resource": "게임 관리",
+  "gamesetting.injection.method.remote_thread": "RemoteThread",
+  "gamesetting.injection.method.thread_context": "ThreadContext",
   "gamesetting.ok": "확인",
   "gamesetting.uninstallation_failed": "프로그램 제거에 실패했습니다.",
   "gamesetting.uninstallation_successful": "삭제 완료",

@@ -43,14 +43,22 @@ public sealed record PreDownloadButtonPresentation(
     bool IsVisible,
     string? Tooltip,
     string AccessibleName,
-    DownloadCardModel Card)
+    DownloadCardModel Card,
+    GameTheme Theme = GameTheme.Endfield)
 {
     public static PreDownloadButtonPresentation Hidden { get; } = new(
         PreDownloadState.None,
         IsVisible: false,
         Tooltip: null,
         AccessibleName: string.Empty,
-        Card: DownloadCardModel.Hidden);
+        Card: DownloadCardModel.Hidden,
+        Theme: GameTheme.Endfield);
+
+    public bool IsEndfield => Theme is GameTheme.Endfield or GameTheme.Theme3;
+
+    public bool IsArknights => Theme == GameTheme.Arknights;
+
+    public bool IsPopucom => Theme == GameTheme.Popucom;
 
     public bool ShowArrow => State is
         PreDownloadState.DownloadGame or
@@ -448,7 +456,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 display,
                 _preDownloadPresentation.TextNormal,
                 _game?.DisplayName ?? _game?.GameName,
-                _game?.Theme));
+                _game?.Theme),
+            Theme: _game?.Theme ?? GameTheme.Endfield);
 
         PreDownloadButton = button;
         _preDownloadStateChanges.OnNext(button.State);

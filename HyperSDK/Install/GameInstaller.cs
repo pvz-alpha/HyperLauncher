@@ -94,7 +94,20 @@ public sealed partial class GameInstaller
     }
 
     private static bool HasStagedWork(PendingOperation pending) =>
-        pending.StagingDirectory is { Length: > 0 } dir && DurableFile.DirectoryExists(dir);
+        pending.StagingDirectory is { Length: > 0 } dir && HasAnyFile(dir);
+
+    private static bool HasAnyFile(string directory)
+    {
+        var io = LongPath.Io(directory);
+        if (!Directory.Exists(io)) return false;
+
+        try
+        {
+            return Directory.EnumerateFiles(io, "*", SearchOption.AllDirectories).Any();
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     public async Task<InstallRecoveryReport> RecoverAsync(
         string installRoot, RecoveryDecision decision = RecoveryDecision.Automatic, CancellationToken ct = default)
@@ -279,7 +292,12 @@ public sealed partial class GameInstaller
         }
 
         var packages = request.Packages ?? [];
-        var payloadBytes = request.Manifest.TotalSize + packages.Sum(p => p.Size);
+        var useFullPackageArchive = packages.Count > 0 &&
+                                    packages.Any(static package => package.Url is not null);
+        var estimatedBytes = checked(request.Manifest.TotalSize + packages.Sum(p => p.Size));
+        var payloadBytes = request.TotalBytes > 0
+            ? Math.Max(estimatedBytes, request.TotalBytes)
+            : estimatedBytes;
         Preflight(staging, root, payloadBytes);
 
         var pump = new ProgressPump(this, progress, InstallOperation.Install, _options.ProgressInterval);
@@ -312,18 +330,60 @@ public sealed partial class GameInstaller
 
         try
         {
-            var tasks = await PlanInstallAsync(request.Manifest, root, staging, ct).ConfigureAwait(false);
+            if (useFullPackageArchive)
+            {
+                var payload = InstallPaths.PayloadDirectory(staging);
+                if (DurableFile.DirectoryExists(payload) && !DurableFile.TryDeleteDirectory(payload))
+                    throw new InstallException("The previous full-install extraction directory could not be cleared.");
+            }
 
-            var downloaded = await RunDownloadPhaseAsync(
-                tasks, packages, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+            var tasks = (await PlanInstallAsync(request.Manifest, root, staging, ct).ConfigureAwait(false)).ToList();
+
+            var downloaded = useFullPackageArchive
+                ? await RunArchiveDownloadPhaseAsync(
+                    packages, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false)
+                : await RunDownloadPhaseAsync(
+                    tasks, packages, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
             Fault(InstallFaultPoint.DownloadComplete, root);
 
-            await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, staging, pump, ct)
-                .ConfigureAwait(false);
-            Fault(InstallFaultPoint.CheckComplete, root);
+            int extracted;
+            if (useFullPackageArchive)
+            {
+                await RunPackageCheckPhaseAsync(downloaded.Packages, pump, ct).ConfigureAwait(false);
+                Fault(InstallFaultPoint.CheckComplete, root);
 
-            var extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
-                .ConfigureAwait(false);
+                extracted = await RunArchiveDecompressPhaseAsync(
+                    downloaded.Packages, tasks, staging, request.Manifest.TotalSize, pump, ct)
+                    .ConfigureAwait(false);
+
+                AddFullPackageMetadataTasks(tasks, root, staging);
+
+                // 官方整包安装以 game_files 为最终清单；只有归档未覆盖或内容损坏
+                // 的项目才回退到 files/ 下的单文件下载。
+                var fallback = tasks
+                    .Where(static task => task.NeedsCopy && !task.Verified && task.Action == FileAction.Download)
+                    .ToArray();
+                if (fallback.Length > 0)
+                {
+                    var extra = await RunDownloadPhaseAsync(
+                        fallback, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+                    await RunCheckPhaseAsync(fallback, [], request.FileUrlPrefix, staging, pump, ct)
+                        .ConfigureAwait(false);
+                    downloaded = new DownloadTally(
+                        downloaded.Files + extra.Files,
+                        downloaded.Bytes + extra.Bytes,
+                        downloaded.Packages);
+                }
+            }
+            else
+            {
+                await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, staging, pump, ct)
+                    .ConfigureAwait(false);
+                Fault(InstallFaultPoint.CheckComplete, root);
+
+                extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
+                    .ConfigureAwait(false);
+            }
             Fault(InstallFaultPoint.DecompressComplete, root);
 
             var placed = await RunCopyPhaseAsync(tasks, [], journal, pump, FaultHook, ct).ConfigureAwait(false);
@@ -967,6 +1027,219 @@ public sealed partial class GameInstaller
         return tasks;
     }
 
+    private async Task<DownloadTally> RunArchiveDownloadPhaseAsync(
+        IReadOnlyList<PackageEntry> packages,
+        Uri fileUrlPrefix,
+        string staging,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        if (packages.Count == 0)
+            throw new InstallException("The full-install package list is empty.");
+
+        var total = packages.Sum(static package => Math.Max(0, package.Size));
+        pump.Begin(DownloadPhase.Download, total);
+
+        var staged = new StagedPackage[packages.Count];
+        var downloaded = 0;
+        long bytes = 0;
+        var parallel = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(1, _options.DownloadConcurrency),
+            CancellationToken = ct,
+        };
+
+        await Parallel.ForEachAsync(Enumerable.Range(0, packages.Count), parallel, async (index, token) =>
+        {
+            var package = packages[index];
+            var destination = Path.Combine(InstallPaths.PackagesDirectory(staging), SafeLeafName(package.Path));
+            var source = package.Url ?? UrlOf(fileUrlPrefix, package.Path);
+
+            if (!await MatchesAsync(destination, package.Md5, package.Size, token).ConfigureAwait(false))
+            {
+                var result = await _downloader.DownloadAsync(
+                    new FileDownloadRequest
+                    {
+                        Source = source,
+                        DestinationPath = destination,
+                        ExpectedSize = package.Size,
+                        ExpectedMd5 = package.Md5,
+                        RelativePath = package.Path,
+                    },
+                    pump.ByteSink(package.Path), token).ConfigureAwait(false);
+
+                Interlocked.Increment(ref downloaded);
+                Interlocked.Add(ref bytes, Math.Max(0, result.Size));
+            }
+            else
+            {
+                pump.Add(Math.Max(0, package.Size), package.Path);
+            }
+
+            staged[index] = new StagedPackage(package, destination);
+        }).ConfigureAwait(false);
+
+        pump.Complete();
+        return new DownloadTally(downloaded, bytes, staged);
+    }
+
+    private static void AddFullPackageMetadataTasks(
+        List<FileTask> tasks,
+        string root,
+        string staging)
+    {
+        var known = new HashSet<string>(
+            tasks.Select(static task => task.File.Path),
+            StringComparer.OrdinalIgnoreCase);
+        var payload = InstallPaths.PayloadDirectory(staging);
+
+        foreach (var relative in EnumerateRelativeFiles(payload))
+        {
+            if (known.Contains(relative) || IsFullPackageControlFile(relative) ||
+                InstallPaths.IsBookkeeping(relative)) continue;
+            if (!PathSafety.TryResolve(payload, relative, out var staged, out _, out _)) continue;
+            if (!PathSafety.TryResolve(root, relative, out var target, out _, out _)) continue;
+            var size = DurableFile.LengthOf(staged);
+            if (size < 0) continue;
+
+            tasks.Add(new FileTask(
+                new ManifestFile
+                {
+                    Path = relative,
+                    Size = size,
+                    Section = ManifestSection.Move,
+                },
+                staged,
+                target)
+            {
+                Action = FileAction.Download,
+                NeedsCopy = true,
+                Verified = true,
+            });
+        }
+    }
+
+    private static bool IsFullPackageControlFile(string relative)
+    {
+        var normalized = relative.Replace('\\', '/').Trim('/');
+        return normalized.Equals("delete_files.txt", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("patch.json", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("vfs_files/vfs_patch/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<int> RunArchiveDecompressPhaseAsync(
+        IReadOnlyList<StagedPackage> packages,
+        IReadOnlyList<FileTask> tasks,
+        string staging,
+        long expectedExpandedSize,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        var groups = GroupArchiveVolumes(packages);
+        long total = 0;
+        foreach (var group in groups)
+        {
+            try
+            {
+                total = checked(total + ArchiveExtractor.UncompressedSize(
+                    group.Select(static package => package.StagedPath).ToArray()));
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
+            {
+                // 解压阶段仍会给出明确的归档错误；这里仅保留可用的进度回退值。
+            }
+        }
+
+        if (total <= 0) total = Math.Max(0, expectedExpandedSize);
+        pump.Begin(DownloadPhase.Decompress, total);
+
+        var extracted = 0;
+        foreach (var group in groups)
+        {
+            var report = await ArchiveExtractor.ExtractAsync(
+                group.Select(static package => package.StagedPath).ToArray(),
+                InstallPaths.PayloadDirectory(staging),
+                _options.ZipSlipPolicy,
+                new Progress<ArchiveEntryProgress>(entry => pump.Add(entry.EntrySize, entry.EntryName)),
+                ct).ConfigureAwait(false);
+            extracted += report.FilesWritten;
+        }
+
+        foreach (var task in tasks)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!task.NeedsCopy || task.Action != FileAction.Download) continue;
+            if (await MatchesAsync(task.StagedPath, task.File, sizeOnly: false, ct).ConfigureAwait(false))
+                task.Verified = true;
+        }
+
+        pump.Complete();
+        return extracted;
+    }
+
+    private static IReadOnlyList<IReadOnlyList<StagedPackage>> GroupArchiveVolumes(
+        IReadOnlyList<StagedPackage> packages)
+    {
+        var groups = new Dictionary<string, List<StagedPackage>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in packages)
+        {
+            var key = ArchiveGroupKey(package.Entry.Path);
+            if (!groups.TryGetValue(key, out var group))
+            {
+                group = [];
+                groups.Add(key, group);
+            }
+
+            group.Add(package);
+        }
+
+        return groups.Values
+            .Select(static group => (IReadOnlyList<StagedPackage>)group
+                .OrderBy(package => ArchiveVolumeNumber(package.Entry.Path))
+                .ToArray())
+            .ToArray();
+    }
+
+    private static string ArchiveGroupKey(string path)
+    {
+        var slash = path.LastIndexOfAny(['/', '\\']);
+        var dot = path.LastIndexOf('.');
+        if (dot <= slash || !int.TryParse(path.AsSpan(dot + 1), out _)) return path;
+        return path[..dot];
+    }
+
+    private static int ArchiveVolumeNumber(string path)
+    {
+        var dot = path.LastIndexOf('.');
+        return dot >= 0 && int.TryParse(path.AsSpan(dot + 1), out var number) ? number : 0;
+    }
+
+    private static async Task RunPackageCheckPhaseAsync(
+        IReadOnlyList<StagedPackage> packages,
+        ProgressPump pump,
+        CancellationToken ct)
+    {
+        pump.Begin(DownloadPhase.Check, packages.Sum(static package => Math.Max(0, package.Entry.Size)));
+
+        foreach (var package in packages)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await MatchesAsync(
+                    package.StagedPath,
+                    package.Entry.Md5,
+                    package.Entry.Size,
+                    ct).ConfigureAwait(false))
+            {
+                throw new InstallException(
+                    $"Downloaded package '{package.Entry.Path}' does not match its size or MD5.");
+            }
+
+            pump.Add(Math.Max(0, package.Entry.Size), package.Entry.Path);
+        }
+
+        pump.Complete();
+    }
+
     private static FileTask[] BuildTasksFromPlan(UpdatePlan plan, string root, string staging)
     {
         var stagedAncestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1022,7 +1295,7 @@ public sealed partial class GameInstaller
                 await _downloader.DownloadAsync(
                     new FileDownloadRequest
                     {
-                        Source = UrlOf(fileUrlPrefix, package.Path),
+                        Source = package.Url ?? UrlOf(fileUrlPrefix, package.Path),
                         DestinationPath = destination,
                         ExpectedSize = package.Size,
                         ExpectedMd5 = package.Md5,

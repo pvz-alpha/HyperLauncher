@@ -1,20 +1,21 @@
 # HyperLauncher
 
-HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windows 鹰角游戏启动器项目。项目目标是复现官方启动器的主要交互和业务能力，同时保持原生桌面应用架构，不嵌入网页作为主界面。
+HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官方 Windows 鹰角游戏启动器项目。项目目标是复现官方启动器的主要交互和业务能力，同时保持原生桌面应用架构，不嵌入网页作为主界面。
 
 > 项目仍在开发和验证阶段，与鹰角网络无隶属或授权关系。请勿将当前版本视为稳定发行版，也不要在没有备份的情况下用于重要游戏安装。
 
 ## 当前状态
 
-截至 2026-09-01，项目已能构建并运行，当前界面基线为官方启动器风格的固定尺寸窗口。以下内容已有实际代码路径或已在本机界面中验证：
+截至 2026-09-04，项目已能构建并运行，当前界面基线为官方启动器风格的固定尺寸窗口。以下内容已有实际代码路径或已在本机界面中验证：
 
 - 明日方舟、明日方舟：终末地、泡姆泡姆的游戏目录和已安装状态探测。
 - 游戏主页、左侧游戏栏、全部游戏页、拖动排序和排序持久化。
 - 生产环境公告、轮播图、游戏标识、静态壁纸、视频壁纸、热点入口和右侧媒体栏。
 - 静态/动态壁纸切换、公告滚动、媒体二维码/工具弹层和角色看板入口。
 - 下载、安装、更新、校验、修复、预下载和启动游戏的服务层及界面状态编排。
-- 官方 v2 热更新：按 `pre_patch`/`patch` 下载并复用加密分卷，使用 SharpCompress 解压 WinZip AES-256，
-  读取 `patch.json`/`verify_files`，以托管 C# 应用无压缩或 zlib 的 `HDIFFSF20`，复制后按 `verify_files`
+- 官方 v2 热更新：预下载阶段按 `pre_patch` 下载并缓存无密码的 WinZip AES-256 分卷；正式更新优先复用同一源/目标版本
+  的缓存并在此时使用 `cd_key` 解密，否则下载 `patch.url` 提供的普通 ZIP。两条归档来源随后共同读取
+  `patch.json`/`verify_files`，以托管 C# 应用无压缩或 zlib 的 `HDIFFSF20`，复制后按 `verify_files`
   的 `move`/`patch` 子集完成最终 MD5 校验，再经
   `InstallJournal` 事务提交；日志先于文件位移持久化，安装清单与游戏文件处于同一回滚事务，回滚遇到文件占用时
   会保留 pending、日志和备份供重试。不支持的补丁格式、基础文件不匹配或补丁结果错误会显示完整文件下载进度并
@@ -22,15 +23,20 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
   `1.3.3 -> 1.4.4` 正式包按 Range 提取三份真实补丁并完成托管 patch、隔离提交和目标校验；另以临时上游
   HDiffPatch 窄 C wrapper 交叉验证同三份文件，原生实现约有性能优势，但尚未接入产品。
 - 明日方舟生产更新链路已分别验证：当前 `76.0.0 -> 77.0.0` 的 `pre_patch` 四卷下载、MD5 校验、身份标记和
-  重复运行复用均成功；另用无预下载缓存的 `75.0.0 -> 76.0.0` 正式四卷完成下载、AES 解压和元数据解析（12,897
-  条 patch、2,670 个 HDiff、3,954 条 `verify_files`）。本机没有 75.0.0 基础安装，因此未执行该版本的最终文件替换。
+  重复运行复用均成功；另对 `75.0.0 -> 76.0.0` 响应中的 AES `patch.patches[]` 完成下载、解压和元数据解析（12,897
+  条 patch、2,670 个 HDiff、3,954 条 `verify_files`）。这验证的是可复用 AES 表示，不代表无缓存时的正式普通
+  `patch.url` 已完整下载；本机也没有 75.0.0 基础安装，因此未执行该版本的最终文件替换。
+- 预下载圆形按钮已与当前游戏主题绑定：终末地使用黄色强调色，明日方舟使用青蓝色，泡姆泡姆使用蓝色；正常、悬停、
+  按下和下载浮窗均通过同一主题快照取色，完成图标继续使用独立资源。
 - 终末地 `1.4.4 -> 1.5.3` 生产 `pre_patch` 已能被主动发现，主页按官方布局在主按钮左侧显示独立的 `60px`
   圆形预下载按钮。点击后只下载并校验当前无密码的加密分卷到预下载缓存，不进入解压、HDiff 或文件替换；正式
   `patch` 发布 `cd_key` 后，更新链路只在源版本和目标版本一致时按文件名、大小和 MD5 复用缓存分卷；全部命中时
-  不再下载正式更新归档，只补取正式期的 `patch.json` 和 `verify_files`。旧版本更新成功不会误删未来版本预下载。
+  不再下载正式更新归档，只补取正式期的 `patch.json` 和 `verify_files`；未完整命中时改用 `patch.url` 普通 ZIP。
+  旧版本更新成功不会误删未来版本预下载。
 - 下载、更新、校验和预下载期间，主按钮或预下载按钮悬停会显示官方样式的 `320px` 下载信息卡，包含百分比、
   已处理量、实时速度和预计剩余时间；暂停、排队和错误态保留最后进度但隐藏陈旧速率。
 - 三款游戏的渠道切换：官方服（`1/1`）与哔哩哔哩服（`2/2`）配置内置在代码中，当前渠道读取本地 `config.ini`，不再动态探测候选；切换时以当前/目标 API 清单的 `Size/Md5` 元数据为依据，不对全游戏做本地完整性 hash 校验，只事务化下载、校验、替换差异文件并删除当前清单中目标不存在的文件。差异规划完成后，设置页用可滚动列表显示所有新增、替换和删除路径，再由用户确认执行。
+- 每个游戏独立保存 DLL 注入设置，可选择 `RemoteThread` 或 `ThreadContext`，并按顺序加载一个或多个用户明确选择的绝对 `.dll` 路径。注入使用 CsWin32 生成的 Windows API；ThreadContext 的 x64 远程调用桩由 Iced 生成。注入失败时不会登记游戏为已启动，刚创建的进程会被终止；桌面快捷方式不携带注入行为。
 - 国内账号密码登录、短信验证码登录、会话加密存储和恢复的代码路径；登录先取得令牌，再请求账号基本信息，
   按官方 `data.hgId` 和 camelCase 字段解析，并识别 HTTP 200 中的业务失败状态。安全验证挑战和真实账号端到端验证
   仍受服务端策略影响。
@@ -42,6 +48,7 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 
 - 账号安全验证挑战、国际服账号流程以及真实账号登录仍缺少充分验证。
 - 下载、安装、更新和修复涉及大文件、权限、磁盘空间及不同历史版本，尚无系统化自动测试覆盖。
+- DLL 注入仅面向 Windows x64；RemoteThread 和 ThreadContext 的真实加载需要目标进程权限匹配。当前自动测试只覆盖配置持久化、路径拒绝和禁用短路，没有对官方游戏或用户 DLL 执行真实注入。
 - 渠道切换已接入三款游戏的设置页；已在授权的明日方舟安装目录完成官服到哔哩哔哩服的大文件切换验证。其他游戏及反向切换仍未做完整端到端验证；只有更新接口确认的目标清单才会生成删除计划，无法确认时不会删除文件。
 - 官方 v2 热更新已完成三份真实终末地文件的 patch 和隔离事务验证，但没有下载并安装完整的 `16.6 GB` 分卷包。
   当前托管补丁器只支持生产样本已确认的 `HDIFFSF20` 无压缩和 zlib；其他 HDiff 或压缩类型会回退完整文件，
@@ -49,6 +56,8 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
   下载真实约 `8.6 GB` 预下载包；正式发布后的分卷复用、权限不足、磁盘耗尽、暂停恢复和事务回滚仍需在真实大文件
   流程中验证。原生 HDiffPatch 仅作
   交叉测试，评估记录见 `Temp/findings/R19-hdiff-native-vs-managed.md`。
+- 终末地正式 `patch.url` 已通过 Range 确认是普通 ZIP，并确认 CDN 实际总长度可能与 `patch.package_size` 不同；当前
+  没有完整下载或安装该约 48 GB 普通包。普通包与预下载缓存的自动测试使用小型隔离归档。
 - 生产接口实测 `1.2.4`、`1.3.3` 都直接提供到 `1.4.4` 的源版本专用补丁，不要求逐版本升级；两者分卷数量和大小
   不同，不能跨源版本混用。直连接口与官方 `batch_proxy` 上下文当前也返回不同的分卷规划，运行时必须完整使用同一
   次响应，不能拼接两种请求的字段。证据见 `Temp/findings/R22-cross-version-update.md`。
@@ -69,14 +78,13 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 
 ## 技术栈
 
-- .NET SDK `10.0.400`，目标框架 `net10.0`
+- .NET SDK `11.0.100-preview.7.26381.103`，目标框架 `net11.0`
 - Windows x64，自包含发布
 - Avalonia `12.1.1`
 - ReactiveUI.Avalonia `12.1.1`（lean 发行线）
 - ReactiveUI `24.1.0`、ReactiveUI.Primitives `7.1.0`
 - FFmpegVideoPlayer.Avalonia `3.0.2`
 - AngleSharp `1.5.0`
-- SharpCompress `0.50.4`
 - Microsoft.Extensions.DependencyInjection `10.0.0`
 
 响应式代码已迁移到 `ReactiveUI.Primitives` 的 lean 类型体系，使用 `RxVoid`、`ISequencer`、`Signal<T>` 和
@@ -84,7 +92,7 @@ HyperLauncher 是一个使用 C#、.NET 10 和 Avalonia 实现的非官方 Windo
 
 ## 构建与运行
 
-要求 Windows 10/11 x64 和 `global.json` 指定的 .NET 10 SDK。
+要求 Windows 10/11 x64 和 `global.json` 指定的 .NET 11 Preview 7 SDK。
 
 ```powershell
 dotnet restore HyperLauncher.slnx
@@ -102,7 +110,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 发布产物默认位于：
 
 ```text
-HyperLauncher\bin\Release\net10.0\win-x64\publish\
+HyperLauncher\bin\Release\net11.0\win-x64\publish\
 ```
 
 验证改动时至少应完成 Debug 构建和单元测试，并实际运行对应界面；涉及 AOT、裁剪、JSON、COM 或原生库的改动还应执行 Release 发布。现有单元测试不能替代真实账号、游戏下载和 UI 交互验证。

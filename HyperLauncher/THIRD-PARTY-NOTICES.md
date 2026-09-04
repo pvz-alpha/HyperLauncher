@@ -31,6 +31,7 @@ This product bundles the following third-party components. The full license text
 - **Avalonia.Win32** 12.1.1 — MIT — Copyright 2013-2026 © The AvaloniaUI Project
 - **Avalonia.X11** 12.1.1 — MIT — Copyright 2013-2026 © The AvaloniaUI Project
 - **FFmpeg.AutoGen** 9.0.1.1 — MIT — Copyright © Ruslan Balanukhin 2025 All rights reserved.
+- **Iced** 1.21.0 — MIT — Copyright © 2017-2025 0xd4d
 - **HarfBuzzSharp** 8.3.1.3 — MIT — © Microsoft Corporation. All rights reserved.
 - **HarfBuzzSharp.NativeAssets.Linux** 8.3.1.3 — MIT — © Microsoft Corporation. All rights reserved.
 - **HarfBuzzSharp.NativeAssets.macOS** 8.3.1.3 — MIT — © Microsoft Corporation. All rights reserved.
@@ -40,6 +41,7 @@ This product bundles the following third-party components. The full license text
 - **Microsoft.Extensions.DependencyInjection** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.DependencyInjection.Abstractions** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.Logging.Abstractions** 8.0.0 — MIT — © Microsoft Corporation. All rights reserved.
+- **Microsoft.Windows.CsWin32** 0.3.298 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.IO.RecyclableMemoryStream** 3.0.1 — MIT — © Microsoft Corporation. All rights reserved.
 - **ReactiveUI** 24.1.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **ReactiveUI.Avalonia** 12.1.1 — MIT — Copyright (c) 2019-2026 ReactiveUI and Avalonia Teams, and Contributors
@@ -53,7 +55,6 @@ This product bundles the following third-party components. The full license text
 - **SkiaSharp.NativeAssets.macOS** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
 - **SkiaSharp.NativeAssets.WebAssembly** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
 - **SkiaSharp.NativeAssets.Win32** 3.119.4 — MIT — © Microsoft Corporation. All rights reserved.
-- **SharpCompress** 0.50.4 — MIT — Copyright (c) 2014 Adam Hathcock
 - **Splat** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **Splat.Builder** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **Splat.Core** 20.2.0 — MIT — Copyright (c) .NET Foundation and Contributors

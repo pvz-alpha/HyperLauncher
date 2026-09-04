@@ -1,12 +1,14 @@
 # HyperSDK 概述
 
+> 核对日期：2026-09-02。HyperSDK 是可独立测试的业务层，任何 UI 主题、窗口和 Avalonia 类型都必须留在 HyperLauncher。
+
 ## 定位
 
 HyperSDK 是项目的业务层，**不引用 Avalonia**。UI 层通过 HyperSDK/Abstractions/ 中的接口访问业务服务。
 
 ## 项目结构
 
-`
+```
 HyperSDK/
 ├── Abstractions/       # 接口定义（UI 通过此层访问服务）
 │   ├── IAccountService.cs
@@ -58,14 +60,26 @@ HyperSDK/
 │   └── TokenStore.cs
 └── Storage/            # 设置存储
     └── SettingsService.cs
-`
-
+```
 ## 分层约束
 
 - **HyperSDK** 不引用 Avalonia 或任何 UI 框架
 - **HyperSDK/Abstractions/** 定义所有 UI 需要的接口
 - **HyperLauncher** 引用 HyperSDK，通过 DI 获取服务实例
 - **HyperSDK.Tests** 独立测试业务逻辑，无需 UI
+
+## 数据和副作用边界
+
+API/Content 负责生产接口、签名 URL 和内容/媒体缓存；Games 负责安装探测、加密 `config.ini` 识别渠道和启动进程；
+Download 负责 HTTP 传输、断点、并发和限速；Install 负责清单、AES 分卷、HDiff、完整文件回退、校验和事务；
+Orchestration 只组合这些服务的状态并提供主按钮/预下载状态；Session/Storage 负责 DPAPI 会话和 settings JSON。
+这样可以在没有官方安装目录的情况下运行大部分单元测试，也避免 UI 事件直接操作游戏文件。
+
+## 版本和渠道身份
+
+更新请求必须绑定游戏 UUID、AppCode、channel/sub_channel、源版本和目标版本。预下载只缓存无密码的 AES 分卷；正式更新
+在获得 `cd_key` 且缓存完整匹配时才解密它们，否则下载 `patch.url` 的普通 ZIP。渠道切换使用当前和目标清单比较，不把
+`settings.json` 的兼容字段当成硬盘当前渠道。
 
 ## 响应式约束
 

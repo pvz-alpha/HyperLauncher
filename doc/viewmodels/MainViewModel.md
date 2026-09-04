@@ -1,5 +1,7 @@
 # MainViewModel
 
+> 核对日期：2026-09-02。根 ViewModel 在应用生命周期中保持激活，负责窗口级设置、导航和媒体入口。
+
 ## 概述
 
 MainViewModel 是应用的根 ViewModel，管理主窗口的全局状态：导航、用户信息、沉浸模式、窗口控制、媒体链接。
@@ -8,13 +10,13 @@ MainViewModel 是应用的根 ViewModel，管理主窗口的全局状态：导�
 
 | 参数 | 类型 | 用途 |
 |------|------|------|
-| 
+|
 avigation | INavigationService | 页面导航（GameHome / AllGames） |
 | dialogs | IDialogService | 打开对话框 |
 | settings | ISettingsService | 持久化设置（沉浸模式） |
 | localization | ILocalizationService | 多语言字符串 |
 | selection | IGameSelectionService | 当前选中游戏 |
-| ccount | IAccountService | 登录状态 |
+| Account | IAccountService | 登录状态 |
 | content | IContentService | 主页内容（侧栏媒体链接） |
 
 ## 属性
@@ -23,17 +25,17 @@ avigation | INavigationService | 页面导航（GameHome / AllGames） |
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| IsImmersion | ool | 沉浸模式开关。变更时持久化到 ISettingsService |
-| IsWindowMaximized | ool | 窗口是否最大化（使用 ield 关键字半自动属性） |
+| IsImmersion | bool | 沉浸模式开关。变更时持久化到 ISettingsService |
+| IsWindowMaximized | bool | 窗口是否最大化（使用 field 关键字半自动属性） |
 
 ### 派生属性（OAPH + ToProperty）
 
 | 属性 | 类型 | 来源流 | 说明 |
 |------|------|--------|------|
-| CurrentPage | AppPage | 
+| CurrentPage | AppPage |
 avigation.Current | 当前页面（GameHome / AllGames） |
 | CurrentGame | Game? | selection.Current | 当前选中游戏，null 表示无游戏 |
-| User | UserInfo? | ccount.User | 当前登录用户 |
+| User | UserInfo? | Account.User | 当前登录用户 |
 | Strings | ChromeStrings | localization.LanguageChanged | 窗口装饰字符串（登录、设置、沉浸等） |
 
 所有派生属性通过 ObserveOn(AvaloniaScheduler.Instance) 切回 UI 线程。
@@ -57,7 +59,7 @@ avigation.Current | 当前页面（GameHome / AllGames） |
 
 ## WhenActivated 订阅
 
-`csharp
+```csharp
 this.WhenActivated(disposables =>
 {
     // 1. 监听设置变化中沉浸模式的同步
@@ -77,15 +79,14 @@ this.WhenActivated(disposables =>
     Signal.Merge(所有命令的 ThrownExceptions)
         .Subscribe(ex => Trace.WriteLine(...));
 });
-`
-
+```
 ## 关键方法
 
 ### ReplaceMediaLinks
 
 当 IContentService.Content 更新时，从内容的 Sidebars 字段提取媒体链接，替换 MediaLinks 集合：
 
-`csharp
+```csharp
 private void ReplaceMediaLinks(MainContent? content)
 {
     MediaLinks.Clear();
@@ -96,21 +97,19 @@ private void ReplaceMediaLinks(MainContent? content)
         MediaLinks.Add(MediaLink.From(item));
     }
 }
-`
-
+```
 ## 相关类型
 
 ### ChromeStrings
 
 窗口装饰的本地化字符串记录：
 
-`csharp
+```csharp
 public sealed record ChromeStrings(
     string SignIn, string MessageCenter, string Settings,
     string EnterImmersion, string ExitImmersion,
     string Minimize, string Maximize, string Restore, string Close);
-`
-
+```
 ### MediaLink
 
 媒体栏链接项，每个 SidebarItem 扩展为一个 MediaLink：
@@ -119,3 +118,6 @@ public sealed record ChromeStrings(
 - JumpUrl：点击跳转 URL
 - Monogram：缩略图单字母（≤2 字符直显，否则截取前 2 字符）
 - IconKey：媒体图标资源键（"IconMediaBilibili"、"IconMediaCs" 等）
+
+内容更新事件必须携带 `AppCode`。MainViewModel 应先确认事件身份与当前选择一致，再替换媒体列表，避免缓存命中后的后台
+刷新把旧游戏的侧栏媒体串入当前页面。
