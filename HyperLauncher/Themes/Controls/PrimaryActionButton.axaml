@@ -137,7 +137,11 @@
                        Height="{DynamicResource HlIconSizeMainButton}"
                        Margin="0,0,8,0"
                        VerticalAlignment="Center">
-                  <Path x:Name="PART_IconRing" StrokeLineCap="Round" Stretch="None" />
+                  <Path x:Name="PART_IconRing" StrokeLineCap="Round" Stretch="None">
+                    <Path.RenderTransform>
+                      <RotateTransform />
+                    </Path.RenderTransform>
+                  </Path>
                   <Path x:Name="PART_Icon" Stretch="None" />
                 </Panel>
 

@@ -88,6 +88,17 @@ ReorderGesture 使用 TransformOperationsTransition 实现释放后的回弹效�
 
 ## 下载按钮与浮窗
 
-预下载圆形按钮的箭头、校验弧线和状态图标使用独立图层。按钮的主题伪类由 ViewModel 快照提供，颜色动画只改变
+预下载圆形按钮的箭头、校验弧线和状态图标使用独立图层。按钮的主题普通类由 ViewModel 快照提供，颜色动画只改变
 `Background` 画刷，不把完成图标或状态图标误当成全局固定黄色。主按钮和预下载按钮的 Popup 在 Render 优先级同步，
 避免下载进度更新时反复开关造成闪烁。
+
+箭头使用 `Path#PreDownloadArrow.downloading:not(.motion-reduced)`，校验弧线使用
+`Panel#PreDownloadSpinner:not(.motion-reduced)`，分别持有 `TranslateTransform` 和 `RotateTransform`。
+名称是静态匹配条件，会在样式附加阶段排除其他控件；下载状态和减少动画仍由动态类控制。
+
+不能把目标改回只有类型与类名的页面级选择器。Avalonia 12.1 的 `StyleInstance.ApplyAnimations` 在类条件尚未成立时
+就会准备动画，`TransformAnimator.Apply` 随即查找目标变换。页面中的其他 Panel、模板 Path 或新打开的弹层如果已有
+不同类型的变换，就会输出 `Cannot find the appropriate transform`。仅给预期目标补一个变换不能约束错误目标，
+额外的无效变换还可能使另一条动画报错。当前以静态名称缩小作用范围，保留原动画及减少动画行为。
+
+主按钮副标题只接收业务状态提示，不再回退显示 `InstalledVersion`；版本存储、更新判断及游戏设置页的版本信息不变。

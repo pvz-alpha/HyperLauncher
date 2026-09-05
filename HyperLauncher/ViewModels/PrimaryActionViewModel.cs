@@ -516,7 +516,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             _game?.Theme);
         ProgressCardChanged?.Invoke(this, EventArgs.Empty);
 
-        SubLine = ComposeSubLine(state, showsProgress);
+        // 主按钮上方只保留真正的状态提示，安装版本在游戏设置页查看。
+        SubLine = _presentation.SubTip;
         IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
         Menu = channelProgress is { } active
             ? BuildChannelMenu(state, active)
@@ -591,21 +592,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         });
 
         return entries;
-    }
-
-    private string? ComposeSubLine(MainButtonState state, bool showsProgress)
-    {
-        if (!string.IsNullOrWhiteSpace(_presentation.SubTip)) return _presentation.SubTip;
-
-        if (showsProgress) return null;
-
-        if (ActionPolicy.IsInstalled(state) && CurrentUuid.Length > 0)
-        {
-            var version = _settings.GetGame(CurrentUuid).InstalledVersion;
-            if (!string.IsNullOrWhiteSpace(version)) return version;
-        }
-
-        return null;
     }
 
     private async Task CheckIntegrityAsync()

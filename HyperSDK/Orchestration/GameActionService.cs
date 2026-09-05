@@ -431,7 +431,10 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             return;
         }
 
-        if (InstallLocations.IsOfficialLauncherPath(root))
+        // 已安装的官方目录允许执行用户明确触发的正式更新；全新安装和修复仍禁止
+        // 写入官方启动器目录，避免把独立安装状态混入官方启动器管理范围。
+        if (InstallLocations.IsOfficialLauncherPath(root) &&
+            job.Operation is not LauncherOperation.Update)
         {
             Fail(job.Uuid, "refusing to install into the official launcher's directory");
             SetStatus(job, OperationStatus.Faulted);

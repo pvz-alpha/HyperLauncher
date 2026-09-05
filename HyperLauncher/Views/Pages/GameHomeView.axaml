@@ -129,7 +129,8 @@
       <Setter Property="Opacity" Value="1" />
     </Style>
 
-    <Style Selector="Path.pre-download-arrow.downloading:not(.motion-reduced)">
+    <!-- 名称是静态匹配条件，避免动画在类条件尚未成立时附加到其他 Path/Panel。 -->
+    <Style Selector="Path#PreDownloadArrow.downloading:not(.motion-reduced)">
       <Style.Animations>
         <Animation Duration="0:0:2"
                    Delay="0:0:1"
@@ -175,7 +176,7 @@
       </Style.Animations>
     </Style>
 
-    <Style Selector="Panel.pre-download-checking:not(.motion-reduced)">
+    <Style Selector="Panel#PreDownloadSpinner:not(.motion-reduced)">
       <Style.Animations>
         <Animation Duration="0:0:1" IterationCount="Infinite" Easing="LinearEasing">
           <KeyFrame Cue="0%">
@@ -381,7 +382,7 @@
                           Fill="{x:Null}"
                           Stroke="{DynamicResource HlOnAccentBrush}"
                           StrokeThickness="2" />
-                    <Path Classes="pre-download-arrow"
+                    <Path Name="PreDownloadArrow"
                           Classes.downloading="{Binding Action.PreDownloadButton.IsDownloading}"
                           Classes.motion-reduced="{Binding IsMotionReduced}"
                           Data="{DynamicResource IconPredownloadCloudArrow}"
@@ -432,7 +433,7 @@
                              Stroke="{DynamicResource HlOnAccentBrush}"
                              StrokeThickness="2"
                              Opacity="0.2" />
-                    <Panel Classes="pre-download-checking"
+                    <Panel Name="PreDownloadSpinner"
                            Classes.motion-reduced="{Binding IsMotionReduced}"
                            RenderTransformOrigin="50%,50%">
                       <Panel.RenderTransform>

@@ -176,7 +176,9 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         CancellationToken cancellationToken)
     {
         Process? process;
-        var elevated = false;
+        // app.manifest 要求启动器以管理员身份运行，普通 CreateProcess 会让游戏继承该令牌，
+        // 这与官方 Games.exe 的启动链一致。SDK 被单独承载时仍保留 runas 回退。
+        var elevated = Environment.IsPrivilegedProcess;
 
         try
         {
