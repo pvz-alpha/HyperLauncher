@@ -51,9 +51,9 @@ public interface ISettingsService
     Task UpdateLauncherAsync(Func<LauncherSettings, LauncherSettings> update,
         CancellationToken cancellationToken = default);
     Task FlushAsync(CancellationToken cancellationToken = default);
-    GameSettings GetGame(string uuid);
+    GameSettings GetGame(string appCode);
     IObservable<GameSettings> GameChanged { get; }
-    Task UpdateGameAsync(string uuid, Func<GameSettings, GameSettings> update,
+    Task UpdateGameAsync(string appCode, Func<GameSettings, GameSettings> update,
         CancellationToken cancellationToken = default);
     Task LoadAsync(CancellationToken cancellationToken = default);
 }
@@ -113,14 +113,18 @@ public interface IGameRegistry
 {
     IObservable<IReadOnlyList<InstalledGame>> Installed { get; }
     IReadOnlyList<InstalledGame> Current { get; }
-    InstalledGame? Find(string uuid);
+    InstalledGame? Find(string appCode);
+    IReadOnlyList<InstalledGame> FindAll(string appCode);
+    Task<bool> SelectInstallationAsync(string appCode, string channelId,
+        CancellationToken cancellationToken = default);
     Task RefreshAsync(CancellationToken cancellationToken = default);
     Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default);
-    Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default);
+    Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default);
 }
 ```
 **实现要点：**
-- 从官方启动器安装目录探测已安装游戏
+- 从官方启动器安装目录探测已安装游戏，并按 appcode 聚合
+- 为同一 appcode 保留多个渠道安装，`Find` 返回当前活动路径，`FindAll` 返回全部路径
 - 支持多游戏（终末地、明日方舟、泡姆泡姆）
 - 游戏目录按只读证据源处理，不主动写入
 
@@ -151,7 +155,7 @@ public interface IGameInjectionService
 }
 ```
 
-`GameInjectionSettings` 位于 `GameSettings.Injection`，因此配置天然按游戏 UUID 隔离。`Enabled=false` 或 DLL 列表为空时
+`GameInjectionSettings` 位于 `GameSettings.Injection`，因此配置天然按游戏 appcode 隔离。`Enabled=false` 或 DLL 列表为空时
 直接返回成功，不打开目标进程；路径在 Win32 调用前规范化为绝对路径、限定 `.dll` 扩展名并检查文件存在。`RemoteThread`
 使用 `VirtualAllocEx`、`WriteProcessMemory`、`CreateRemoteThread` 和 `LoadLibraryW`；`ThreadContext` 使用
 `SuspendThread`/`GetThreadContext`/`SetThreadContext`，远程调用桩由 Iced 生成，限定 x64 `CONTEXT_FULL_AMD64`。
@@ -167,8 +171,8 @@ public interface IGameSelectionService
 {
     IObservable<Game?> Current { get; }
     Game? CurrentGame { get; }
-    Task SelectAsync(string uuid, CancellationToken cancellationToken = default);
-    Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default);
+    Task SelectAsync(string appCode, CancellationToken cancellationToken = default);
+    Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default);
 }
 ```
 **实现要点：**

@@ -153,7 +153,7 @@ public sealed class ChannelSwitchTests
             await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName), EncryptConfig(
                 "[Game]\nappcode=GzD1CpaWgmSq1wew\nchannel=2\nsub_channel=2\nversion=76.0.0\n"));
 
-            var game = new InstalledGame { Uuid = "arknights", InstallPath = root, Version = "76.0.0" };
+            var game = new InstalledGame { Uuid = "GzD1CpaWgmSq1wew", InstallPath = root, Version = "76.0.0" };
             var registry = new StubRegistry(game);
             var handler = new CaptureHandler();
             using var http = new HttpClient(handler);
@@ -161,9 +161,9 @@ public sealed class ChannelSwitchTests
                 http,
                 registry: registry,
                 bootstrap: new BootstrapContext { AppCode = GameChannel.Official.LauncherAppCode });
-            resolver.MapAppCode("arknights", "GzD1CpaWgmSq1wew");
+            resolver.MapAppCode("GzD1CpaWgmSq1wew", "GzD1CpaWgmSq1wew");
 
-            var version = await resolver.GetLatestAsync("arknights");
+            var version = await resolver.GetLatestAsync("GzD1CpaWgmSq1wew");
 
             Assert.NotNull(version);
             using var body = JsonDocument.Parse(handler.LastBody);

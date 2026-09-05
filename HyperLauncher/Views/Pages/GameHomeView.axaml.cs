@@ -51,6 +51,12 @@ public partial class GameHomeView : UserControl
     {
         base.OnAttachedToVisualTree(e);
 
+        // Popup 脱离主视觉树后不再依赖 namescope/DataContext 绑定，避免打开浮窗时产生绑定警告。
+        PreDownloadProgressPopup.PlacementTarget = PreDownloadButton;
+        MainDownloadProgressPopup.PlacementTarget = MainActionButton;
+        PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
+        MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
+
         var topLevel = TopLevel.GetTopLevel(this);
         var renderScaling = topLevel is null
             ? Signal.Emit(1d)
@@ -224,12 +230,14 @@ public partial class GameHomeView : UserControl
     private void SetMainDownloadHover(bool hovered)
     {
         _mainActionHovered = hovered;
+        MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
         UpdateProgressPopup(MainDownloadProgressPopup, hovered, _model.Action.MainDownloadCard);
     }
 
     private void SetPreDownloadHover(bool hovered)
     {
         _preDownloadHovered = hovered;
+        PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(PreDownloadProgressPopup, hovered, _model.Action.PreDownloadButton.Card);
     }
 
@@ -238,6 +246,8 @@ public partial class GameHomeView : UserControl
 
     private void RefreshDownloadPopups()
     {
+        MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
+        PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(MainDownloadProgressPopup, _mainActionHovered, _model.Action.MainDownloadCard);
         UpdateProgressPopup(PreDownloadProgressPopup, _preDownloadHovered, _model.Action.PreDownloadButton.Card);
     }

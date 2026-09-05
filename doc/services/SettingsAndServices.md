@@ -15,14 +15,14 @@ public interface ISettingsService
     IObservable<LauncherSettings> LauncherChanged { get; }
     Task UpdateLauncherAsync(Func<LauncherSettings, LauncherSettings> update, CancellationToken cancellationToken = default);
     Task FlushAsync(CancellationToken cancellationToken = default);
-    GameSettings GetGame(string uuid);
+    GameSettings GetGame(string appCode);
     IObservable<GameSettings> GameChanged { get; }
-    Task UpdateGameAsync(string uuid, Func<GameSettings, GameSettings> update, CancellationToken cancellationToken = default);
+    Task UpdateGameAsync(string appCode, Func<GameSettings, GameSettings> update, CancellationToken cancellationToken = default);
     Task LoadAsync(CancellationToken cancellationToken = default);
 }
 ```
-实际接口还提供 `FlushAsync`、`GetGame`、`GameChanged` 和 `LoadAsync`。`GetGame` 是同步快照读取，游戏设置按 UUID 保存，
-不要把 AppCode 当作设置主键；AppCode 只用于访问官方接口。
+实际接口还提供 `FlushAsync`、`GetGame`、`GameChanged` 和 `LoadAsync`。`GetGame` 是同步快照读取，游戏设置按官方
+`appcode` 保存。渠道实例的 `channel/sub_channel` 和所选安装路径属于安装选择状态，不会生成额外游戏条目。
 
 ## 实现
 
@@ -76,8 +76,8 @@ public record GameSettings
 - LaunchArguments 对三款游戏都有效
 - AutoUpdate 暂无生产消费者，仅用于设置兼容
 
-渠道切换实际写入游戏目录的加密 `config.ini`，不是 `settings.json` 中的 `ServerId`；`ServerId` 只作为兼容性设置字段，
-不能用它判断硬盘上当前渠道。启动时由 `GameConfigReader` 读取 `config.ini` 的 `channel/sub_channel`。
+渠道切换实际写入游戏目录的加密 `config.ini`，不是 `settings.json` 中的 `ServerId`。当同一 appcode 下存在多个渠道安装时，
+`ServerId` 记录用户选择的活动安装，硬盘上的实际渠道仍以活动路径的 `config.ini` 为准。
 
 ## 持久化
 

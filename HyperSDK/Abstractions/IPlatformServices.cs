@@ -6,7 +6,7 @@ namespace HyperSDK.Abstractions;
 public interface IGameProcessLauncher
 {
 
-    /// <summary>当前正在运行的游戏 UUID 集合变化流。</summary>
+    /// <summary>当前正在运行的游戏 appcode 集合变化流。</summary>
     IObservable<IReadOnlySet<string>> Running { get; }
 
     /// <summary>判断指定游戏是否正在运行。</summary>

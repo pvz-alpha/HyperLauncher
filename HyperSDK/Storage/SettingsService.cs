@@ -22,7 +22,7 @@ public sealed class SettingsService : ISettingsService, IDisposable
     private readonly StateSignal<LauncherSettings> _launcher = new(new LauncherSettings());
     private readonly Signal<GameSettings> _gameChanged = new();
     private readonly IObservable<GameSettings> _gameChangedReplayed;
-    private readonly Dictionary<string, GameSettings> _games = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, GameSettings> _games = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _flushTimer;
 
     private readonly string _dataDirectory;
@@ -151,7 +151,6 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
         LauncherSettings launcher;
         GameSettings[] games;
-
         lock (_gate)
         {
             _launcherValue = document.Launcher ?? new LauncherSettings();

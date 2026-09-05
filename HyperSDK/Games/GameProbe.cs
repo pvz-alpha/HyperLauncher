@@ -34,6 +34,13 @@ public sealed record DetectedInstall
     public string? Version => State?.Version ?? Config?.Version;
 
     public long? RecordedSize { get; init; }
+
+    public string? ChannelId => GameChannelId(Config?.Channel, Config?.SubChannel);
+
+    public static string? GameChannelId(string? channel, string? subChannel) =>
+        string.IsNullOrWhiteSpace(channel) || string.IsNullOrWhiteSpace(subChannel)
+            ? null
+            : $"{channel.Trim()}:{subChannel.Trim()}";
 }
 
 public static class GameProbe
@@ -66,10 +73,12 @@ public static class GameProbe
 
         if (product is null && state is null && config is null) return null;
 
+        // appcode 是跨渠道的游戏身份；config.ini 中的 uuid 只是当前渠道派生值。
         var appCode =
+            KnownGames.ByIdentifier(config?.AppCode)?.AppCode ??
+            Trimmed(config?.AppCode) ??
             KnownGames.ByProductName(product)?.AppCode ??
             ResolveAppCodeFromState(state) ??
-            KnownGames.ByIdentifier(config?.AppCode)?.AppCode ??
             product?.ToLowerInvariant();
 
         return new DetectedInstall
@@ -95,10 +104,19 @@ public static class GameProbe
     {
         if (config?.Entry is { Length: > 0 } entry)
         {
-
-            var candidate = Path.GetFullPath(Path.Combine(root, entry));
-            if (candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase) && DurableFile.Exists(candidate))
-                return candidate;
+            try
+            {
+                var candidate = Path.GetFullPath(Path.Combine(root, entry));
+                var rootWithSeparator = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                if ((string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase) ||
+                     candidate.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)) &&
+                    DurableFile.Exists(candidate))
+                    return candidate;
+            }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+            catch (PathTooLongException) { }
         }
 
         return product is null ? null : ExecutablePath(root, product);
@@ -136,4 +154,7 @@ public static class GameProbe
 
     private static string? ResolveAppCodeFromState(InstallStateDocument? state) =>
         KnownGames.ByIdentifier(state?.GameId)?.AppCode;
+
+    private static string? Trimmed(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

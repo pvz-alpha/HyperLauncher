@@ -499,11 +499,11 @@
               </Button>
             </Border>
             <Popup Name="PreDownloadProgressPopup"
-                   PlacementTarget="{Binding #PreDownloadButton}"
                    Placement="Top"
                    VerticalOffset="-12"
                    IsLightDismissEnabled="False">
-              <controls:DownloadProgressCard DataContext="{Binding Action.PreDownloadButton.Card}" />
+              <controls:DownloadProgressCard Name="PreDownloadProgressCard"
+                                              DataContext="{Binding Action.PreDownloadButton.Card}" />
             </Popup>
           </Panel>
 
@@ -527,11 +527,12 @@
                                           PrimaryPointerEntered="OnMainActionPointerEntered"
                                           PrimaryPointerExited="OnMainActionPointerExited" />
             <Popup Name="MainDownloadProgressPopup"
-                   PlacementTarget="{Binding #MainActionButton}"
                    Placement="Top"
+                   HorizontalOffset="-56"
                    VerticalOffset="-4"
                    IsLightDismissEnabled="False">
-              <controls:DownloadProgressCard DataContext="{Binding Action.MainDownloadCard}" />
+              <controls:DownloadProgressCard Name="MainDownloadProgressCard"
+                                              DataContext="{Binding Action.MainDownloadCard}" />
             </Popup>
           </Panel>
         </StackPanel>

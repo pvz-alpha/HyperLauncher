@@ -61,7 +61,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private readonly ITelemetry? _telemetry;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, string> _appCodes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _appCodes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, GameBuild> _builds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<GameBuild?>> _inFlight = new(StringComparer.Ordinal);
 
@@ -94,11 +94,13 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
         ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
 
-        lock (_gate) _appCodes[uuid] = appCode.Trim();
+        var key = CanonicalAppCode(uuid);
+        lock (_gate) _appCodes[key] = appCode.Trim();
     }
 
     public void Invalidate(string uuid)
     {
+        uuid = CanonicalAppCode(uuid);
         lock (_gate)
         {
             var prefix = uuid + '\0';
@@ -112,6 +114,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     {
         if (string.IsNullOrWhiteSpace(uuid)) return null;
 
+        uuid = CanonicalAppCode(uuid);
+
         var build = await GetBuildAsync(uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
         return build is null ? null : ToVersionInfo(build);
     }
@@ -122,6 +126,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         bool forceRefresh = false)
     {
         if (string.IsNullOrWhiteSpace(uuid)) return null;
+
+        uuid = CanonicalAppCode(uuid);
 
         var build = await GetBuildAsync(uuid, forceRefresh, cancellationToken).ConfigureAwait(false);
         if (build?.Response.PrePatch is not { } pre) return null;
@@ -161,7 +167,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         ArgumentNullException.ThrowIfNull(version);
 
         var url = CdnUrlBuilder.Combine(version.FileUrlPrefix, GameFilesName);
-        var cacheKey = url.AbsoluteUri;
+        // 不同渠道可能复用同一路径；活动安装路径必须参与身份，避免沿用另一渠道的清单。
+        var installPath = _registry?.Find(version.Uuid)?.InstallPath ?? "";
+        var cacheKey = version.Uuid + '\0' + installPath + '\0' + url.AbsoluteUri;
 
         lock (_gate)
         {
@@ -226,18 +234,23 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
     public string? AppCodeFor(string uuid)
     {
+        uuid = CanonicalAppCode(uuid);
         lock (_gate)
         {
             if (_appCodes.TryGetValue(uuid, out var pinned)) return pinned;
         }
 
-        return Trimmed(_catalog?.Find(uuid)?.AppCode);
+        var game = _catalog?.Find(uuid);
+        return Trimmed(game?.AppCode) ?? Trimmed(game?.Uuid);
     }
 
     private Task<GameBuild?> GetBuildAsync(string uuid, bool forceRefresh, CancellationToken cancellationToken)
     {
-        var installedVersion = Trimmed(_registry?.Find(uuid)?.Version) ?? "";
-        var cacheKey = uuid + '\0' + installedVersion;
+        var canonical = CanonicalAppCode(uuid);
+        var installed = _registry?.Find(canonical) ?? _registry?.Find(uuid);
+        var installedVersion = Trimmed(installed?.Version) ?? "";
+        // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
+        var cacheKey = canonical + '\0' + installedVersion + '\0' + installed?.InstallPath;
         Task<GameBuild?> pending;
 
         lock (_gate)
@@ -251,7 +264,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
             if (_inFlight.TryGetValue(cacheKey, out var running)) return running;
 
-            pending = FetchBuildAsync(uuid, installedVersion, cacheKey, cancellationToken);
+            pending = FetchBuildAsync(canonical, installedVersion, cacheKey, cancellationToken);
             _inFlight[cacheKey] = pending;
         }
 
@@ -377,7 +390,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     {
         var options = _options;
         var bootstrap = _bootstrap;
-        var installRoot = _registry?.Find(uuid)?.InstallPath;
+        var install = _registry?.Find(uuid) ?? _registry?.Find(KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid);
+        var installRoot = install?.InstallPath;
         if (string.IsNullOrWhiteSpace(installRoot)) return new RequestContext(options, bootstrap);
 
         var config = await GameConfigReader.TryReadAsync(installRoot, cancellationToken).ConfigureAwait(false);
@@ -623,6 +637,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         return candidate.ToLowerInvariant();
     }
+
+    private static string CanonicalAppCode(string value) =>
+        KnownGames.ByIdentifier(value)?.AppCode ?? value.Trim();
 
     private static bool TryHttpUri(
         string? value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)

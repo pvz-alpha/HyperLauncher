@@ -73,7 +73,7 @@ public interface IContentService
 
 ## 游戏内容请求
 
-`LiveGameContentResolver` 为每个游戏保存 UUID、AppCode、安装版本和请求上下文。请求体中的 `version` 必须是本地已安装
+`LiveGameContentResolver` 以 appcode 为游戏键保存安装版本和请求上下文。请求体中的 `version` 必须是本地已安装
 版本；为空时服务端通常只返回完整包，不返回正式 patch。渠道配置来自加密 `config.ini`，并覆盖默认的 `channel/sub_channel`。
 响应中的 `pkg.file_path` 用于完整清单和完整文件 CDN，`patch.url` 是正式普通 ZIP，`patch.patches[]` 是可供预下载复用的
 加密分卷，`cd_key` 只在正式期发布并用于解密这些缓存，patch/verify 元数据也在 `patch` 中；`pre_patch` 保存无密码预下载

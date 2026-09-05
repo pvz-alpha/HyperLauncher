@@ -77,7 +77,7 @@ Orchestration 只组合这些服务的状态并提供主按钮/预下载状态�
 
 ## 版本和渠道身份
 
-更新请求必须绑定游戏 UUID、AppCode、channel/sub_channel、源版本和目标版本。预下载只缓存无密码的 AES 分卷；正式更新
+更新请求必须绑定游戏 AppCode、channel/sub_channel、源版本和目标版本。预下载只缓存无密码的 AES 分卷；正式更新
 在获得 `cd_key` 且缓存完整匹配时才解密它们，否则下载 `patch.url` 的普通 ZIP。渠道切换使用当前和目标清单比较，不把
 `settings.json` 的兼容字段当成硬盘当前渠道。
 

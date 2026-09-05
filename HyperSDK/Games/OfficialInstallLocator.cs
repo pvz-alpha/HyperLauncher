@@ -70,11 +70,9 @@ public static class OfficialInstallLocator
         foreach (var guess in DefaultLocations())
             Add(roots, guess);
 
-        if (roots.Count == 0)
-        {
-            foreach (var found in ScanUninstallEntries())
-                Add(roots, found);
-        }
+        // 主启动器存在时也必须扫描卸载项；独立哔哩哔哩等渠道启动器通常只在这里登记。
+        foreach (var found in ScanUninstallEntries())
+            Add(roots, found);
 
         return roots;
     }

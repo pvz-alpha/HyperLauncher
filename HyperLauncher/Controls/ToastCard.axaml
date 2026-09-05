@@ -23,7 +23,7 @@
     <Grid ColumnDefinitions="3,*">
 
       <Border Grid.Column="0"
-              Background="{Binding Kind, Converter={x:Static controls:ToastVisuals.Accent}}" />
+              Background="{Binding AccentBrush}" />
 
       <StackPanel Grid.Column="1"
                   Margin="{StaticResource HlInset12}"
@@ -36,7 +36,7 @@
                      Margin="0,1,0,0"
                      FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                      FontSize="{StaticResource HlIconSizeMedium}"
-                     Foreground="{Binding Kind, Converter={x:Static controls:ToastVisuals.Accent}}"
+                     Foreground="{Binding AccentBrush}"
                      Text="{Binding Kind, Converter={x:Static controls:ToastVisuals.Glyph}}" />
 
           <TextBlock Grid.Column="1"
@@ -58,7 +58,7 @@
             <TextBlock Theme="{StaticResource HlTextMicro}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
-                       Foreground="{Binding Kind, Converter={x:Static controls:ToastVisuals.Accent}}"
+                       Foreground="{Binding AccentBrush}"
                        Text="{Binding CountBadge}" />
           </Border>
         </Grid>
@@ -68,7 +68,7 @@
           <Border HorizontalAlignment="Left"
                   Width="{Binding LifetimeWidth}"
                   CornerRadius="1"
-                  Background="{Binding Kind, Converter={x:Static controls:ToastVisuals.Accent}}" />
+                  Background="{Binding AccentBrush}" />
         </Panel>
 
       </StackPanel>

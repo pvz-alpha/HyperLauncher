@@ -659,6 +659,27 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         this.RaisePropertyChanged(nameof(CanSwitchChannel));
         try
         {
+            // 同一 appcode 已存在目标渠道安装时只切换启动目标，不改写任何安装文件。
+            var installedTarget = _installed?.Installations.FirstOrDefault(item =>
+                string.Equals(item.ChannelId, selected.Channel.Id, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(item.ChannelId,
+                    $"{selected.Channel.Channel}:{selected.Channel.SubChannel}",
+                    StringComparison.OrdinalIgnoreCase));
+            if (installedTarget is not null)
+            {
+                if (!await _registry
+                        .SelectInstallationAsync(_uuid, selected.Channel.Id)
+                        .ConfigureAwait(true))
+                    throw new ChannelSwitchException("The selected channel installation is unavailable.");
+
+                _toasts.Show(
+                    Fill("gamesetting.channel.success", ChannelName(selected.Channel)),
+                    ToastKind.Success);
+                Reload();
+                await RefreshChannelAsync().ConfigureAwait(true);
+                return;
+            }
+
             // 渠道规划和切换会处理数万条清单路径，不能让首次同步准备工作占用 UI 调度线程。
             var plan = await Task.Run(
                 () => _channels.PlanAsync(_uuid, selected.Channel)).ConfigureAwait(true);

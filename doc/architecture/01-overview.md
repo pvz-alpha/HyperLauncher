@@ -81,7 +81,7 @@ HyperLauncher.slnx
 Avalonia，因此下载、清单、补丁、会话和设置都能在无窗口环境中测试。`HyperSDK.Tests` 使用临时目录和本地 HTTP handler，
 不需要启动官方启动器，也不应写入官方游戏目录。
 
-一次更新由三类身份共同约束：游戏 UUID 决定目录和服务状态，`AppCode/channel/sub_channel` 决定官方接口上下文，源版本
+一次更新由三类身份共同约束：游戏 `appcode` 决定业务条目和服务状态，`channel/sub_channel` 决定官方接口上下文，源版本
 和目标版本决定分卷、预下载缓存和补丁清单是否可复用。缺少任一身份时宁可回退到完整文件或拒绝操作，也不能混用不同版本
 的 CDN URL。
 

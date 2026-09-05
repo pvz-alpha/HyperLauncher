@@ -215,7 +215,7 @@ FFmpeg 解码线程只负责读取和转换帧，控件使用双缓冲和 UI 线
 
 `GameRegistry` 合并内置三款游戏目录、官方启动器安装探测和运行状态。`GameConfigIni` 只承担识别已安装渠道；`GameProcessLauncher` 按 `KnownGames` 的能力构造启动参数。渲染模式能力只有终末地开启，但三款游戏都支持自定义 `LaunchArguments`。
 
-启动器还可以在进程启动后执行用户配置的 DLL 注入。`GameSettings.Injection` 随游戏 UUID 保存在 `settings.json`，设置页只允许选择绝对 `.dll` 文件并去重，桌面快捷方式不复制这项行为。`WindowsGameInjectionService` 使用 CsWin32 生成的 `OpenProcess`、远程内存、线程和上下文 API：RemoteThread 将路径写入目标进程后调用 `LoadLibraryW`；ThreadContext 枚举目标线程，保存 `CONTEXT_FULL_AMD64`，把 Iced 生成的 x64 桩设置为新的 `RIP`，桩调用 `LoadLibraryExW` 并写回完成标志，随后暂停线程、恢复原始上下文并释放远程内存。两种方法均按配置顺序逐项执行，任一项失败都会返回索引和 Win32 错误码。`GameProcessLauncher` 只有在全部注入成功后才把进程加入运行记录，失败时终止刚创建的进程。实现只支持 Windows x64，并未对官方游戏目录进行自动注入测试；权限不足、受保护进程和目标进程架构不匹配会被报告为启动失败。
+启动器还可以在进程启动后执行用户配置的 DLL 注入。`GameSettings.Injection` 随游戏 appcode 保存在 `settings.json`，设置页只允许选择绝对 `.dll` 文件并去重，桌面快捷方式不复制这项行为。`WindowsGameInjectionService` 使用 CsWin32 生成的 `OpenProcess`、远程内存、线程和上下文 API：RemoteThread 将路径写入目标进程后调用 `LoadLibraryW`；ThreadContext 枚举目标线程，保存 `CONTEXT_FULL_AMD64`，把 Iced 生成的 x64 桩设置为新的 `RIP`，桩调用 `LoadLibraryExW` 并写回完成标志，随后暂停线程、恢复原始上下文并释放远程内存。两种方法均按配置顺序逐项执行，任一项失败都会返回索引和 Win32 错误码。`GameProcessLauncher` 只有在全部注入成功后才把进程加入运行记录，失败时终止刚创建的进程。实现只支持 Windows x64；权限不足、受保护进程和目标进程架构不匹配会被报告为启动失败。
 
 ## 9. 测试与剩余风险
 

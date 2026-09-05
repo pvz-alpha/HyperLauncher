@@ -128,7 +128,7 @@ public sealed class DownloadSession
 ## 接口
 
 `GameInstaller.VerifyAsync` 接收 `VerifyRequest`，返回 `VerificationReport`，可通过 `IProgress<InstallProgress>` 报告
-`GameCompleteCheck` 阶段。编排层的 `IIntegrityService` 再将它包装成面向 UUID 的 `IntegrityReport`，供主按钮和结果对话框使用。
+`GameCompleteCheck` 阶段。编排层的 `IIntegrityService` 再将它包装成面向 appcode 的 `IntegrityReport`，供主按钮和结果对话框使用。
 ## GameInstaller
 
 - 清单解析：从 IGameContentResolver 获取目标文件清单

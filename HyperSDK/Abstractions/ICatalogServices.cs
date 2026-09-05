@@ -15,7 +15,7 @@ public interface IGameCatalogService
     /// <summary>刷新游戏目录来源。</summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>按 UUID 查找游戏。</summary>
+    /// <summary>按跨渠道稳定的 appcode 查找游戏。</summary>
     Game? Find(string uuid);
 }
 
@@ -28,8 +28,16 @@ public interface IGameRegistry
     /// <summary>获取当前已安装游戏快照。</summary>
     IReadOnlyList<InstalledGame> Current { get; }
 
-    /// <summary>按 UUID 查找已安装游戏。</summary>
+    /// <summary>按跨渠道稳定的 appcode 查找当前选中的已安装游戏。</summary>
     InstalledGame? Find(string uuid);
+
+    /// <summary>获取同一 appcode 下探测到的全部渠道安装。</summary>
+    IReadOnlyList<InstalledGame> FindAll(string uuid) =>
+        Find(uuid) is { } game ? [game] : [];
+
+    /// <summary>将指定渠道安装设为当前启动目标。</summary>
+    Task<bool> SelectInstallationAsync(string uuid, string channelId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 
     /// <summary>重新扫描本机游戏安装。</summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
@@ -45,6 +53,9 @@ public sealed record InstalledGame
 {
     public string Uuid { get; init; } = "";
 
+    /// <summary>跨渠道稳定的官方游戏标识；Uuid 保留为现有 API 的兼容名称。</summary>
+    public string AppCode => Uuid;
+
     public string InstallPath { get; init; } = "";
 
     public string? Version { get; init; }
@@ -56,6 +67,38 @@ public sealed record InstalledGame
     public DateTimeOffset? InstalledAt { get; init; }
 
     public bool NeedsRepair { get; init; }
+
+    /// <summary>同一 appcode 下的全部安装；当前记录自身是按选择规则确定的活动安装。</summary>
+    public IReadOnlyList<GameInstallation> Installations { get; init; } = [];
+
+    public string? ChannelId { get; init; }
+
+    public string? Channel { get; init; }
+
+    public string? SubChannel { get; init; }
+}
+
+public sealed record GameInstallation
+{
+    public string AppCode { get; init; } = "";
+
+    public string InstallPath { get; init; } = "";
+
+    public string? Version { get; init; }
+
+    public string? ExecutablePath { get; init; }
+
+    public long SizeOnDisk { get; init; }
+
+    public DateTimeOffset? InstalledAt { get; init; }
+
+    public bool NeedsRepair { get; init; }
+
+    public string? ChannelId { get; init; }
+
+    public string? Channel { get; init; }
+
+    public string? SubChannel { get; init; }
 }
 
 /// <summary>维护当前游戏选择和用户定义的游戏顺序。</summary>
@@ -68,9 +111,9 @@ public interface IGameSelectionService
     /// <summary>获取当前选择的游戏。</summary>
     Game? CurrentGame { get; }
 
-    /// <summary>切换到指定 UUID 的游戏。</summary>
+    /// <summary>切换到指定 appcode 的游戏。</summary>
     Task SelectAsync(string uuid, CancellationToken cancellationToken = default);
 
-    /// <summary>持久化游戏 UUID 的显示顺序。</summary>
+    /// <summary>持久化游戏 appcode 的显示顺序。</summary>
     Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default);
 }

@@ -8,21 +8,27 @@
              x:DataType="controls:ToastHostViewModel"
              x:CompileBindings="True">
 
-  <UserControl.Styles>
-    <StyleInclude Source="avares://HyperLauncher/Themes/Controls/Toast.axaml" />
-  </UserControl.Styles>
+  <Panel Name="ToastRoot"
+         HorizontalAlignment="Center"
+         VerticalAlignment="Top"
+         Margin="0,16,0,0"
+         ZIndex="1000">
+    <Panel.Styles>
+      <StyleInclude Source="avares://HyperLauncher/Themes/Controls/Toast.axaml" />
+    </Panel.Styles>
 
-  <ItemsControl ItemsSource="{Binding Toasts}" Margin="0,16,0,0">
-    <ItemsControl.ItemsPanel>
-      <ItemsPanelTemplate>
-        <StackPanel Orientation="Vertical" Spacing="{StaticResource HlSpacing8}" />
-      </ItemsPanelTemplate>
-    </ItemsControl.ItemsPanel>
-    <ItemsControl.ItemTemplate>
-      <DataTemplate x:DataType="controls:ToastEntry">
-        <controls:ToastCard />
-      </DataTemplate>
-    </ItemsControl.ItemTemplate>
-  </ItemsControl>
+    <ItemsControl ItemsSource="{Binding Toasts}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Vertical" Spacing="{StaticResource HlSpacing8}" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="controls:ToastEntry">
+          <controls:ToastCard />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </Panel>
 
 </UserControl>

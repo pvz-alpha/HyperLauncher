@@ -23,7 +23,7 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
     [
         new Game
         {
-            Uuid = "arknights",
+            Uuid = "GzD1CpaWgmSq1wew",
             AppCode = "GzD1CpaWgmSq1wew",
             GameName = "Arknights",
             DisplayName = "明日方舟",
@@ -33,7 +33,7 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
         },
         new Game
         {
-            Uuid = "endfield",
+            Uuid = "6LL0KJuqHBVz33WK",
             AppCode = "6LL0KJuqHBVz33WK",
             GameName = "Endfield",
             DisplayName = "明日方舟：终末地",
@@ -43,7 +43,7 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
         },
         new Game
         {
-            Uuid = "popucom",
+            Uuid = "Vp2jukCCSUGztqli",
             AppCode = "Vp2jukCCSUGztqli",
             GameName = "POPUCOM",
             DisplayName = "泡姆泡姆",
@@ -69,7 +69,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
     private readonly StateSignal<IReadOnlyList<Game>> _games;
     private readonly Lock _gate = new();
 
-    private readonly Dictionary<string, LiveState> _live = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LiveState> _live = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<Game> _offered;
 
@@ -101,9 +101,11 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
     public Game? Find(string uuid)
     {
+        var appCode = KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid;
         foreach (var game in _games.Value)
         {
-            if (string.Equals(game.Uuid, uuid, StringComparison.Ordinal)) return game;
+            if (string.Equals(game.Uuid, appCode, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(game.AppCode, appCode, StringComparison.OrdinalIgnoreCase)) return game;
         }
 
         return null;
@@ -128,7 +130,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
         if (fetched is null || fetched.Count == 0) return;
 
-        lock (_gate) _offered = fetched;
+        lock (_gate) _offered = NormalizeCatalog(fetched);
 
         await SaveCacheAsync(fetched, cancellationToken).ConfigureAwait(false);
         Republish();
@@ -137,6 +139,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
     public void ReportGameState(string uuid, GameState state, DownloadState? download, bool isPreDownload = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        uuid = KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid.Trim();
 
         lock (_gate)
         {
@@ -163,15 +166,17 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         lock (_gate)
         {
             offered = _offered;
-            live = new Dictionary<string, LiveState>(_live, StringComparer.Ordinal);
+            live = new Dictionary<string, LiveState>(_live, StringComparer.OrdinalIgnoreCase);
         }
 
         var merged = new List<Game>(offered.Count);
 
         foreach (var game in offered)
         {
-            var installed = _registry.Find(game.Uuid);
-            var hasLive = live.TryGetValue(game.Uuid, out var reading);
+            var appCode = CanonicalAppCode(game.AppCode, game.Uuid);
+            if (appCode is null) continue;
+            var installed = _registry.Find(appCode);
+            var hasLive = live.TryGetValue(appCode, out var reading);
 
             var state = hasLive
                 ? reading.State
@@ -179,6 +184,8 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
             merged.Add(game with
             {
+                Uuid = appCode,
+                AppCode = appCode,
                 State = state,
                 DownloadState = hasLive ? reading.Download : null,
                 IsPreDownload = hasLive && reading.IsPreDownload ? true : null,
@@ -193,7 +200,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         var order = _settings?.Launcher.GameOrder;
         if (order is not { Count: > 0 }) return games;
 
-        var rank = new Dictionary<string, int>(order.Count, StringComparer.Ordinal);
+        var rank = new Dictionary<string, int>(order.Count, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
 
         return [.. games
@@ -202,18 +209,6 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             .ThenBy(entry => entry.index)
             .Select(entry => entry.game)];
     }
-
-    //private static IReadOnlyList<Game> NormalizeIdentities(IReadOnlyList<Game> games)
-    //{
-    //    var normalized = new List<Game>(games.Count);
-    //    foreach (var game in games)
-    //    {
-    //        var known = KnownGames.ByUuid(game.Uuid);
-    //        normalized.Add(known is null ? game : game with { AppCode = known.AppCode });
-    //    }
-
-    //    return normalized;
-    //}
 
     private static string? CachePathFor(BootstrapContext? bootstrap) =>
         bootstrap?.DataDirectory is { Length: > 0 } dir
@@ -230,7 +225,8 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             if (bytes.Length == 0) return null;
 
             var games = JsonSerializer.Deserialize(bytes, HyperSdkJsonContext.Default.IReadOnlyListGame);
-            return games is { Count: > 0 } ? games : null;
+            var normalized = games is null ? [] : NormalizeCatalog(games);
+            return normalized.Count > 0 ? normalized : null;
         }
         catch (JsonException) { return null; }
         catch (IOException) { return null; }
@@ -244,8 +240,9 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         try
         {
 
-            var clean = new List<Game>(games.Count);
-            foreach (var game in games) clean.Add(game with { DownloadState = null, IsPreDownload = null });
+            var clean = NormalizeCatalog(games)
+                .Select(static game => game with { DownloadState = null, IsPreDownload = null })
+                .ToList();
 
             var bytes = JsonSerializer.SerializeToUtf8Bytes(
                 (IReadOnlyList<Game>)clean, HyperSdkJsonContext.Default.IReadOnlyListGame);
@@ -254,6 +251,35 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    private static IReadOnlyList<Game> NormalizeCatalog(IReadOnlyList<Game> games)
+    {
+        var result = new List<Game>(games.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in games)
+        {
+            var appCode = CanonicalAppCode(game.AppCode, game.Uuid);
+            if (appCode is null || !seen.Add(appCode)) continue;
+            result.Add(game with { Uuid = appCode, AppCode = appCode });
+        }
+        return result;
+    }
+
+    private static string? CanonicalAppCode(string? appCode, string? uuid)
+    {
+        var candidate = FirstNonEmpty(appCode, uuid);
+        return candidate is null ? null : KnownGames.ByIdentifier(candidate)?.AppCode ?? candidate;
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) return value.Trim();
+        }
+
+        return null;
     }
 
     public void Dispose()

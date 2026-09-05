@@ -80,7 +80,7 @@ GameActionService 协调游戏安装和更新：
 ## 主按钮状态合成
 
 `GameActionService` 负责安装、更新、修复、完整性检查和启动任务；`PreDownloadService` 负责独立的官方预下载任务。
-`PrimaryActionViewModel` 订阅两者的状态和进度，按当前 UUID 过滤后计算按钮状态。任务状态为 `Running` 时主按钮不能启动
+`PrimaryActionViewModel` 订阅两者的状态和进度，按当前 appcode 过滤后计算按钮状态。任务状态为 `Running` 时主按钮不能启动
 游戏，菜单仅提供暂停/恢复/取消等当前操作；切换游戏时旧任务仍可在后台继续，但不会污染新游戏的按钮或浮窗。
 
 ## 进度与浮窗

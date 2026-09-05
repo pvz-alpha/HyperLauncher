@@ -21,7 +21,7 @@
                    Foreground="{DynamicResource HlTextPrimaryBrush}"
                    TextTrimming="CharacterEllipsis" />
         <TextBlock Text="{Binding Subtitle}"
-                   IsVisible="{Binding !!Subtitle}"
+                   IsVisible="{Binding HasSubtitle}"
                    FontSize="12"
                    Foreground="{DynamicResource HlTextDisabledBrush}"
                    TextTrimming="CharacterEllipsis" />

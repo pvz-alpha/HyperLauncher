@@ -1,6 +1,7 @@
 # 游戏系统
 
-> 核对日期：2026-09-02。实际模型是 `InstalledGame`，安装路径和版本来自注册表探测、加密 `config.ini` 或 HyperLauncher
+> 核对日期：2026-09-05。实际模型是 `InstalledGame`，业务唯一键为官方 `appcode`；同 appcode 的多个安装保存在
+> `InstalledGame.Installations`，安装路径和版本来自注册表探测、加密 `config.ini` 或 HyperLauncher
 > 状态文件；下文的旧接口片段只表达职责，不应直接复制到生产代码。
 
 ## 概述
@@ -14,10 +15,13 @@ public interface IGameRegistry
 {
     IObservable<IReadOnlyList<InstalledGame>> Installed { get; }
     IReadOnlyList<InstalledGame> Current { get; }
-    InstalledGame? Find(string uuid);
+    InstalledGame? Find(string appCode);
+    IReadOnlyList<InstalledGame> FindAll(string appCode);
+    Task<bool> SelectInstallationAsync(string appCode, string channelId,
+        CancellationToken cancellationToken = default);
     Task RefreshAsync(CancellationToken cancellationToken = default);
     Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default);
-    Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default);
+    Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default);
 }
 ```
 **实现：**
@@ -58,8 +62,8 @@ public interface IGameSelectionService
 {
     IObservable<Game?> Current { get; }
     Game? CurrentGame { get; }
-    Task SelectAsync(string uuid, CancellationToken cancellationToken = default);
-    Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default);
+    Task SelectAsync(string appCode, CancellationToken cancellationToken = default);
+    Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default);
 }
 ```
 **实现：**
@@ -70,7 +74,7 @@ public interface IGameSelectionService
 
 ## 渠道切换
 
-三款游戏均已接入渠道切换（官服 ↔ 哔哩哔哩服）：
+三款游戏均已接入渠道切换（官服 ↔ 哔哩哔哩服），游戏条目按 appcode 聚合：
 
 - 先读取加密 config.ini 识别当前渠道
 - 目标只使用代码内置的官方服（1/1）和哔哩哔哩服（2/2）
@@ -78,6 +82,9 @@ public interface IGameSelectionService
 - 切换执行：比较 API 清单的 Size/Md5 → 下载差异文件 → 校验 → 事务替换
 - 主按钮显示进度和阶段文字
 - 切换进行时禁止启动游戏
+
+注册表会为同一 appcode 保留多个绝对安装路径及其 `channel/sub_channel`。设置页选择已安装渠道时只更新活动安装路径，
+不会执行文件差异替换；目标渠道没有独立安装时，才调用 `ChannelSwitchService` 原地修改当前目录。
 
 渠道切换不会修改注册表。它只读取安装目录 `config.ini` 识别 `channel/sub_channel`，用代码内置的 `1/1` 与 `2/2`
 请求上下文，比较目标清单的 `Size/Md5` 并通过安装事务替换差异。成功后才写入新的游戏配置；目标清单获取失败时不生成

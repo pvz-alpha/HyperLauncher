@@ -41,8 +41,69 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     public IReadOnlyList<InstalledGame> Current => _installed.Value;
 
-    public InstalledGame? Find(string uuid) =>
-        _installed.Value.FirstOrDefault(g => string.Equals(g.Uuid, uuid, StringComparison.Ordinal));
+    public InstalledGame? Find(string uuid)
+    {
+        var key = CanonicalAppCode(uuid);
+        return _installed.Value.FirstOrDefault(g => string.Equals(g.Uuid, key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public IReadOnlyList<InstalledGame> FindAll(string uuid)
+    {
+        var selected = Find(uuid);
+        if (selected is null) return [];
+
+        return selected.Installations.Count == 0
+            ? [selected]
+            : [.. selected.Installations.Select(ToInstalledGame)];
+    }
+
+    public async Task<bool> SelectInstallationAsync(
+        string uuid, string channelId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelId);
+
+        var selected = Find(uuid);
+        var variant = selected?.Installations.FirstOrDefault(item =>
+            string.Equals(item.ChannelId, channelId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.ChannelId, ChannelKey(channelId), StringComparison.OrdinalIgnoreCase));
+        if (selected is null || variant is null) return false;
+
+        var appCode = selected.Uuid;
+        await _settings.UpdateGameAsync(
+            appCode,
+            current => current with
+            {
+                Uuid = appCode,
+                InstallPath = variant.InstallPath,
+                InstalledVersion = variant.Version ?? current.InstalledVersion,
+                ServerId = channelId,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        var merged = MergeInstallations(appCode, selected.Installations, variant);
+        var current = Current;
+        var index = -1;
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (string.Equals(current[i].Uuid, appCode, StringComparison.OrdinalIgnoreCase))
+            {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0)
+        {
+            Publish([.. current, merged]);
+        }
+        else
+        {
+            var next = current.ToArray();
+            next[index] = merged;
+            Publish(next);
+        }
+        return true;
+    }
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
@@ -71,29 +132,67 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         ArgumentNullException.ThrowIfNull(game);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        var appCode = CanonicalAppCode(game.Uuid);
+        var previous = Find(appCode);
+        var installation = ToInstallation(game);
+        if (previous?.Installations.FirstOrDefault(item => string.Equals(
+                item.InstallPath, installation.InstallPath, StringComparison.OrdinalIgnoreCase)) is { } old)
+        {
+            installation = installation with
+            {
+                ChannelId = installation.ChannelId ?? old.ChannelId,
+                Channel = installation.Channel ?? old.Channel,
+                SubChannel = installation.SubChannel ?? old.SubChannel,
+            };
+        }
+        var variants = (previous?.Installations ?? [])
+            .Where(item => !string.Equals(item.InstallPath, installation.InstallPath, StringComparison.OrdinalIgnoreCase))
+            .Append(installation)
+            .ToArray();
+
         await _settings.UpdateGameAsync(
-            game.Uuid,
+            appCode,
             current => current with
             {
-                Uuid = game.Uuid,
-                InstallPath = game.InstallPath,
-                InstalledVersion = game.Version ?? current.InstalledVersion,
+                Uuid = appCode,
+                InstallPath = installation.InstallPath,
+                InstalledVersion = installation.Version ?? current.InstalledVersion,
+                ServerId = installation.ChannelId ?? current.ServerId,
             },
             cancellationToken).ConfigureAwait(false);
 
-        Publish([.. Current.Where(g => !SameGame(g, game)), game]);
+        Publish([.. Current.Where(g => !string.Equals(g.Uuid, appCode, StringComparison.OrdinalIgnoreCase)),
+            MergeInstallations(appCode, variants, installation)]);
     }
 
     public async Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        var appCode = CanonicalAppCode(uuid);
+        var selected = Find(appCode);
+        // 没有登记时不要创建一个空的设置项，也不要误发布其它游戏的快照。
+        if (selected is null) return;
+
+        var remaining = selected?.Installations
+            .Where(item => !string.Equals(item.InstallPath, selected.InstallPath, StringComparison.OrdinalIgnoreCase))
+            .ToArray() ?? [];
+
         await _settings.UpdateGameAsync(
-            uuid,
-            current => current with { InstallPath = null, InstalledVersion = null },
+            appCode,
+            current => current with
+            {
+                Uuid = appCode,
+                InstallPath = remaining.FirstOrDefault()?.InstallPath,
+                InstalledVersion = remaining.FirstOrDefault()?.Version,
+                ServerId = remaining.FirstOrDefault()?.ChannelId,
+            },
             cancellationToken).ConfigureAwait(false);
 
-        Publish([.. Current.Where(g => !string.Equals(g.Uuid, uuid, StringComparison.Ordinal))]);
+        Publish([.. Current.Where(g => !string.Equals(g.Uuid, appCode, StringComparison.OrdinalIgnoreCase))
+            .Concat(remaining.Length == 0
+                ? []
+                : [MergeInstallations(appCode, remaining, remaining[0])])]);
     }
 
     public async Task<long> MeasureSizeAsync(string uuid, CancellationToken cancellationToken = default)
@@ -110,7 +209,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
     private async Task<IReadOnlyList<InstalledGame>> DiscoverAsync(CancellationToken cancellationToken)
     {
         var probed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var best = new Dictionary<string, (InstalledGame Game, InstallOrigin Origin)>(StringComparer.Ordinal);
+        var groups = new Dictionary<string, List<(GameInstallation Installation, InstallOrigin Origin)>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (directory, origin) in CandidateDirectories())
         {
@@ -121,15 +220,25 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             var detected = await GameProbe.ProbeAsync(directory, origin, cancellationToken).ConfigureAwait(false);
             if (detected is null) continue;
 
-            var game = ToInstalledGame(detected);
-            if (game is null) continue;
+            var installation = ToInstallation(detected);
+            if (installation is null) continue;
 
-            if (best.TryGetValue(game.Uuid, out var existing) && existing.Origin >= detected.Origin) continue;
+            var appCode = installation.AppCode;
+            if (!groups.TryGetValue(appCode, out var list))
+                groups[appCode] = list = [];
 
-            best[game.Uuid] = (game, detected.Origin);
+            if (list.Any(item => string.Equals(
+                    item.Installation.InstallPath, installation.InstallPath, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            list.Add((installation, detected.Origin));
         }
 
-        return [.. best.Values.Select(e => e.Game)];
+        return [.. groups.Select(pair =>
+        {
+            var preferred = PreferredInstallation(pair.Key, pair.Value);
+            return MergeInstallations(pair.Key, pair.Value.Select(item => item.Installation), preferred);
+        })];
     }
 
     private IEnumerable<(string Directory, InstallOrigin Origin)> CandidateDirectories()
@@ -179,47 +288,126 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         catch (UnauthorizedAccessException) { return []; }
     }
 
-    private InstalledGame? ToInstalledGame(DetectedInstall detected)
+    private GameInstallation? ToInstallation(DetectedInstall detected)
     {
-        var uuid = ResolveUuid(detected);
-        if (string.IsNullOrEmpty(uuid)) return null;
+        var appCode = ResolveAppCode(detected);
+        if (string.IsNullOrWhiteSpace(appCode)) return null;
 
         var state = detected.State;
-        var recorded = _settings.GetGame(uuid);
+        var recorded = _settings.GetGame(appCode);
 
-        return new InstalledGame
+        return new GameInstallation
         {
-            Uuid = uuid,
+            AppCode = appCode,
             InstallPath = detected.InstallPath,
-
             Version = state?.Version ?? detected.Config?.Version ?? recorded.InstalledVersion,
             ExecutablePath = detected.ExecutablePath,
             SizeOnDisk = _measured.TryGetValue(detected.InstallPath, out var measured)
                 ? measured
                 : detected.RecordedSize ?? 0,
             InstalledAt = state?.InstalledAt ?? CreationTimeOf(detected.InstallPath),
-
             NeedsRepair = state is not null && (state.WasInterrupted || !state.IsInstalled),
+            Channel = detected.Config?.Channel,
+            SubChannel = detected.Config?.SubChannel,
+            ChannelId = detected.ChannelId,
         };
     }
 
-    private string? ResolveUuid(DetectedInstall detected)
+    private GameInstallation ToInstallation(InstalledGame game) => new()
+    {
+        AppCode = CanonicalAppCode(game.Uuid),
+        InstallPath = game.InstallPath,
+        Version = game.Version,
+        ExecutablePath = game.ExecutablePath,
+        SizeOnDisk = game.SizeOnDisk,
+        InstalledAt = game.InstalledAt,
+        NeedsRepair = game.NeedsRepair,
+        ChannelId = game.ChannelId,
+        Channel = game.Channel,
+        SubChannel = game.SubChannel,
+    };
+
+    private static InstalledGame ToInstalledGame(GameInstallation installation) => new()
+    {
+        Uuid = installation.AppCode,
+        InstallPath = installation.InstallPath,
+        Version = installation.Version,
+        ExecutablePath = installation.ExecutablePath,
+        SizeOnDisk = installation.SizeOnDisk,
+        InstalledAt = installation.InstalledAt,
+        NeedsRepair = installation.NeedsRepair,
+        ChannelId = installation.ChannelId,
+        Channel = installation.Channel,
+        SubChannel = installation.SubChannel,
+        Installations = [installation],
+    };
+
+    private string? ResolveAppCode(DetectedInstall detected)
     {
         foreach (var candidate in (string?[])
                  [
-                     detected.State?.GameId,
-                     detected.Config?.Uuid,
-                     detected.Config?.AppCode,
                      detected.AppCode,
+                     detected.Config?.AppCode,
+                     detected.State?.GameId,
                      detected.ProductName,
                  ])
         {
             if (string.IsNullOrWhiteSpace(candidate)) continue;
-            if (KnownGames.ByIdentifier(candidate) is { } known) return known.Uuid;
+            if (KnownGames.ByIdentifier(candidate) is { } known) return known.AppCode;
+            return candidate.Trim();
         }
 
-        return detected.State?.GameId ?? detected.AppCode ?? detected.Config?.Uuid;
+        return null;
     }
+
+    private InstalledGame MergeInstallations(
+        string appCode,
+        IEnumerable<GameInstallation> installations,
+        GameInstallation preferred)
+    {
+        var all = installations
+            .GroupBy(item => item.InstallPath, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToArray();
+
+        return new InstalledGame
+        {
+            Uuid = appCode,
+            InstallPath = preferred.InstallPath,
+            Version = preferred.Version,
+            ExecutablePath = preferred.ExecutablePath,
+            SizeOnDisk = preferred.SizeOnDisk,
+            InstalledAt = preferred.InstalledAt,
+            NeedsRepair = preferred.NeedsRepair,
+            ChannelId = preferred.ChannelId,
+            Channel = preferred.Channel,
+            SubChannel = preferred.SubChannel,
+            Installations = all,
+        };
+    }
+
+    private GameInstallation PreferredInstallation(
+        string appCode, IReadOnlyList<(GameInstallation Installation, InstallOrigin Origin)> candidates)
+    {
+        var configuredSettings = _settings.GetGame(appCode);
+        if (configuredSettings.InstallPath is { Length: > 0 } configuredPath &&
+            candidates.FirstOrDefault(item => string.Equals(
+                item.Installation.InstallPath, configuredPath, StringComparison.OrdinalIgnoreCase)) is { } pathMatch)
+            return pathMatch.Installation;
+
+        var configured = configuredSettings.ServerId;
+        if (configured is { Length: > 0 } && candidates.FirstOrDefault(item =>
+                ChannelIdsMatch(item.Installation.ChannelId, configured)) is { } match)
+            return match.Installation;
+
+        return candidates
+            .OrderByDescending(item => item.Origin)
+            .ThenBy(item => item.Installation.InstallPath, StringComparer.OrdinalIgnoreCase)
+            .First().Installation;
+    }
+
+    private string CanonicalAppCode(string value) =>
+        KnownGames.ByIdentifier(value)?.AppCode ?? value.Trim();
 
     private static DateTimeOffset? CreationTimeOf(string directory)
     {
@@ -240,29 +428,52 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
         if (!_options.MeasureSizes) return;
 
-        var pending = games.Where(g => g.SizeOnDisk <= 0).ToArray();
+        // 同一 appcode 可能有多个渠道目录；每个目录都要独立测量，否则切换后会长期显示 0。
+        var pending = games
+            .SelectMany(game => game.Installations.Count == 0
+                ? [new GameInstallation
+                {
+                    AppCode = game.AppCode,
+                    InstallPath = game.InstallPath,
+                    Version = game.Version,
+                    ExecutablePath = game.ExecutablePath,
+                    SizeOnDisk = game.SizeOnDisk,
+                    InstalledAt = game.InstalledAt,
+                    NeedsRepair = game.NeedsRepair,
+                    ChannelId = game.ChannelId,
+                    Channel = game.Channel,
+                    SubChannel = game.SubChannel,
+                }]
+                : game.Installations)
+            .Where(item => item.SizeOnDisk <= 0)
+            .ToArray();
         if (pending.Length == 0) return;
 
         var token = _sizeScan.Token;
 
         _ = Task.Run(async () =>
         {
-            foreach (var game in pending)
+            foreach (var installation in pending)
             {
                 if (token.IsCancellationRequested) return;
 
                 try
                 {
-                    var bytes = await DirectorySize.MeasureAsync(game.InstallPath, token).ConfigureAwait(false);
-                    _measured[game.InstallPath] = bytes;
-                    ApplySize(game.Uuid, bytes);
+                    var bytes = await DirectorySize.MeasureAsync(installation.InstallPath, token).ConfigureAwait(false);
+                    _measured[installation.InstallPath] = bytes;
+                    ApplySize(installation.AppCode, installation.InstallPath, bytes);
                 }
                 catch (OperationCanceledException) { return; }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }, token);
     }
 
-    private void ApplySize(string uuid, long bytes)
+    private void ApplySize(string uuid, long bytes) =>
+        ApplySize(uuid, Find(uuid)?.InstallPath, bytes);
+
+    private void ApplySize(string uuid, string? installPath, long bytes)
     {
         lock (_publishLock)
         {
@@ -277,10 +488,26 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                 break;
             }
 
-            if (index < 0 || current[index].SizeOnDisk == bytes) return;
+            if (index < 0) return;
 
             var next = current.ToArray();
-            next[index] = next[index] with { SizeOnDisk = bytes };
+            var active = next[index];
+            var targetPath = installPath ?? active.InstallPath;
+            var installations = active.Installations
+                .Select(item => string.Equals(item.InstallPath, targetPath, StringComparison.OrdinalIgnoreCase)
+                    ? item with { SizeOnDisk = bytes }
+                    : item)
+                .ToArray();
+
+            var activeChanged = string.Equals(active.InstallPath, targetPath, StringComparison.OrdinalIgnoreCase);
+            if ((!activeChanged || active.SizeOnDisk == bytes) && installations.SequenceEqual(active.Installations))
+                return;
+
+            next[index] = active with
+            {
+                SizeOnDisk = activeChanged ? bytes : active.SizeOnDisk,
+                Installations = installations,
+            };
             _installed.OnNext(next);
         }
     }
@@ -294,8 +521,21 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         }
     }
 
-    private static bool SameGame(InstalledGame a, InstalledGame b) =>
-        string.Equals(a.Uuid, b.Uuid, StringComparison.Ordinal);
+    private static string ChannelKey(string channelId)
+    {
+        var known = GameChannel.Supported.FirstOrDefault(channel =>
+            string.Equals(channel.Id, channelId, StringComparison.OrdinalIgnoreCase));
+        return known is null ? channelId : $"{known.Channel}:{known.SubChannel}";
+    }
+
+    private static bool ChannelIdsMatch(string? detectedId, string configuredId)
+    {
+        if (string.IsNullOrWhiteSpace(detectedId)) return false;
+
+        return string.Equals(detectedId, configuredId, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(detectedId, ChannelKey(configuredId), StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(configuredId, ChannelKey(detectedId), StringComparison.OrdinalIgnoreCase);
+    }
 
     public void Dispose()
     {

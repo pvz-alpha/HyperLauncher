@@ -23,6 +23,7 @@ public sealed record DownloadCardModel
     public bool IsActive { get; init; }
     public string Title { get; init; } = "";
     public string? Subtitle { get; init; }
+    public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
     public string PercentText { get; init; } = "0%";
     public string AmountText { get; init; } = "";
     public string SpeedText { get; init; } = "";
