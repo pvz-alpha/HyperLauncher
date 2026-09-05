@@ -29,16 +29,16 @@ public sealed class FakeSettingsService : ISettingsService
 
     public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-    public GameSettings GetGame(string uuid) =>
-        _games.GetOrAdd(uuid, static id => new GameSettings { Uuid = id });
+    public GameSettings GetGame(string appCode) =>
+        _games.GetOrAdd(appCode, static id => new GameSettings { AppCode = id });
 
     public Task UpdateGameAsync(
-        string uuid,
+        string appCode,
         Func<GameSettings, GameSettings> mutate,
         CancellationToken cancellationToken = default)
     {
-        var updated = mutate(GetGame(uuid));
-        _games[uuid] = updated;
+        var updated = mutate(GetGame(appCode));
+        _games[appCode] = updated;
         _gameChanged.OnNext(updated);
         return Task.CompletedTask;
     }
@@ -185,22 +185,22 @@ public sealed class FakeGameProcessLauncher : IGameProcessLauncher
 
     public IObservable<string> Exited => _exited;
 
-    public bool IsRunning(string uuid) => _running.Value.Contains(uuid);
+    public bool IsRunning(string appCode) => _running.Value.Contains(appCode);
 
     public async Task<GameLaunchResult> LaunchAsync(
         InstalledGame game,
         GameSettings settings,
         CancellationToken cancellationToken = default)
     {
-        _running.OnNext(new HashSet<string>(_running.Value, StringComparer.Ordinal) { game.Uuid });
+        _running.OnNext(new HashSet<string>(_running.Value, StringComparer.Ordinal) { game.AppCode });
 
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(8), CancellationToken.None).ConfigureAwait(false);
             var next = new HashSet<string>(_running.Value, StringComparer.Ordinal);
-            next.Remove(game.Uuid);
+            next.Remove(game.AppCode);
             _running.OnNext(next);
-            _exited.OnNext(game.Uuid);
+            _exited.OnNext(game.AppCode);
         }, CancellationToken.None);
 
         await Task.Yield();

@@ -43,17 +43,17 @@ public sealed class IntegrityService : IIntegrityService
     public bool SizeOnly { get; init; }
 
     public async Task<IntegrityReport> VerifyAsync(
-        string uuid,
+        string appCode,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
 
-        var root = ResolveRoot(uuid);
-        if (root is null) return new IntegrityReport { Uuid = uuid };
+        var root = ResolveRoot(appCode);
+        if (root is null) return new IntegrityReport { AppCode = appCode };
 
-        var manifest = await LoadManifestAsync(uuid, root, cancellationToken).ConfigureAwait(false);
-        if (manifest is null || manifest.Count == 0) return new IntegrityReport { Uuid = uuid };
+        var manifest = await LoadManifestAsync(appCode, root, cancellationToken).ConfigureAwait(false);
+        if (manifest is null || manifest.Count == 0) return new IntegrityReport { AppCode = appCode };
 
         var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
 
@@ -66,37 +66,37 @@ public sealed class IntegrityService : IIntegrityService
 
         _telemetry?.Event("game_complete_check", new Dictionary<string, string>
         {
-            ["uuid"] = uuid,
+            ["app_code"] = appCode,
             ["checked"] = report.FilesChecked.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["damaged"] = report.Damaged.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
         });
 
-        return Project(uuid, report);
+        return Project(appCode, report);
     }
 
     public async Task RepairAsync(
-        string uuid,
+        string appCode,
         IntegrityReport report,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         ArgumentNullException.ThrowIfNull(report);
 
         if (report.IsHealthy) return;
 
-        var root = ResolveRoot(uuid)
-                   ?? throw new InstallException($"'{uuid}' has no resolvable install directory.");
+        var root = ResolveRoot(appCode)
+                   ?? throw new InstallException($"'{appCode}' has no resolvable install directory.");
 
         if (InstallLocations.IsOfficialLauncherPath(root))
             throw new InstallException("Refusing to repair inside the official launcher's directory.");
 
-        var manifest = await LoadManifestAsync(uuid, root, cancellationToken).ConfigureAwait(false)
-                       ?? throw new InstallException($"No manifest is available for '{uuid}'.");
+        var manifest = await LoadManifestAsync(appCode, root, cancellationToken).ConfigureAwait(false)
+                       ?? throw new InstallException($"No manifest is available for '{appCode}'.");
 
-        var version = await _content.GetLatestAsync(uuid, cancellationToken).ConfigureAwait(false)
+        var version = await _content.GetLatestAsync(appCode, cancellationToken).ConfigureAwait(false)
                       ?? throw new InstallException(
-                          $"No content source is configured, so '{uuid}' cannot be repaired.");
+                          $"No content source is configured, so '{appCode}' cannot be repaired.");
 
         using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
         var installer = new GameInstaller(downloader, null, _host.CreateInstallerOptions());
@@ -118,11 +118,11 @@ public sealed class IntegrityService : IIntegrityService
             .ConfigureAwait(false);
 
         if (!result.Succeeded)
-            throw new InstallException(result.Error ?? $"The repair of '{uuid}' did not complete.");
+            throw new InstallException(result.Error ?? $"The repair of '{appCode}' did not complete.");
 
         _telemetry?.Event("game_repair_complete", new Dictionary<string, string>
         {
-            ["uuid"] = uuid,
+            ["app_code"] = appCode,
             ["downloaded"] = result.FilesDownloaded.ToString(System.Globalization.CultureInfo.InvariantCulture),
         });
     }
@@ -150,9 +150,9 @@ public sealed class IntegrityService : IIntegrityService
         };
     }
 
-    private static IntegrityReport Project(string uuid, InstallVerification report) => new()
+    private static IntegrityReport Project(string appCode, InstallVerification report) => new()
     {
-        Uuid = uuid,
+        AppCode = appCode,
         FilesChecked = report.FilesChecked,
         Missing = [.. report.Missing.Select(f => f.Path)],
         Corrupt = [.. report.Mismatched.Select(m => m.Entry.Path)],
@@ -162,15 +162,15 @@ public sealed class IntegrityService : IIntegrityService
     private static IProgress<InstallProgress>? Adapt(IProgress<DownloadState>? progress) =>
         progress is null ? null : new InstallProgressAdapter(progress);
 
-    private string? ResolveRoot(string uuid)
+    private string? ResolveRoot(string appCode)
     {
-        if (_registry.Find(uuid)?.InstallPath is { Length: > 0 } recorded) return Path.GetFullPath(recorded);
+        if (_registry.Find(appCode)?.InstallPath is { Length: > 0 } recorded) return Path.GetFullPath(recorded);
 
-        var game = _selection?.CurrentGame?.Uuid == uuid ? _selection.CurrentGame! : new Game { Uuid = uuid };
+        var game = _selection?.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode };
         return InstallLocations.Resolve(game, _registry, _settings, _bootstrap);
     }
 
-    private async Task<GameManifest?> LoadManifestAsync(string uuid, string root, CancellationToken ct)
+    private async Task<GameManifest?> LoadManifestAsync(string appCode, string root, CancellationToken ct)
     {
         var local = InstallPaths.InstalledManifestFile(root);
         if (DurableFile.Exists(local))
@@ -186,7 +186,7 @@ public sealed class IntegrityService : IIntegrityService
 
         try
         {
-            var version = await _content.GetLatestAsync(uuid, ct).ConfigureAwait(false);
+            var version = await _content.GetLatestAsync(appCode, ct).ConfigureAwait(false);
             return version is null ? null : await _content.GetManifestAsync(version, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

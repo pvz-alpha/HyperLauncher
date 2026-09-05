@@ -55,7 +55,7 @@ public record LauncherSettings
     public IReadOnlyList<string> GameOrder { get; init; }
 }
 ```
-当前启动器设置还包括 `LastGameUuid`、窗口位置、`MicrocodeNoticeAcknowledged`、`DownloadSpeedLimit`（字节/秒）和
+当前启动器设置还包括 `LastGameAppCode`、窗口位置、`MicrocodeNoticeAcknowledged`、`DownloadSpeedLimit`（字节/秒）和
 `ReduceMotion`。默认游戏下载根目录由 `InstallLocations.DefaultParentRoot` 决定，设置为空时不应在不同服务中各自构造
 备用路径。
 
@@ -64,7 +64,7 @@ public record LauncherSettings
 ```csharp
 public record GameSettings
 {
-    public string Uuid { get; init; }
+    public string AppCode { get; init; }
     public string? InstallPath { get; init; }
     public string? InstalledVersion { get; init; }
     public RenderMode RenderMode { get; init; }

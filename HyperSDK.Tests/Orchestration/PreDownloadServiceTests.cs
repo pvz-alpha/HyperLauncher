@@ -19,20 +19,20 @@ public sealed class PreDownloadServiceTests
         var root = Path.Combine(workspace, "Hypergryph Launcher", "games", "Endfield Game");
         var bytes = "encrypted-volume-without-published-password"u8.ToArray();
         var md5 = Convert.ToHexStringLower(MD5.HashData(bytes));
-        var game = new Game { Uuid = "endfield", GameName = "Endfield", IsGame = true };
+        var game = new Game { AppCode = "endfield", GameName = "Endfield", IsGame = true };
 
         Directory.CreateDirectory(root);
         using var selection = new SelectionProbe(game);
         using var registry = new RegistryProbe(new InstalledGame
         {
-            Uuid = game.Uuid,
+            AppCode = game.AppCode,
             InstallPath = root,
             Version = "1.4.4",
         });
         var resolver = new StaticGameContentResolver().Add(
             new GameVersionInfo
             {
-                Uuid = game.Uuid,
+                AppCode = game.AppCode,
                 Version = "1.5.3",
                 FileUrlPrefix = new Uri("https://cdn.example.invalid/files/"),
                 TotalBytes = bytes.Length,
@@ -69,7 +69,7 @@ public sealed class PreDownloadServiceTests
 
         try
         {
-            await service.RefreshAsync(game.Uuid);
+            await service.RefreshAsync(game.AppCode);
             Assert.Equal(PreDownloadState.DownloadGame, service.CurrentState);
 
             await service.InvokeAsync();
@@ -84,7 +84,7 @@ public sealed class PreDownloadServiceTests
                 PreDownloadService.ReadIdentity(staging));
             Assert.False(Directory.Exists(Path.Combine(staging, "extracted")));
 
-            await service.RefreshAsync(game.Uuid);
+            await service.RefreshAsync(game.AppCode);
             Assert.Equal(PreDownloadState.PreDownloadFinish, service.CurrentState);
 
             var cache = new DownloadCacheService(registry, owners: [service]);
@@ -123,8 +123,8 @@ public sealed class PreDownloadServiceTests
 
         public IObservable<Game?> Current => _current;
         public Game? CurrentGame => _current.Value;
-        public Task SelectAsync(string uuid, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default) =>
+        public Task SelectAsync(string appCode, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
         public void Dispose() => _current.Dispose();
     }
@@ -135,11 +135,11 @@ public sealed class PreDownloadServiceTests
 
         public IObservable<IReadOnlyList<InstalledGame>> Installed => _installed;
         public IReadOnlyList<InstalledGame> Current => _installed.Value;
-        public InstalledGame? Find(string uuid) =>
-            string.Equals(uuid, game.Uuid, StringComparison.Ordinal) ? game : null;
+        public InstalledGame? Find(string appCode) =>
+            string.Equals(appCode, game.AppCode, StringComparison.Ordinal) ? game : null;
         public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task RegisterAsync(InstalledGame value, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void Dispose() => _installed.Dispose();
     }
 }

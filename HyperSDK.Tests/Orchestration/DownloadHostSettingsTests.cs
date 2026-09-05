@@ -258,15 +258,15 @@ public sealed class DownloadHostSettingsTests
             return Task.CompletedTask;
         }
 
-        public GameSettings GetGame(string uuid) => new() { Uuid = uuid };
+        public GameSettings GetGame(string appCode) => new() { AppCode = appCode };
 
         public Task UpdateGameAsync(
-            string uuid,
+            string appCode,
             Func<GameSettings, GameSettings> mutate,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _games.OnNext(mutate(GetGame(uuid)));
+            _games.OnNext(mutate(GetGame(appCode)));
             return Task.CompletedTask;
         }
 
@@ -303,15 +303,15 @@ public sealed class DownloadHostSettingsTests
             return Task.CompletedTask;
         }
 
-        public GameSettings GetGame(string uuid) => new() { Uuid = uuid };
+        public GameSettings GetGame(string appCode) => new() { AppCode = appCode };
 
         public Task UpdateGameAsync(
-            string uuid,
+            string appCode,
             Func<GameSettings, GameSettings> mutate,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _games.OnNext(mutate(GetGame(uuid)));
+            _games.OnNext(mutate(GetGame(appCode)));
             return Task.CompletedTask;
         }
 

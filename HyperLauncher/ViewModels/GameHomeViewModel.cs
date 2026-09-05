@@ -754,9 +754,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private string InstalledVersion(Game? game)
     {
-        if (game is null || string.IsNullOrEmpty(game.Uuid)) return string.Empty;
+        if (game is null || string.IsNullOrEmpty(game.AppCode)) return string.Empty;
 
-        var version = _registry.Find(game.Uuid)?.Version;
+        var version = _registry.Find(game.AppCode)?.Version;
         return string.IsNullOrWhiteSpace(version) ? string.Empty : "v" + version;
     }
 

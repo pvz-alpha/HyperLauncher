@@ -317,7 +317,7 @@ public sealed partial class GameInstaller
 
         var baseline = (state ?? new InstallStateDocument()) with
         {
-            GameId = request.GameId ?? state?.GameId,
+            AppCode = request.AppCode ?? state?.AppCode,
             InstallRoot = root,
             Branch = request.Branch ?? state?.Branch,
             Pending = pending,

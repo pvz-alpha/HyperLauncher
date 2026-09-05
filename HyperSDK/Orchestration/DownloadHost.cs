@@ -203,9 +203,9 @@ internal static class TransferPlan
         return items;
     }
 
-    public static string SessionIdFor(string uuid, GameVersionInfo version)
+    public static string SessionIdFor(string appCode, GameVersionInfo version)
     {
-        var raw = $"{uuid}-{version.Version}{(version.IsPreDownload ? "-pre" : "")}";
+        var raw = $"{appCode}-{version.Version}{(version.IsPreDownload ? "-pre" : "")}";
         Span<char> buffer = stackalloc char[raw.Length];
         var invalid = Path.GetInvalidFileNameChars();
 
@@ -252,10 +252,10 @@ public static class InstallLocations
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        if (registry?.Find(game.Uuid)?.InstallPath is { Length: > 0 } recorded)
+        if (registry?.Find(game.AppCode)?.InstallPath is { Length: > 0 } recorded)
             return Path.GetFullPath(recorded);
 
-        if (settings?.GetGame(game.Uuid).InstallPath is { Length: > 0 } configured)
+        if (settings?.GetGame(game.AppCode).InstallPath is { Length: > 0 } configured)
             return Path.GetFullPath(configured);
 
         var root = ParentRoot(settings, bootstrap);
@@ -293,7 +293,7 @@ public static class InstallLocations
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        var candidate = game.GameName ?? game.AppCode ?? game.Uuid;
+        var candidate = game.GameName ?? game.AppCode ?? string.Empty;
         Span<char> buffer = stackalloc char[candidate.Length];
         var invalid = Path.GetInvalidFileNameChars();
 
@@ -304,7 +304,7 @@ public static class InstallLocations
         }
 
         var name = new string(buffer).Trim(' ', '.');
-        return name.Length == 0 ? game.Uuid : name;
+        return name.Length == 0 ? game.AppCode ?? string.Empty : name;
     }
 
     public static bool IsOfficialLauncherPath(string? path)

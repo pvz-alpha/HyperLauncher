@@ -92,7 +92,7 @@ public sealed record GameChannel
 
 public sealed record ChannelSwitchPlan
 {
-    public required string Uuid { get; init; }
+    public required string AppCode { get; init; }
 
     public required string InstallRoot { get; init; }
 
@@ -146,7 +146,7 @@ public enum ChannelSwitchStage
 
 public sealed record ChannelSwitchProgress
 {
-    public required string Uuid { get; init; }
+    public required string AppCode { get; init; }
 
     public required ChannelSwitchStage Stage { get; init; }
 

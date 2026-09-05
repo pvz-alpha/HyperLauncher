@@ -70,7 +70,7 @@
 - 依赖: IDialogService, ILocalizationService + 运行时参数（title, message, confirmLabel, cancelLabel, answer）
 
 **GameSettingsViewModel** - 游戏设置
-- 依赖: IDialogService, ILocalizationService, ISettingsService, IGameSelectionService, IGameCatalogService, IGameRegistry, IGameActionService, IShortcutService, IToastService, IDialogPlatform, uuid?（可选）
+- 依赖: IDialogService, ILocalizationService, ISettingsService, IGameSelectionService, IGameCatalogService, IGameRegistry, IGameActionService, IShortcutService, IToastService, IDialogPlatform, appcode?（可选）
 
 **IntegrityCheckViewModel** - 完整性校验进度
 - 依赖: IDialogService, ILocalizationService, IIntegrityService, IGameSelectionService, IGameRegistry, IToastService, request?（可选）

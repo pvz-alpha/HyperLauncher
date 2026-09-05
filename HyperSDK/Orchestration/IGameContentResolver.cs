@@ -4,7 +4,7 @@ namespace HyperSDK.Orchestration;
 
 public sealed record GameVersionInfo
 {
-    public required string Uuid { get; init; }
+    public required string AppCode { get; init; }
 
     public required string Version { get; init; }
 
@@ -32,11 +32,11 @@ public interface IGameContentResolver
 {
 
     /// <summary>获取指定游戏与当前安装版本对应的正式目标版本。</summary>
-    Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default);
+    Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>获取指定游戏的预下载计划，并可强制刷新短时效元数据。</summary>
     Task<GameVersionInfo?> GetPreDownloadAsync(
-        string uuid,
+        string appCode,
         CancellationToken cancellationToken = default,
         bool forceRefresh = false);
 
@@ -48,11 +48,11 @@ public sealed class UnavailableContentResolver : IGameContentResolver
 {
     public static UnavailableContentResolver Instance { get; } = new();
 
-    public Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default) =>
+    public Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default) =>
         Task.FromResult<GameVersionInfo?>(null);
 
     public Task<GameVersionInfo?> GetPreDownloadAsync(
-        string uuid,
+        string appCode,
         CancellationToken cancellationToken = default,
         bool forceRefresh = false) =>
         Task.FromResult<GameVersionInfo?>(null);
@@ -75,29 +75,29 @@ public sealed class StaticGameContentResolver : IGameContentResolver
         ArgumentNullException.ThrowIfNull(manifest);
 
         var target = version.IsPreDownload ? _preload : _latest;
-        target[version.Uuid] = (version, manifest);
+        target[version.AppCode] = (version, manifest);
         return this;
     }
 
-    public void Remove(string uuid)
+    public void Remove(string appCode)
     {
-        _latest.Remove(uuid);
-        _preload.Remove(uuid);
+        _latest.Remove(appCode);
+        _preload.Remove(appCode);
     }
 
-    public Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default) =>
-        Task.FromResult(_latest.TryGetValue(uuid, out var entry) ? entry.Version : null);
+    public Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_latest.TryGetValue(appCode, out var entry) ? entry.Version : null);
 
     public Task<GameVersionInfo?> GetPreDownloadAsync(
-        string uuid,
+        string appCode,
         CancellationToken cancellationToken = default,
         bool forceRefresh = false) =>
-        Task.FromResult(_preload.TryGetValue(uuid, out var entry) ? entry.Version : null);
+        Task.FromResult(_preload.TryGetValue(appCode, out var entry) ? entry.Version : null);
 
     public Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(version);
         var source = version.IsPreDownload ? _preload : _latest;
-        return Task.FromResult(source.TryGetValue(version.Uuid, out var entry) ? entry.Manifest : null);
+        return Task.FromResult(source.TryGetValue(version.AppCode, out var entry) ? entry.Manifest : null);
     }
 }

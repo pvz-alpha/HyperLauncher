@@ -18,14 +18,14 @@ public interface ISettingsService
     Task FlushAsync(CancellationToken cancellationToken = default);
 
     /// <summary>获取指定游戏的设置快照。</summary>
-    GameSettings GetGame(string uuid);
+    GameSettings GetGame(string appCode);
 
     /// <summary>任一游戏设置变化流。</summary>
     IObservable<GameSettings> GameChanged { get; }
 
     /// <summary>以不可变变换更新指定游戏设置。</summary>
     Task UpdateGameAsync(
-        string uuid,
+        string appCode,
         Func<GameSettings, GameSettings> mutate,
         CancellationToken cancellationToken = default);
 

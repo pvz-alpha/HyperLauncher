@@ -1,9 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls"
              x:Class="HyperLauncher.Views.Dialogs.DialogHost"
              x:CompileBindings="True">
 
-  <Panel Name="PART_Root" IsVisible="False">
+  <Panel Name="PART_Root" IsVisible="True">
 
     <Panel.Styles>
       <StyleInclude Source="avares://HyperLauncher/Themes/Controls/Dialog.axaml" />
@@ -61,6 +62,11 @@
         </ContentControl.Transitions>
       </ContentControl>
     </Panel>
+
+    <controls:ToastHost HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,18,0,0"
+                        ZIndex="1000" />
 
   </Panel>
 </UserControl>

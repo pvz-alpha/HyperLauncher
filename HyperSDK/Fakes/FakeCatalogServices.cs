@@ -6,9 +6,9 @@ namespace HyperSDK.Fakes;
 
 public static class FakeData
 {
-    public const string EndfieldUuid = "endfield-0000-0000-0000-000000000001";
-    public const string ArknightsUuid = "arknights-000-0000-0000-000000000002";
-    public const string PopucomUuid = "popucom-0000-0000-0000-000000000003";
+    public const string EndfieldChannelUuid = "endfield-0000-0000-0000-000000000001";
+    public const string ArknightsChannelUuid = "arknights-000-0000-0000-000000000002";
+    public const string PopucomChannelUuid = "popucom-0000-0000-0000-000000000003";
 
     public const string EndfieldAppCode = "6LL0KJuqHBVz33WK";
     public const string PopucomAppCode = "Vp2jukCCSUGztqli";
@@ -19,8 +19,8 @@ public static class FakeData
     [
         new Game
         {
-            Uuid = EndfieldUuid,
             AppCode = EndfieldAppCode,
+            ChannelUuid = EndfieldChannelUuid,
             GameName = "Endfield",
             DisplayName = "明日方舟：终末地",
             Theme = GameTheme.Endfield,
@@ -29,8 +29,8 @@ public static class FakeData
         },
         new Game
         {
-            Uuid = ArknightsUuid,
             AppCode = ArknightsAppCode,
+            ChannelUuid = ArknightsChannelUuid,
             GameName = "Arknights",
             DisplayName = "明日方舟",
             Theme = GameTheme.Arknights,
@@ -51,8 +51,8 @@ public static class FakeData
         },
         new Game
         {
-            Uuid = PopucomUuid,
             AppCode = PopucomAppCode,
+            ChannelUuid = PopucomChannelUuid,
             GameName = "POPUCOM",
             DisplayName = "泡姆泡姆",
             Theme = GameTheme.Popucom,
@@ -72,8 +72,8 @@ public sealed class FakeGameCatalogService : IGameCatalogService
 
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-    public Game? Find(string uuid) =>
-        _games.Value.FirstOrDefault(g => string.Equals(g.Uuid, uuid, StringComparison.Ordinal));
+    public Game? Find(string appCode) =>
+        _games.Value.FirstOrDefault(g => string.Equals(g.AppCode, appCode, StringComparison.Ordinal));
 }
 
 public sealed class FakeGameRegistry : IGameRegistry
@@ -82,7 +82,7 @@ public sealed class FakeGameRegistry : IGameRegistry
     [
         new InstalledGame
         {
-            Uuid = FakeData.EndfieldUuid,
+            AppCode = FakeData.EndfieldAppCode,
             InstallPath = @"D:\Games\Endfield Game",
             Version = "1.0.0",
             SizeOnDisk = 48_318_382_080,
@@ -94,20 +94,20 @@ public sealed class FakeGameRegistry : IGameRegistry
 
     public IReadOnlyList<InstalledGame> Current => _installed.Value;
 
-    public InstalledGame? Find(string uuid) =>
-        _installed.Value.FirstOrDefault(g => string.Equals(g.Uuid, uuid, StringComparison.Ordinal));
+    public InstalledGame? Find(string appCode) =>
+        _installed.Value.FirstOrDefault(g => string.Equals(g.AppCode, appCode, StringComparison.Ordinal));
 
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default)
     {
-        _installed.OnNext([.. _installed.Value.Where(g => g.Uuid != game.Uuid), game]);
+        _installed.OnNext([.. _installed.Value.Where(g => g.AppCode != game.AppCode), game]);
         return Task.CompletedTask;
     }
 
-    public Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        _installed.OnNext([.. _installed.Value.Where(g => g.Uuid != uuid)]);
+        _installed.OnNext([.. _installed.Value.Where(g => g.AppCode != appCode)]);
         return Task.CompletedTask;
     }
 }
@@ -121,13 +121,13 @@ public sealed class FakeGameSelectionService(IGameCatalogService catalog) : IGam
 
     public Game? CurrentGame => _current.Value;
 
-    public Task SelectAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task SelectAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        var game = _catalog.Find(uuid);
+        var game = _catalog.Find(appCode);
         if (game is not null) _current.OnNext(game);
         return Task.CompletedTask;
     }
 
-    public Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default) =>
+    public Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
 }

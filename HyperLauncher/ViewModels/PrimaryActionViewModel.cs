@@ -181,7 +181,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         ClearDownloadCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
 
         OpenGameSettings = ReactiveCommand.Create(() =>
-            _dialogs.Show(AppDialog.GameSettings, CurrentUuid));
+            _dialogs.Show(AppDialog.GameSettings, CurrentAppCode));
 
         CheckGameComplete = ReactiveCommand.CreateFromTask(
             CheckIntegrityAsync,
@@ -268,7 +268,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             _settings.GameChanged
-                .Where(s => s.Uuid == CurrentUuid)
+                .Where(s => s.AppCode == CurrentAppCode)
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Refresh())
                 .DisposeWith(disposables);
@@ -424,13 +424,13 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         _preDownloadStateChanges.Dispose();
     }
 
-    private string CurrentUuid => _game?.Uuid ?? _presentation.Uuid;
+    private string CurrentAppCode => _game?.AppCode ?? _presentation.AppCode;
 
     private void RefreshPreDownload()
     {
         var matches = string.Equals(
-            _preDownloadPresentation.Uuid,
-            CurrentUuid,
+            _preDownloadPresentation.AppCode,
+            CurrentAppCode,
             StringComparison.Ordinal);
         var state = matches ? _preDownloadPresentation.State : PreDownloadState.None;
         var display = ProgressDisplay.Resolve(
@@ -476,8 +476,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private void Refresh()
     {
         var channelProgress = string.Equals(
-            _channelProgress?.Uuid,
-            CurrentUuid,
+            _channelProgress?.AppCode,
+            CurrentAppCode,
             StringComparison.Ordinal)
             ? _channelProgress
             : null;
@@ -597,12 +597,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private async Task CheckIntegrityAsync()
     {
-        var uuid = CurrentUuid;
-        if (uuid.Length == 0) return;
+        var appCode = CurrentAppCode;
+        if (appCode.Length == 0) return;
 
-        var report = await _action.CheckGameCompleteAsync(uuid).ConfigureAwait(true);
+        var report = await _action.CheckGameCompleteAsync(appCode).ConfigureAwait(true);
         if (report is not null)
-            _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(uuid, Report: report));
+            _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(appCode, Report: report));
     }
 
     private IReadOnlyList<ActionMenuEntry> BuildMenu(MainButtonState state)
@@ -642,12 +642,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             entries.Add(new ActionMenuEntry(_localization["mainBtn.gameSettings"], OpenGameSettings));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.adddShortcut"], AddDesktopShortcut));
-            if (KnownGames.ByUuid(CurrentUuid)?.SupportsRenderMode == true)
+            if (KnownGames.ByIdentifier(CurrentAppCode)?.SupportsRenderMode == true)
             {
                 entries.Add(new ActionMenuEntry(_localization["mainBtn.renderMode"], ToggleRenderMode)
                 {
                     IsCheckable = true,
-                    IsChecked = _settings.GetGame(CurrentUuid).RenderMode == RenderMode.DirectX11,
+                    IsChecked = _settings.GetGame(CurrentAppCode).RenderMode == RenderMode.DirectX11,
                 });
             }
             entries.Add(new ActionMenuEntry(_localization["mainBtn.goToStore"], GoToStore)
@@ -672,18 +672,18 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private bool IsChannelOperation =>
         _channelProgress is not null &&
-        string.Equals(_channelProgress.Uuid, CurrentUuid, StringComparison.Ordinal);
+        string.Equals(_channelProgress.AppCode, CurrentAppCode, StringComparison.Ordinal);
 
     private Task PauseCurrentAsync() =>
-        IsChannelOperation ? _channels.PauseAsync(CurrentUuid) : _action.PauseAsync();
+        IsChannelOperation ? _channels.PauseAsync(CurrentAppCode) : _action.PauseAsync();
 
     private Task ResumeCurrentAsync() =>
         IsChannelOperation
-            ? Task.Run(() => _channels.ResumeAsync(CurrentUuid))
+            ? Task.Run(() => _channels.ResumeAsync(CurrentAppCode))
             : _action.ResumeAsync();
 
     private Task CancelCurrentAsync() =>
-        IsChannelOperation ? _channels.CancelAsync(CurrentUuid) : _action.CancelAsync();
+        IsChannelOperation ? _channels.CancelAsync(CurrentAppCode) : _action.CancelAsync();
 
     private bool CanCancelCurrent(MainButtonState state) =>
         IsChannelOperation || ActionPolicy.CanCancel(state);
@@ -713,12 +713,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private async Task CreateShortcutAsync()
     {
-        var uuid = CurrentUuid;
-        if (uuid.Length == 0) return;
+        var appCode = CurrentAppCode;
+        if (appCode.Length == 0) return;
 
-        var settings = _settings.GetGame(uuid);
-        var name = _game?.DisplayName ?? _game?.GameName ?? uuid;
-        var target = _registry.Find(uuid)?.ExecutablePath;
+        var settings = _settings.GetGame(appCode);
+        var name = _game?.DisplayName ?? _game?.GameName ?? appCode;
+        var target = _registry.Find(appCode)?.ExecutablePath;
 
         if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
         {
@@ -736,14 +736,14 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private async Task ToggleRenderModeAsync()
     {
-        var uuid = CurrentUuid;
-        if (KnownGames.ByUuid(uuid)?.SupportsRenderMode != true) return;
+        var appCode = CurrentAppCode;
+        if (KnownGames.ByIdentifier(appCode)?.SupportsRenderMode != true) return;
 
-        var next = _settings.GetGame(uuid).RenderMode == RenderMode.DirectX11
+        var next = _settings.GetGame(appCode).RenderMode == RenderMode.DirectX11
             ? RenderMode.Vulkan
             : RenderMode.DirectX11;
 
-        await _settings.UpdateGameAsync(uuid, g => g with { RenderMode = next }).ConfigureAwait(true);
+        await _settings.UpdateGameAsync(appCode, g => g with { RenderMode = next }).ConfigureAwait(true);
         Refresh();
     }
 

@@ -153,7 +153,7 @@ public sealed class ChannelSwitchTests
             await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName), EncryptConfig(
                 "[Game]\nappcode=GzD1CpaWgmSq1wew\nchannel=2\nsub_channel=2\nversion=76.0.0\n"));
 
-            var game = new InstalledGame { Uuid = "GzD1CpaWgmSq1wew", InstallPath = root, Version = "76.0.0" };
+            var game = new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = root, Version = "76.0.0" };
             var registry = new StubRegistry(game);
             var handler = new CaptureHandler();
             using var http = new HttpClient(handler);
@@ -194,7 +194,7 @@ public sealed class ChannelSwitchTests
             await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName), EncryptConfig(
                 "[Game]\nappcode=GzD1CpaWgmSq1wew\nchannel=2\nsub_channel=2\nversion=76.0.0\n"));
 
-            var registry = new StubRegistry(new InstalledGame { Uuid = "arknights", InstallPath = root });
+            var registry = new StubRegistry(new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = root });
             using var http = new HttpClient(new ThrowingHandler());
             using var host = new DownloadHost(new OrchestrationOptions { HttpClient = http });
             using var service = new ChannelSwitchService(
@@ -203,7 +203,7 @@ public sealed class ChannelSwitchTests
                 host,
                 new BootstrapContext());
 
-            var current = await service.GetCurrentAsync("arknights");
+            var current = await service.GetCurrentAsync("GzD1CpaWgmSq1wew");
 
             Assert.Same(GameChannel.Bilibili, current);
         }
@@ -222,11 +222,11 @@ public sealed class ChannelSwitchTests
         using var host = new DownloadHost(new OrchestrationOptions { HttpClient = http });
         using var service = new ChannelSwitchService(
             http,
-            new StubRegistry(new InstalledGame { Uuid = "arknights", InstallPath = "C:\\Games\\arknights" }),
+            new StubRegistry(new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = "C:\\Games\\arknights" }),
             host,
             new BootstrapContext());
 
-        var channels = await service.GetAvailableChannelsAsync("arknights");
+        var channels = await service.GetAvailableChannelsAsync("GzD1CpaWgmSq1wew");
 
         Assert.Equal([GameChannel.Official, GameChannel.Bilibili], channels);
     }
@@ -254,11 +254,11 @@ public sealed class ChannelSwitchTests
 
         public IObservable<IReadOnlyList<InstalledGame>> Installed => _installed;
         public IReadOnlyList<InstalledGame> Current => _installed.Value;
-        public InstalledGame? Find(string uuid) =>
-            string.Equals(uuid, game.Uuid, StringComparison.Ordinal) ? game : null;
+        public InstalledGame? Find(string appCode) =>
+            string.Equals(appCode, game.AppCode, StringComparison.Ordinal) ? game : null;
         public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task RegisterAsync(InstalledGame value, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class CaptureHandler : HttpMessageHandler

@@ -14,8 +14,6 @@ namespace HyperSDK.Content;
 
 public sealed record GameBuild
 {
-    public required string Uuid { get; init; }
-
     public required string AppCode { get; init; }
 
     public required GetLatestGameResponse Response { get; init; }
@@ -89,47 +87,47 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
 
-    public void MapAppCode(string uuid, string appCode)
+    public void MapAppCode(string identifier, string appCode)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
         ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
 
-        var key = CanonicalAppCode(uuid);
+        var key = CanonicalAppCode(identifier);
         lock (_gate) _appCodes[key] = appCode.Trim();
     }
 
-    public void Invalidate(string uuid)
+    public void Invalidate(string appCode)
     {
-        uuid = CanonicalAppCode(uuid);
+        appCode = CanonicalAppCode(appCode);
         lock (_gate)
         {
-            var prefix = uuid + '\0';
+            var prefix = appCode + '\0';
             foreach (var key in _builds.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
                 _builds.Remove(key);
             _manifests.Clear();
         }
     }
 
-    public async Task<GameVersionInfo?> GetLatestAsync(string uuid, CancellationToken cancellationToken = default)
+    public async Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(uuid)) return null;
+        if (string.IsNullOrWhiteSpace(appCode)) return null;
 
-        uuid = CanonicalAppCode(uuid);
+        appCode = CanonicalAppCode(appCode);
 
-        var build = await GetBuildAsync(uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+        var build = await GetBuildAsync(appCode, forceRefresh: false, cancellationToken).ConfigureAwait(false);
         return build is null ? null : ToVersionInfo(build);
     }
 
     public async Task<GameVersionInfo?> GetPreDownloadAsync(
-        string uuid,
+        string appCode,
         CancellationToken cancellationToken = default,
         bool forceRefresh = false)
     {
-        if (string.IsNullOrWhiteSpace(uuid)) return null;
+        if (string.IsNullOrWhiteSpace(appCode)) return null;
 
-        uuid = CanonicalAppCode(uuid);
+        appCode = CanonicalAppCode(appCode);
 
-        var build = await GetBuildAsync(uuid, forceRefresh, cancellationToken).ConfigureAwait(false);
+        var build = await GetBuildAsync(appCode, forceRefresh, cancellationToken).ConfigureAwait(false);
         if (build?.Response.PrePatch is not { } pre) return null;
 
         var version = Trimmed(pre.Version);
@@ -147,7 +145,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         return new GameVersionInfo
         {
-            Uuid = uuid,
+            AppCode = appCode,
             Version = version,
             FileUrlPrefix = prefix,
             TotalBytes = parts.Sum(static part => part.Size),
@@ -168,8 +166,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         var url = CdnUrlBuilder.Combine(version.FileUrlPrefix, GameFilesName);
         // 不同渠道可能复用同一路径；活动安装路径必须参与身份，避免沿用另一渠道的清单。
-        var installPath = _registry?.Find(version.Uuid)?.InstallPath ?? "";
-        var cacheKey = version.Uuid + '\0' + installPath + '\0' + url.AbsoluteUri;
+        var installPath = _registry?.Find(version.AppCode)?.InstallPath ?? "";
+        var cacheKey = version.AppCode + '\0' + installPath + '\0' + url.AbsoluteUri;
 
         lock (_gate)
         {
@@ -187,7 +185,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             {
                 _telemetry?.Log(
                     TelemetryLevel.Warning,
-                    $"[{version.Uuid}] {GameFilesName} hashed to {ManifestCrypto.Md5Hex(payload.Value.Span)}, " +
+                    $"[{version.AppCode}] {GameFilesName} hashed to {ManifestCrypto.Md5Hex(payload.Value.Span)}, " +
                     $"expected {expectedMd5} ({payload.Value.Length} B from {url})");
                 continue;
             }
@@ -197,7 +195,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             {
                 _telemetry?.Log(
                     TelemetryLevel.Error,
-                    $"[{version.Uuid}] {GameFilesName} decrypted to something that is not a manifest.");
+                    $"[{version.AppCode}] {GameFilesName} decrypted to something that is not a manifest.");
                 return null;
             }
 
@@ -205,7 +203,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             {
                 _telemetry?.Log(
                     TelemetryLevel.Warning,
-                    $"[{version.Uuid}] {manifest.Rejected.Count} manifest entries were refused as unsafe paths.");
+                    $"[{version.AppCode}] {manifest.Rejected.Count} manifest entries were refused as unsafe paths.");
             }
 
             Remember(cacheKey, manifest);
@@ -215,15 +213,15 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return null;
     }
 
-    public Task<GameBuild?> GetBuildAsync(string uuid, CancellationToken cancellationToken = default) =>
-        GetBuildAsync(uuid, forceRefresh: false, cancellationToken);
+    public Task<GameBuild?> GetBuildAsync(string appCode, CancellationToken cancellationToken = default) =>
+        GetBuildAsync(appCode, forceRefresh: false, cancellationToken);
 
     public async Task<GameVersionInfo?> RefreshAsync(
         GameVersionInfo stale, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stale);
 
-        var build = await GetBuildAsync(stale.Uuid, forceRefresh: true, cancellationToken).ConfigureAwait(false);
+        var build = await GetBuildAsync(stale.AppCode, forceRefresh: true, cancellationToken).ConfigureAwait(false);
         if (build is null) return null;
 
         var fresh = ToVersionInfo(build);
@@ -232,22 +230,22 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return string.Equals(fresh.Version, stale.Version, StringComparison.Ordinal) ? fresh : null;
     }
 
-    public string? AppCodeFor(string uuid)
+    public string? AppCodeFor(string appCode)
     {
-        uuid = CanonicalAppCode(uuid);
+        appCode = CanonicalAppCode(appCode);
         lock (_gate)
         {
-            if (_appCodes.TryGetValue(uuid, out var pinned)) return pinned;
+            if (_appCodes.TryGetValue(appCode, out var pinned)) return pinned;
         }
 
-        var game = _catalog?.Find(uuid);
-        return Trimmed(game?.AppCode) ?? Trimmed(game?.Uuid);
+        var game = _catalog?.Find(appCode);
+        return Trimmed(game?.AppCode);
     }
 
-    private Task<GameBuild?> GetBuildAsync(string uuid, bool forceRefresh, CancellationToken cancellationToken)
+    private Task<GameBuild?> GetBuildAsync(string appCode, bool forceRefresh, CancellationToken cancellationToken)
     {
-        var canonical = CanonicalAppCode(uuid);
-        var installed = _registry?.Find(canonical) ?? _registry?.Find(uuid);
+        var canonical = CanonicalAppCode(appCode);
+        var installed = _registry?.Find(canonical) ?? _registry?.Find(appCode);
         var installedVersion = Trimmed(installed?.Version) ?? "";
         // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
         var cacheKey = canonical + '\0' + installedVersion + '\0' + installed?.InstallPath;
@@ -296,29 +294,29 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private async Task<GameBuild?> FetchBuildAsync(
-        string uuid,
+        string appCode,
         string installedVersion,
         string cacheKey,
         CancellationToken cancellationToken)
     {
-        var appCode = AppCodeFor(uuid);
-        if (appCode is null)
+        var resolvedAppCode = AppCodeFor(appCode);
+        if (resolvedAppCode is null)
         {
             _telemetry?.Log(
                 TelemetryLevel.Warning,
-                $"[{uuid}] no app code: the catalogue has no Game.AppCode for it and nothing was pinned.");
+                $"[{appCode}] no app code: the catalogue has no Game.AppCode for it and nothing was pinned.");
             return null;
         }
 
-        var requestContext = await ResolveRequestContextAsync(uuid, cancellationToken).ConfigureAwait(false);
-        var response = await AskAsync(appCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
+        var requestContext = await ResolveRequestContextAsync(appCode, cancellationToken).ConfigureAwait(false);
+        var response = await AskAsync(resolvedAppCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
 
         if (response is not null && installedVersion.Length > 0 && !HasFileTree(response))
         {
             _telemetry?.Log(
                 TelemetryLevel.Info,
-                $"[{uuid}] the answer for installed version {installedVersion} carried no file tree; re-asking as uninstalled.");
-            response = await AskAsync(appCode, "", requestContext, cancellationToken).ConfigureAwait(false) ?? response;
+                $"[{appCode}] the answer for installed version {installedVersion} carried no file tree; re-asking as uninstalled.");
+            response = await AskAsync(resolvedAppCode, "", requestContext, cancellationToken).ConfigureAwait(false) ?? response;
         }
 
         if (response is null) return null;
@@ -327,8 +325,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var issuedAt = OldestSignature(response);
         var build = new GameBuild
         {
-            Uuid = uuid,
-            AppCode = appCode,
+            AppCode = resolvedAppCode,
             Response = response,
             FetchedAt = now,
             SignedUrlsIssuedAt = issuedAt,
@@ -385,12 +382,12 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private async Task<RequestContext> ResolveRequestContextAsync(
-        string uuid,
+        string appCode,
         CancellationToken cancellationToken)
     {
         var options = _options;
         var bootstrap = _bootstrap;
-        var install = _registry?.Find(uuid) ?? _registry?.Find(KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid);
+        var install = _registry?.Find(appCode) ?? _registry?.Find(KnownGames.ByIdentifier(appCode)?.AppCode ?? appCode);
         var installRoot = install?.InstallPath;
         if (string.IsNullOrWhiteSpace(installRoot)) return new RequestContext(options, bootstrap);
 
@@ -422,7 +419,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             _telemetry?.Log(
                 TelemetryLevel.Warning,
-                $"[{build.Uuid}] version {version} is offered with no usable pkg.file_path.");
+                $"[{build.AppCode}] version {version} is offered with no usable pkg.file_path.");
             return null;
         }
 
@@ -442,7 +439,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         return new GameVersionInfo
         {
-            Uuid = build.Uuid,
+            AppCode = build.AppCode,
             Version = version,
 
             Packages = packages,
@@ -707,7 +704,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
     private async Task<string?> ExpectedManifestMd5Async(GameVersionInfo version, CancellationToken cancellationToken)
     {
-        var build = await GetBuildAsync(version.Uuid, forceRefresh: false, cancellationToken).ConfigureAwait(false);
+        var build = await GetBuildAsync(version.AppCode, forceRefresh: false, cancellationToken).ConfigureAwait(false);
 
         var package = build?.Response.Package;
         if (package is null) return null;

@@ -21,7 +21,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
     private readonly ITelemetry? _telemetry;
     private readonly ThrottledPublisher<ChannelSwitchProgress?> _progress;
     private readonly Lock _operationGate = new();
-    private string? _activeUuid;
+    private string? _activeAppCode;
     private CancellationTokenSource? _operationCancellation;
     private EngineFileDownloader? _activeDownloader;
     private ChannelSwitchPlan? _pausedPlan;
@@ -64,7 +64,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             downloader = _activeDownloader;
             _operationCancellation = null;
             _activeDownloader = null;
-            _activeUuid = null;
+            _activeAppCode = null;
             _pausedPlan = null;
             _cancelRequested = true;
         }
@@ -78,10 +78,10 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
     }
 
     public Task<IReadOnlyList<GameChannel>> GetAvailableChannelsAsync(
-        string uuid, CancellationToken cancellationToken = default)
+        string appCode, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
-        if (KnownGames.ByUuid(uuid) is null)
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        if (KnownGames.ByAppCode(appCode) is null)
             throw new ChannelSwitchException("This game is not supported.");
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -89,9 +89,9 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
     }
 
     public async Task<GameChannel?> GetCurrentAsync(
-        string uuid, CancellationToken cancellationToken = default)
+        string appCode, CancellationToken cancellationToken = default)
     {
-        var root = ResolveRoot(uuid);
+        var root = ResolveRoot(appCode);
         if (root is null) return null;
 
         // 渠道信息已经写在加密 config.ini 中，读取它即可，不需要触发远程发现或完整探测。
@@ -105,52 +105,52 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
     }
 
     public async Task<ChannelSwitchPlan> PlanAsync(
-        string uuid,
+        string appCode,
         GameChannel target,
         CancellationToken cancellationToken = default)
     {
-        BeginOperation(uuid, ChannelSwitchStage.Detecting, ProgressState(DownloadPhase.GameCompleteCheck, 0, 5));
+        BeginOperation(appCode, ChannelSwitchStage.Detecting, ProgressState(DownloadPhase.GameCompleteCheck, 0, 5));
         try
         {
-            using var linked = LinkOperationToken(uuid, cancellationToken);
-            return await PlanCoreAsync(uuid, target, linked.Token).ConfigureAwait(false);
+            using var linked = LinkOperationToken(appCode, cancellationToken);
+            return await PlanCoreAsync(appCode, target, linked.Token).ConfigureAwait(false);
         }
         catch (DirectoryNotFoundException ex)
         {
             _telemetry?.Log(TelemetryLevel.Error,
-                $"channel plan directory disappeared for '{uuid}'", ex);
+                $"channel plan directory disappeared for '{appCode}'", ex);
             throw new ChannelSwitchException("The game directory changed while preparing the channel switch.");
         }
         catch (OperationCanceledException ex)
         {
             _telemetry?.Log(TelemetryLevel.Error,
-                $"channel plan stopped unexpectedly for '{uuid}' (exception={ex.GetType().Name})", ex);
+                $"channel plan stopped unexpectedly for '{appCode}' (exception={ex.GetType().Name})", ex);
             throw new ChannelSwitchException(
                 $"The channel check stopped unexpectedly: {ex.Message}", ex);
         }
         finally
         {
-            EndOperation(uuid);
+            EndOperation(appCode);
         }
     }
 
     private async Task<ChannelSwitchPlan> PlanCoreAsync(
-        string uuid,
+        string appCode,
         GameChannel target,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         ArgumentNullException.ThrowIfNull(target);
 
-        var root = ResolveRoot(uuid)
-                   ?? throw new ChannelSwitchException($"'{uuid}' has no installed directory.");
+        var root = ResolveRoot(appCode)
+                   ?? throw new ChannelSwitchException($"'{appCode}' has no installed directory.");
         if (!DurableFile.DirectoryExists(root))
             throw new ChannelSwitchException($"The installed directory no longer exists: '{root}'.");
 
-        if (_launcher?.IsRunning(uuid) == true)
+        if (_launcher?.IsRunning(appCode) == true)
             throw new ChannelSwitchException("Stop the game before switching channels.");
 
-        var knownGame = KnownGames.ByUuid(uuid)
+        var knownGame = KnownGames.ByAppCode(appCode)
                         ?? throw new ChannelSwitchException("This game is not supported.");
         var detected = await GameProbe.ProbeAsync(root, InstallOrigin.Detected, cancellationToken)
             .ConfigureAwait(false)
@@ -161,7 +161,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
 
         var current = GameChannel.Find(detected.Config?.Channel, detected.Config?.SubChannel)
                       ?? GameChannel.CreateDetected(detected.Config?.Channel, detected.Config?.SubChannel);
-        ReportPlanStep(uuid, 1);
+        ReportPlanStep(appCode, 1);
         var supportedTarget = GameChannel.Supported.FirstOrDefault(channel => channel == target ||
             (string.Equals(channel.Id, target.Id, StringComparison.Ordinal) &&
              string.Equals(channel.LauncherAppCode, target.LauncherAppCode, StringComparison.OrdinalIgnoreCase)));
@@ -171,18 +171,18 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         if (string.Equals(current.Id, supportedTarget.Id, StringComparison.Ordinal))
             throw new ChannelSwitchException("The game is already using this channel.");
 
-        ReportPlanStep(uuid, 2);
-        var currentResolver = CreateResolver(current, knownGame.AppCode, uuid);
-        var targetResolver = CreateResolver(supportedTarget, knownGame.AppCode, uuid);
+        ReportPlanStep(appCode, 2);
+        var currentResolver = CreateResolver(current, knownGame.AppCode, appCode);
+        var targetResolver = CreateResolver(supportedTarget, knownGame.AppCode, appCode);
 
-        var currentVersion = await currentResolver.GetLatestAsync(uuid, cancellationToken)
+        var currentVersion = await currentResolver.GetLatestAsync(appCode, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new ChannelSwitchException("The current channel version could not be retrieved.");
-        var targetVersion = await targetResolver.GetLatestAsync(uuid, cancellationToken)
+        var targetVersion = await targetResolver.GetLatestAsync(appCode, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new ChannelSwitchException("The target channel version could not be retrieved.");
 
-        ReportPlanStep(uuid, 3);
+        ReportPlanStep(appCode, 3);
         var currentManifest = await currentResolver.GetManifestAsync(currentVersion, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new ChannelSwitchException("The current channel file list could not be retrieved.");
@@ -198,19 +198,19 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             throw new ChannelSwitchException("The channel file list did not contain config.ini.");
 
         var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
-        ReportStage(uuid, ChannelSwitchStage.Verifying,
+        ReportStage(appCode, ChannelSwitchStage.Verifying,
             ProgressState(DownloadPhase.GameCompleteCheck, 0, currentManifest.Count + targetManifest.Count));
         var update = installer.PlanManifestDelta(
             currentManifest,
             targetManifest,
             cancellationToken,
-            new InstallProgressForwarder(this, uuid, ChannelSwitchStage.Verifying));
+            new InstallProgressForwarder(this, appCode, ChannelSwitchStage.Verifying));
 
-        ReportPlanStep(uuid, 5);
+        ReportPlanStep(appCode, 5);
 
         return new ChannelSwitchPlan
         {
-            Uuid = uuid,
+            AppCode = appCode,
             InstallRoot = root,
             Current = current,
             Target = supportedTarget,
@@ -246,10 +246,10 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        if (_launcher?.IsRunning(plan.Uuid) == true)
+        if (_launcher?.IsRunning(plan.AppCode) == true)
             throw new ChannelSwitchException("Stop the game before switching channels.");
 
-        BeginOperation(plan.Uuid, ChannelSwitchStage.Downloading,
+        BeginOperation(plan.AppCode, ChannelSwitchStage.Downloading,
             ProgressState(DownloadPhase.Download, 0, plan.Update.BytesToTransfer));
         var paused = false;
         ChannelSwitchProgress? pausedProgress = null;
@@ -258,7 +258,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             if (!DurableFile.DirectoryExists(plan.InstallRoot))
                 throw new ChannelSwitchException($"The installed directory no longer exists: '{plan.InstallRoot}'.");
 
-            using var linked = LinkOperationToken(plan.Uuid, cancellationToken);
+            using var linked = LinkOperationToken(plan.AppCode, cancellationToken);
             using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(plan.InstallRoot));
             var pauseBeforeDownload = false;
             lock (_operationGate)
@@ -281,7 +281,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                     PrecomputedPlan = plan.Update,
                 },
                 new CompositeInstallProgress(progress,
-                    new InstallProgressForwarder(this, plan.Uuid, null)),
+                    new InstallProgressForwarder(this, plan.AppCode, null)),
                 linked.Token).ConfigureAwait(false);
 
             if (result.Succeeded)
@@ -290,10 +290,10 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                 // 否则会把“已切换成功”误报成 OperationCanceledException。
                 await _registry.RefreshAsync(CancellationToken.None).ConfigureAwait(false);
                 if (_content is LiveGameContentResolver live)
-                    live.Invalidate(plan.Uuid);
+                    live.Invalidate(plan.AppCode);
                 _telemetry?.Event("game_channel_switch_complete", new Dictionary<string, string>
                 {
-                    ["uuid"] = plan.Uuid,
+                    ["app_code"] = plan.AppCode,
                     ["from"] = plan.Current.Id,
                     ["to"] = plan.Target.Id,
                     ["downloaded"] = result.FilesDownloaded.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -308,31 +308,31 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             var cancelled = false;
             lock (_operationGate)
             {
-                paused = _pauseRequested && string.Equals(_activeUuid, plan.Uuid, StringComparison.Ordinal);
-                cancelled = _cancelRequested && string.Equals(_activeUuid, plan.Uuid, StringComparison.Ordinal);
+                paused = _pauseRequested && string.Equals(_activeAppCode, plan.AppCode, StringComparison.Ordinal);
+                cancelled = _cancelRequested && string.Equals(_activeAppCode, plan.AppCode, StringComparison.Ordinal);
                 if (paused) _pausedPlan = plan;
             }
 
             if (!paused && !cancelled)
             {
                 _telemetry?.Log(TelemetryLevel.Error,
-                    $"channel switch stopped unexpectedly for '{plan.Uuid}' (stage={_progress.Value?.Stage}, exception={ex.GetType().Name})",
+                    $"channel switch stopped unexpectedly for '{plan.AppCode}' (stage={_progress.Value?.Stage}, exception={ex.GetType().Name})",
                     ex);
                 throw new ChannelSwitchException(
                     $"The channel switch stopped unexpectedly: {ex.Message}", ex);
             }
 
             _telemetry?.Log(TelemetryLevel.Info,
-                $"channel switch {(paused ? "paused" : "cancelled")} for '{plan.Uuid}'", ex);
+                $"channel switch {(paused ? "paused" : "cancelled")} for '{plan.AppCode}'", ex);
 
             if (paused)
             {
                 var current = _progress.Value?.State ??
                     ProgressState(DownloadPhase.Download, 0, plan.Update.BytesToTransfer);
-                ReportStage(plan.Uuid, ChannelSwitchStage.Paused, current);
+                ReportStage(plan.AppCode, ChannelSwitchStage.Paused, current);
                 pausedProgress = new ChannelSwitchProgress
                 {
-                    Uuid = plan.Uuid,
+                    AppCode = plan.AppCode,
                     Stage = ChannelSwitchStage.Paused,
                     State = current,
                 };
@@ -355,18 +355,18 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         }
         finally
         {
-            EndOperation(plan.Uuid);
+            EndOperation(plan.AppCode);
             if (pausedProgress is not null) _progress.PostNow(pausedProgress);
         }
     }
 
-    public Task PauseAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task PauseAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         EngineFileDownloader? downloader;
         lock (_operationGate)
         {
-            if (!string.Equals(_activeUuid, uuid, StringComparison.Ordinal)) return Task.CompletedTask;
+            if (!string.Equals(_activeAppCode, appCode, StringComparison.Ordinal)) return Task.CompletedTask;
             _pauseRequested = true;
             downloader = _activeDownloader;
         }
@@ -376,13 +376,13 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         return Task.CompletedTask;
     }
 
-    public Task ResumeAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task ResumeAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         ChannelSwitchPlan? plan;
         lock (_operationGate)
         {
-            if (!string.Equals(_pausedPlan?.Uuid, uuid, StringComparison.Ordinal)) return Task.CompletedTask;
+            if (!string.Equals(_pausedPlan?.AppCode, appCode, StringComparison.Ordinal)) return Task.CompletedTask;
             plan = _pausedPlan;
             _pausedPlan = null;
         }
@@ -390,27 +390,27 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         return plan is null ? Task.CompletedTask : SwitchAsync(plan, cancellationToken: cancellationToken);
     }
 
-    public Task CancelAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task CancelAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         CancellationTokenSource? operation;
         EngineFileDownloader? downloader;
         var clearPaused = false;
         lock (_operationGate)
         {
-            operation = string.Equals(_activeUuid, uuid, StringComparison.Ordinal)
+            operation = string.Equals(_activeAppCode, appCode, StringComparison.Ordinal)
                 ? _operationCancellation
                 : null;
-            downloader = string.Equals(_activeUuid, uuid, StringComparison.Ordinal)
+            downloader = string.Equals(_activeAppCode, appCode, StringComparison.Ordinal)
                 ? _activeDownloader
                 : null;
-            if (string.Equals(_pausedPlan?.Uuid, uuid, StringComparison.Ordinal))
+            if (string.Equals(_pausedPlan?.AppCode, appCode, StringComparison.Ordinal))
             {
                 _pausedPlan = null;
                 clearPaused = true;
             }
 
-            if (string.Equals(_activeUuid, uuid, StringComparison.Ordinal))
+            if (string.Equals(_activeAppCode, appCode, StringComparison.Ordinal))
             {
                 _pauseRequested = false;
                 _cancelRequested = true;
@@ -425,7 +425,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         return Task.CompletedTask;
     }
 
-    private LiveGameContentResolver CreateResolver(GameChannel channel, string appCode, string uuid)
+    private LiveGameContentResolver CreateResolver(GameChannel channel, string appCode, string launcherAppCode)
     {
         var options = LauncherApiOptions.Default with
         {
@@ -438,21 +438,21 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             SubChannel = channel.LauncherSubChannel,
         };
         var resolver = new LiveGameContentResolver(_http, options: options, bootstrap: bootstrap);
-        resolver.MapAppCode(uuid, appCode);
+        resolver.MapAppCode(appCode, launcherAppCode);
         return resolver;
     }
 
-    private void BeginOperation(string uuid, ChannelSwitchStage stage, DownloadState state)
+    private void BeginOperation(string appCode, ChannelSwitchStage stage, DownloadState state)
     {
         CancellationTokenSource cancellation;
         lock (_operationGate)
         {
-            if (_activeUuid is not null)
+            if (_activeAppCode is not null)
                 throw new ChannelSwitchException("Another channel operation is already in progress.");
             if (_pausedPlan is not null)
                 throw new ChannelSwitchException("Resume or cancel the paused channel operation first.");
 
-            _activeUuid = uuid;
+            _activeAppCode = appCode;
             _operationCancellation = cancellation = new CancellationTokenSource();
             _activeDownloader = null;
             _pausedPlan = null;
@@ -460,16 +460,16 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             _cancelRequested = false;
         }
 
-        ReportStage(uuid, stage, state);
+        ReportStage(appCode, stage, state);
     }
 
-    private void EndOperation(string uuid)
+    private void EndOperation(string appCode)
     {
         CancellationTokenSource? cancellation;
         lock (_operationGate)
         {
-            if (!string.Equals(_activeUuid, uuid, StringComparison.Ordinal)) return;
-            _activeUuid = null;
+            if (!string.Equals(_activeAppCode, appCode, StringComparison.Ordinal)) return;
+            _activeAppCode = null;
             _activeDownloader = null;
             cancellation = _operationCancellation;
             _operationCancellation = null;
@@ -480,28 +480,28 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         _progress.PostNow(null);
     }
 
-    private CancellationTokenSource LinkOperationToken(string uuid, CancellationToken caller)
+    private CancellationTokenSource LinkOperationToken(string appCode, CancellationToken caller)
     {
         lock (_operationGate)
         {
-            var operation = string.Equals(_activeUuid, uuid, StringComparison.Ordinal)
+            var operation = string.Equals(_activeAppCode, appCode, StringComparison.Ordinal)
                 ? _operationCancellation?.Token ?? CancellationToken.None
                 : CancellationToken.None;
             return CancellationTokenSource.CreateLinkedTokenSource(caller, operation);
         }
     }
 
-    private void ReportPlanStep(string uuid, long value) =>
-        ReportStage(uuid, ChannelSwitchStage.Detecting, ProgressState(DownloadPhase.GameCompleteCheck, value, 5));
+    private void ReportPlanStep(string appCode, long value) =>
+        ReportStage(appCode, ChannelSwitchStage.Detecting, ProgressState(DownloadPhase.GameCompleteCheck, value, 5));
 
-    private bool IsActiveOperation(string uuid)
+    private bool IsActiveOperation(string appCode)
     {
         lock (_operationGate)
-            return string.Equals(_activeUuid, uuid, StringComparison.Ordinal);
+            return string.Equals(_activeAppCode, appCode, StringComparison.Ordinal);
     }
 
-    private void ReportStage(string uuid, ChannelSwitchStage stage, DownloadState state) =>
-        _progress.Post(new ChannelSwitchProgress { Uuid = uuid, Stage = stage, State = state });
+    private void ReportStage(string appCode, ChannelSwitchStage stage, DownloadState state) =>
+        _progress.Post(new ChannelSwitchProgress { AppCode = appCode, Stage = stage, State = state });
 
     private static DownloadState ProgressState(DownloadPhase phase, long value, long total) => new()
     {
@@ -514,14 +514,14 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         },
     };
 
-    private string? ResolveRoot(string uuid) =>
-        _registry.Find(uuid)?.InstallPath is { Length: > 0 } root
+    private string? ResolveRoot(string appCode) =>
+        _registry.Find(appCode)?.InstallPath is { Length: > 0 } root
             ? Path.GetFullPath(root)
             : null;
 
     private sealed class InstallProgressForwarder(
         ChannelSwitchService owner,
-        string uuid,
+        string appCode,
         ChannelSwitchStage? fixedStage) : IProgress<InstallProgress>
     {
         public void Report(InstallProgress value)
@@ -533,7 +533,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                 DownloadPhase.Decompress or DownloadPhase.Copy => ChannelSwitchStage.Replacing,
                 _ => ChannelSwitchStage.Verifying,
             };
-            owner.ReportStage(uuid, stage, value.ToDownloadState());
+            owner.ReportStage(appCode, stage, value.ToDownloadState());
         }
     }
 

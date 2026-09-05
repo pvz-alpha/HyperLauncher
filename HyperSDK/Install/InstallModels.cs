@@ -119,7 +119,7 @@ public sealed record InstallRequest
 
     public required string Version { get; init; }
 
-    public string? GameId { get; init; }
+    public string? AppCode { get; init; }
 
     public string? Branch { get; init; }
 

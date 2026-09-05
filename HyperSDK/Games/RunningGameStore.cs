@@ -6,7 +6,7 @@ namespace HyperSDK.Games;
 
 public sealed record RunningGameRecord
 {
-    [JsonPropertyName("uuid")] public string Uuid { get; init; } = "";
+    [JsonPropertyName("appcode")] public string AppCode { get; init; } = "";
 
     [JsonPropertyName("pid")] public int ProcessId { get; init; }
 

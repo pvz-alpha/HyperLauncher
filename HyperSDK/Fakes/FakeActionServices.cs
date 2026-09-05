@@ -19,7 +19,7 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
     {
         _presentation = new StateSignal<MainButtonPresentation>(new MainButtonPresentation
         {
-            Uuid = FakeData.EndfieldUuid,
+            AppCode = FakeData.EndfieldAppCode,
             State = MainButtonState.DownloadGame,
             TextNormal = "下载游戏",
             Tooltip = "下载并安装游戏",
@@ -31,11 +31,11 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
     public IObservable<DownloadState?> Progress => _progress;
 
     public Task<IntegrityReport?> CheckGameCompleteAsync(
-        string? uuid = null,
+        string? appCode = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IntegrityReport?>(new IntegrityReport
         {
-            Uuid = uuid ?? FakeData.EndfieldUuid,
+            AppCode = appCode ?? FakeData.EndfieldAppCode,
             FilesChecked = 0,
         });
 
@@ -70,7 +70,7 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
         return Task.CompletedTask;
     }
 
-    public Task UninstallAsync(string uuid, CancellationToken cancellationToken = default) => CancelAsync(cancellationToken);
+    public Task UninstallAsync(string appCode, CancellationToken cancellationToken = default) => CancelAsync(cancellationToken);
 
     private async Task PumpAsync(CancellationToken token)
     {
@@ -120,7 +120,7 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
     private void Publish(MainButtonState state, string label) =>
         _presentation.OnNext(new MainButtonPresentation
         {
-            Uuid = FakeData.EndfieldUuid,
+            AppCode = FakeData.EndfieldAppCode,
             State = state,
             TextNormal = label,
         });
@@ -132,7 +132,7 @@ public sealed class FakePreDownloadService : IPreDownloadService
 {
     private readonly StateSignal<PreDownloadPresentation> _presentation = new(new PreDownloadPresentation
     {
-        Uuid = FakeData.EndfieldUuid,
+        AppCode = FakeData.EndfieldAppCode,
         State = PreDownloadState.None,
     });
 
@@ -140,7 +140,7 @@ public sealed class FakePreDownloadService : IPreDownloadService
 
     public IObservable<DownloadState?> Progress { get; } = Signal.Emit<DownloadState?>(null);
 
-    public Task RefreshAsync(string? uuid = null, CancellationToken cancellationToken = default) =>
+    public Task RefreshAsync(string? appCode = null, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
     public Task InvokeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task PauseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -150,7 +150,7 @@ public sealed class FakePreDownloadService : IPreDownloadService
 public sealed class FakeIntegrityService : IIntegrityService
 {
     public async Task<IntegrityReport> VerifyAsync(
-        string uuid,
+        string appCode,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -166,11 +166,11 @@ public sealed class FakeIntegrityService : IIntegrityService
             await Task.Delay(60, cancellationToken).ConfigureAwait(false);
         }
 
-        return new IntegrityReport { Uuid = uuid, FilesChecked = files };
+        return new IntegrityReport { AppCode = appCode, FilesChecked = files };
     }
 
     public Task RepairAsync(
-        string uuid,
+        string appCode,
         IntegrityReport report,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -52,7 +52,7 @@ public static class ButtonCaptions
     };
 
     public static MainButtonPresentation Present(
-        string uuid,
+        string appCode,
         MainButtonState state,
         ILocalizationService? localization,
         string? subTipKey = null)
@@ -63,7 +63,7 @@ public static class ButtonCaptions
 
         return new MainButtonPresentation
         {
-            Uuid = uuid,
+            AppCode = appCode,
             State = state,
             TextNormal = normal,
             TextHover = string.Equals(hover, normal, StringComparison.Ordinal) ? null : hover,
@@ -73,7 +73,7 @@ public static class ButtonCaptions
     }
 
     public static PreDownloadPresentation Present(
-        string uuid,
+        string appCode,
         PreDownloadState state,
         ILocalizationService? localization)
     {
@@ -81,7 +81,7 @@ public static class ButtonCaptions
 
         return new PreDownloadPresentation
         {
-            Uuid = uuid,
+            AppCode = appCode,
             State = state,
             TextNormal = Lookup(localization, PreDownloadNormalPrefix + wire),
             Tooltip = Lookup(localization, PreDownloadTooltipPrefix + wire),

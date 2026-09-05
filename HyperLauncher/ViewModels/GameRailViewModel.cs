@@ -34,14 +34,14 @@ public sealed class GameTileViewModel : ReactiveObject
     private string _actionLabel = "";
     private string _sizeText = "";
     private string _progressText = "";
-    public GameTileViewModel(string uuid, GameTheme? theme)
+    public GameTileViewModel(string appCode, GameTheme? theme)
     {
-        Uuid = uuid;
+        AppCode = appCode;
         Theme = theme;
         Accent = GameArtwork.Accent(theme);
     }
 
-    public string Uuid { get; }
+    public string AppCode { get; }
 
     public GameTheme? Theme { get; }
 
@@ -149,7 +149,7 @@ public sealed class GameTileViewModel : ReactiveObject
 
     internal void Update(Game game, InstalledGame? installed, GameCatalogStrings strings)
     {
-        DisplayName = FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode, game.Uuid);
+        DisplayName = FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode);
         Monogram = DisplayName.Length > 0 ? DisplayName[..1] : "?";
 
         Badge = Classify(game, installed);
@@ -417,7 +417,7 @@ public abstract class GameListViewModel : ViewModelBase
     private IReadOnlyList<Game> _catalogue;
     private IReadOnlyList<InstalledGame> _installed;
     private IReadOnlyList<string> _order;
-    private string? _selectedUuid;
+    private string? _selectedAppCode;
     private GameCatalogStrings _strings;
     protected GameListViewModel(
         IGameCatalogService catalog,
@@ -444,7 +444,7 @@ public abstract class GameListViewModel : ViewModelBase
         _catalogue = CatalogPadding.Apply(catalog.Current);
         _installed = registry.Current;
         _order = settings.Launcher.GameOrder;
-        _selectedUuid = selection.CurrentGame?.Uuid;
+        _selectedAppCode = selection.CurrentGame?.AppCode;
         _strings = GameCatalogStrings.From(localization);
 
         OpenGame = ReactiveCommand.CreateFromTask<GameTileViewModel>(OpenGameAsync);
@@ -473,10 +473,10 @@ public abstract class GameListViewModel : ViewModelBase
                 .DisposeWith(disposables);
 
             selection.Current
-                .Select(game => game?.Uuid)
+                .Select(game => game?.AppCode)
                 .DistinctUntilChanged(StringComparer.Ordinal)
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(uuid => { _selectedUuid = uuid; ApplySelection(); })
+                .Subscribe(appCode => { _selectedAppCode = appCode; ApplySelection(); })
                 .DisposeWith(disposables);
 
             localization.LanguageChanged
@@ -524,7 +524,7 @@ public abstract class GameListViewModel : ViewModelBase
 
     private async Task OpenGameAsync(GameTileViewModel tile)
     {
-        await _selection.SelectAsync(tile.Uuid).ConfigureAwait(true);
+        await _selection.SelectAsync(tile.AppCode).ConfigureAwait(true);
         _navigation.NavigateTo(AppPage.GameHome);
     }
 
@@ -532,7 +532,7 @@ public abstract class GameListViewModel : ViewModelBase
     {
         if (!tile.CanQuickAction) return;
 
-        await _selection.SelectAsync(tile.Uuid).ConfigureAwait(true);
+        await _selection.SelectAsync(tile.AppCode).ConfigureAwait(true);
 
         if (tile.Badge == GameBadgeKind.Downloading)
         {
@@ -547,7 +547,7 @@ public abstract class GameListViewModel : ViewModelBase
     private async Task PersistOrderAsync()
     {
         var order = new string[Games.Count];
-        for (var i = 0; i < order.Length; i++) order[i] = Games[i].Uuid;
+        for (var i = 0; i < order.Length; i++) order[i] = Games[i].AppCode;
 
         _order = order;
 
@@ -563,18 +563,18 @@ public abstract class GameListViewModel : ViewModelBase
         for (var target = 0; target < ordered.Count; target++)
         {
             var game = ordered[target];
-            var current = IndexOfUuid(game.Uuid);
+            var current = IndexOfAppCode(game.AppCode);
 
             if (current < 0)
             {
-                Games.Insert(target, new GameTileViewModel(game.Uuid, game.Theme));
+                Games.Insert(target, new GameTileViewModel(game.AppCode, game.Theme));
             }
             else if (current != target)
             {
                 Games.Move(current, target);
             }
 
-            Games[target].Update(game, FindInstalled(game.Uuid), _strings);
+            Games[target].Update(game, FindInstalled(game.AppCode), _strings);
         }
 
         while (Games.Count > ordered.Count) Games.RemoveAt(Games.Count - 1);
@@ -587,25 +587,25 @@ public abstract class GameListViewModel : ViewModelBase
     {
         foreach (var tile in Games)
         {
-            tile.IsSelected = string.Equals(tile.Uuid, _selectedUuid, StringComparison.Ordinal);
+            tile.IsSelected = string.Equals(tile.AppCode, _selectedAppCode, StringComparison.Ordinal);
         }
     }
 
-    private int IndexOfUuid(string uuid)
+    private int IndexOfAppCode(string appCode)
     {
         for (var i = 0; i < Games.Count; i++)
         {
-            if (string.Equals(Games[i].Uuid, uuid, StringComparison.Ordinal)) return i;
+            if (string.Equals(Games[i].AppCode, appCode, StringComparison.Ordinal)) return i;
         }
 
         return -1;
     }
 
-    private InstalledGame? FindInstalled(string uuid)
+    private InstalledGame? FindInstalled(string appCode)
     {
         foreach (var installed in _installed)
         {
-            if (string.Equals(installed.Uuid, uuid, StringComparison.Ordinal)) return installed;
+            if (string.Equals(installed.AppCode, appCode, StringComparison.Ordinal)) return installed;
         }
 
         return null;
@@ -620,14 +620,14 @@ public abstract class GameListViewModel : ViewModelBase
         for (var i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
 
         var index = new Dictionary<string, int>(sorted.Count, StringComparer.Ordinal);
-        for (var i = 0; i < sorted.Count; i++) index.TryAdd(sorted[i].Uuid, i);
+        for (var i = 0; i < sorted.Count; i++) index.TryAdd(sorted[i].AppCode, i);
 
         sorted.Sort((a, b) =>
         {
-            var ra = rank.TryGetValue(a.Uuid, out var x) ? x : int.MaxValue;
-            var rb = rank.TryGetValue(b.Uuid, out var y) ? y : int.MaxValue;
+            var ra = rank.TryGetValue(a.AppCode, out var x) ? x : int.MaxValue;
+            var rb = rank.TryGetValue(b.AppCode, out var y) ? y : int.MaxValue;
             if (ra != rb) return ra.CompareTo(rb);
-            return index.GetValueOrDefault(a.Uuid).CompareTo(index.GetValueOrDefault(b.Uuid));
+            return index.GetValueOrDefault(a.AppCode).CompareTo(index.GetValueOrDefault(b.AppCode));
         });
 
         return sorted;
@@ -665,7 +665,7 @@ internal static class CatalogPadding
 
             padded.Add(source with
             {
-                Uuid = $"padded-{i:D4}-{source.Uuid}",
+                AppCode = $"padded-{i:D4}-{source.AppCode}",
                 DisplayName = $"{source.DisplayName ?? source.GameName} {i}",
                 State = state,
                 DownloadState = state is GameState.Download or GameState.Pause

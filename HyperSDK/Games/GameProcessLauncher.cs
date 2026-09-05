@@ -63,15 +63,15 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
 
     public IObservable<string> Exited => _exited;
 
-    public bool IsRunning(string uuid) => _running.Value.Contains(uuid);
+    public bool IsRunning(string appCode) => _running.Value.Contains(appCode);
 
     public GameLaunchProfile Profile => _profile;
 
-    public bool TryGetProcessId(string uuid, out int processId)
+    public bool TryGetProcessId(string appCode, out int processId)
     {
         foreach (var tracked in _tracked.Values)
         {
-            if (!string.Equals(tracked.Uuid, uuid, StringComparison.Ordinal)) continue;
+            if (!string.Equals(tracked.AppCode, appCode, StringComparison.Ordinal)) continue;
             processId = tracked.ProcessId;
             return true;
         }
@@ -89,7 +89,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         ArgumentNullException.ThrowIfNull(settings);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (TryGetProcessId(game.Uuid, out var alreadyRunning))
+        if (TryGetProcessId(game.AppCode, out var alreadyRunning))
         {
             return new GameLaunchResult
             {
@@ -130,7 +130,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var workingDirectory = Path.GetDirectoryName(executable) ?? game.InstallPath;
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await Start(game.Uuid, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
+        return await Start(game.AppCode, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -150,7 +150,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             var process = TryOpenRecorded(record);
             if (process is null) continue;
 
-            Attach(record.Uuid, process, record.StartedAt, record.ExecutablePath, record.CommandLine, record.Elevated);
+            Attach(record.AppCode, process, record.StartedAt, record.ExecutablePath, record.CommandLine, record.Elevated);
             reattached++;
         }
 
@@ -168,7 +168,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     }
 
     private async Task<GameLaunchResult> Start(
-        string uuid,
+        string appCode,
         string executable,
         string workingDirectory,
         GameCommandLine commandLine,
@@ -196,21 +196,21 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             catch (Win32Exception declined) when (declined.NativeErrorCode == ErrorCancelled)
             {
 
-                _telemetry?.Log(TelemetryLevel.Info, $"Elevation declined for {uuid}.");
+                _telemetry?.Log(TelemetryLevel.Info, $"Elevation declined for {appCode}.");
                 return new GameLaunchResult { Started = false, CommandLine = commandLine.FullCommandLine };
             }
             catch (Win32Exception failed)
             {
-                return Failure(uuid, failed, commandLine);
+                return Failure(appCode, failed, commandLine);
             }
         }
         catch (Win32Exception failed)
         {
-            return Failure(uuid, failed, commandLine);
+            return Failure(appCode, failed, commandLine);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or PlatformNotSupportedException)
         {
-            _telemetry?.Log(TelemetryLevel.Error, $"Launch of {uuid} failed.", ex);
+            _telemetry?.Log(TelemetryLevel.Error, $"Launch of {appCode} failed.", ex);
             return new GameLaunchResult
             {
                 Started = false,
@@ -244,7 +244,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException)
             {
                 TerminateUntrackedProcess(process);
-                _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {uuid} failed.", ex);
+                _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {appCode} failed.", ex);
                 return new GameLaunchResult
                 {
                     Started = false,
@@ -259,7 +259,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
                 TerminateUntrackedProcess(process);
                 _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
                 {
-                    ["uuid"] = uuid,
+                    ["app_code"] = appCode,
                     ["method"] = injectionSettings.Method.ToString(),
                     ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -276,20 +276,20 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
 
             _telemetry?.Event("launcher_game_injection", new Dictionary<string, string>
             {
-                ["uuid"] = uuid,
+                ["app_code"] = appCode,
                 ["method"] = injectionSettings.Method.ToString(),
                 ["count"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
         }
 
         var startedAt = StartTimeOf(process);
-        Attach(uuid, process, startedAt, executable, commandLine.FullCommandLine, elevated);
+        Attach(appCode, process, startedAt, executable, commandLine.FullCommandLine, elevated);
         PublishRunning();
         _store.ScheduleSave(Snapshot);
 
         _telemetry?.Event("launcher_game_launch", new Dictionary<string, string>
         {
-            ["uuid"] = uuid,
+            ["app_code"] = appCode,
             ["pid"] = process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["elevated"] = elevated ? "1" : "0",
         });
@@ -339,11 +339,11 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             Verb = "runas",
         };
 
-    private GameLaunchResult Failure(string uuid, Win32Exception exception, GameCommandLine commandLine)
+    private GameLaunchResult Failure(string appCode, Win32Exception exception, GameCommandLine commandLine)
     {
         _telemetry?.Log(
             TelemetryLevel.Error,
-            $"Launch of {uuid} failed with Win32 error {exception.NativeErrorCode}.",
+            $"Launch of {appCode} failed with Win32 error {exception.NativeErrorCode}.",
             exception);
 
         return new GameLaunchResult
@@ -361,7 +361,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     }
 
     private void Attach(
-        string uuid,
+        string appCode,
         Process process,
         DateTimeOffset startedAt,
         string? executable,
@@ -370,7 +370,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     {
         var tracked = new TrackedProcess
         {
-            Uuid = uuid,
+            AppCode = appCode,
             Process = process,
             ProcessId = process.Id,
             StartedAt = startedAt,
@@ -407,7 +407,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var stillRunning = false;
         foreach (var other in _tracked.Values)
         {
-            if (!string.Equals(other.Uuid, tracked.Uuid, StringComparison.Ordinal)) continue;
+            if (!string.Equals(other.AppCode, tracked.AppCode, StringComparison.Ordinal)) continue;
             stillRunning = true;
             break;
         }
@@ -420,12 +420,12 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         lock (_publishLock)
         {
             if (_disposed) return;
-            _exited.OnNext(tracked.Uuid);
+            _exited.OnNext(tracked.AppCode);
         }
 
         _telemetry?.Event("launcher_game_exit", new Dictionary<string, string>
         {
-            ["uuid"] = tracked.Uuid,
+            ["app_code"] = tracked.AppCode,
             ["pid"] = tracked.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
         });
     }
@@ -433,7 +433,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private void PublishRunning()
     {
         var next = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var tracked in _tracked.Values) next.Add(tracked.Uuid);
+        foreach (var tracked in _tracked.Values) next.Add(tracked.AppCode);
 
         lock (_publishLock)
         {
@@ -447,7 +447,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     [
         .. _tracked.Values.Select(t => new RunningGameRecord
         {
-            Uuid = t.Uuid,
+            AppCode = t.AppCode,
             ProcessId = t.ProcessId,
             StartedAt = t.StartedAt,
             ExecutablePath = t.ExecutablePath,
@@ -578,7 +578,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     {
         private int _completed;
 
-        public required string Uuid { get; init; }
+        public required string AppCode { get; init; }
         public required Process Process { get; init; }
         public required int ProcessId { get; init; }
         public required DateTimeOffset StartedAt { get; init; }

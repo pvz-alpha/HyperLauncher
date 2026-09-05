@@ -14,7 +14,7 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
     private readonly IDisposable _catalogSubscription;
     private readonly Lock _gate = new();
 
-    private string? _desiredUuid;
+    private string? _desiredAppCode;
 
     private bool _disposed;
 
@@ -29,7 +29,7 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
         _catalog = catalog;
         _settings = settings;
         _telemetry = telemetry;
-        _desiredUuid = settings.Launcher.LastGameUuid;
+        _desiredAppCode = settings.Launcher.LastGameAppCode;
 
         _catalogSubscription = catalog.Games.Subscribe(Reconcile);
     }
@@ -38,33 +38,32 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
 
     public Game? CurrentGame => _current.Value;
 
-    public Task SelectAsync(string uuid, CancellationToken cancellationToken = default)
+    public Task SelectAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(uuid)) return Task.CompletedTask;
+        if (string.IsNullOrEmpty(appCode)) return Task.CompletedTask;
 
         lock (_gate)
         {
-            _desiredUuid = uuid;
+            _desiredAppCode = appCode;
         }
 
-        var game = _catalog.Find(uuid);
+        var game = _catalog.Find(appCode);
         if (game is not null && !ReferenceEquals(game, _current.Value))
         {
             _current.OnNext(game);
             _telemetry?.Event("launcher_switch_game", new Dictionary<string, string>
             {
-                ["uuid"] = uuid,
                 ["app_code"] = game.AppCode ?? "",
             });
         }
 
-        return PersistAsync(s => s with { LastGameUuid = uuid }, cancellationToken);
+        return PersistAsync(s => s with { LastGameAppCode = appCode }, cancellationToken);
     }
 
-    public Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default)
+    public Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(uuidsInOrder);
-        return PersistAsync(s => s with { GameOrder = [.. uuidsInOrder] }, cancellationToken);
+        ArgumentNullException.ThrowIfNull(appCodesInOrder);
+        return PersistAsync(s => s with { GameOrder = [.. appCodesInOrder] }, cancellationToken);
     }
 
     private void Reconcile(IReadOnlyList<Game> games)
@@ -72,15 +71,15 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
         if (_disposed) return;
 
         string? desired;
-        lock (_gate) desired = _desiredUuid;
+        lock (_gate) desired = _desiredAppCode;
 
         var resolved =
             (desired is { Length: > 0 }
-                ? games.FirstOrDefault(g => string.Equals(g.Uuid, desired, StringComparison.Ordinal))
+                ? games.FirstOrDefault(g => string.Equals(g.AppCode, desired, StringComparison.Ordinal))
                 : null)
             ?? games.FirstOrDefault();
 
-        if (resolved?.Uuid == _current.Value?.Uuid && resolved is not null) return;
+        if (resolved?.AppCode == _current.Value?.AppCode && resolved is not null) return;
 
         _current.OnNext(resolved);
     }

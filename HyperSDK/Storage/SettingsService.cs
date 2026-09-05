@@ -100,35 +100,38 @@ public sealed class SettingsService : ISettingsService, IDisposable
         return Task.CompletedTask;
     }
 
-    public GameSettings GetGame(string uuid)
+    public GameSettings GetGame(string appCode)
     {
-        ArgumentException.ThrowIfNullOrEmpty(uuid);
+        ArgumentException.ThrowIfNullOrEmpty(appCode);
 
         lock (_gate)
         {
-
-            return _games.TryGetValue(uuid, out var settings) ? settings : new GameSettings { Uuid = uuid };
+            return _games.TryGetValue(appCode, out var settings)
+                ? settings
+                : new GameSettings { AppCode = appCode };
         }
     }
 
     public Task UpdateGameAsync(
-        string uuid,
+        string appCode,
         Func<GameSettings, GameSettings> mutate,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(uuid);
+        ArgumentException.ThrowIfNullOrEmpty(appCode);
         ArgumentNullException.ThrowIfNull(mutate);
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_gate)
         {
-            var current = _games.TryGetValue(uuid, out var existing) ? existing : new GameSettings { Uuid = uuid };
+            var current = _games.TryGetValue(appCode, out var existing)
+                ? existing
+                : new GameSettings { AppCode = appCode };
             var updated = mutate(current);
             if (updated is null) return Task.CompletedTask;
 
-            updated = updated.Uuid == uuid ? updated : updated with { Uuid = uuid };
+            updated = updated.AppCode == appCode ? updated : updated with { AppCode = appCode };
 
-            _games[uuid] = updated;
+            _games[appCode] = updated;
             MarkDirty();
             _gameChanged.OnNext(updated);
         }
@@ -156,10 +159,12 @@ public sealed class SettingsService : ISettingsService, IDisposable
             _launcherValue = document.Launcher ?? new LauncherSettings();
             _games.Clear();
 
-            foreach (var (uuid, settings) in document.Games ?? [])
+            foreach (var (appCode, settings) in document.Games ?? [])
             {
-                if (string.IsNullOrEmpty(uuid) || settings is null) continue;
-                _games[uuid] = settings.Uuid == uuid ? settings : settings with { Uuid = uuid };
+                if (string.IsNullOrEmpty(appCode) || settings is null) continue;
+                _games[appCode] = settings.AppCode == appCode
+                    ? settings
+                    : settings with { AppCode = appCode };
             }
 
             launcher = _launcherValue;

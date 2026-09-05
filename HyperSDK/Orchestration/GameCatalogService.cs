@@ -23,7 +23,6 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
     [
         new Game
         {
-            Uuid = "GzD1CpaWgmSq1wew",
             AppCode = "GzD1CpaWgmSq1wew",
             GameName = "Arknights",
             DisplayName = "明日方舟",
@@ -33,7 +32,6 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
         },
         new Game
         {
-            Uuid = "6LL0KJuqHBVz33WK",
             AppCode = "6LL0KJuqHBVz33WK",
             GameName = "Endfield",
             DisplayName = "明日方舟：终末地",
@@ -43,7 +41,6 @@ public sealed class BuiltInGameCatalogSource : IGameCatalogSource
         },
         new Game
         {
-            Uuid = "Vp2jukCCSUGztqli",
             AppCode = "Vp2jukCCSUGztqli",
             GameName = "POPUCOM",
             DisplayName = "泡姆泡姆",
@@ -99,13 +96,12 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
     public IReadOnlyList<Game> Current => _games.Value;
 
-    public Game? Find(string uuid)
+    public Game? Find(string appCode)
     {
-        var appCode = KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid;
+        appCode = KnownGames.ByIdentifier(appCode)?.AppCode ?? appCode;
         foreach (var game in _games.Value)
         {
-            if (string.Equals(game.Uuid, appCode, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(game.AppCode, appCode, StringComparison.OrdinalIgnoreCase)) return game;
+            if (string.Equals(game.AppCode, appCode, StringComparison.OrdinalIgnoreCase)) return game;
         }
 
         return null;
@@ -136,17 +132,17 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         Republish();
     }
 
-    public void ReportGameState(string uuid, GameState state, DownloadState? download, bool isPreDownload = false)
+    public void ReportGameState(string appCode, GameState state, DownloadState? download, bool isPreDownload = false)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
-        uuid = KnownGames.ByIdentifier(uuid)?.AppCode ?? uuid.Trim();
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        appCode = KnownGames.ByIdentifier(appCode)?.AppCode ?? appCode.Trim();
 
         lock (_gate)
         {
             if (download is null && state is GameState.Installed or GameState.Uninstalled)
-                _live.Remove(uuid);
+                _live.Remove(appCode);
             else
-                _live[uuid] = new LiveState(state, download, isPreDownload);
+                _live[appCode] = new LiveState(state, download, isPreDownload);
         }
 
         Republish();
@@ -173,7 +169,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
         foreach (var game in offered)
         {
-            var appCode = CanonicalAppCode(game.AppCode, game.Uuid);
+            var appCode = CanonicalAppCode(game.AppCode, game.AppCode);
             if (appCode is null) continue;
             var installed = _registry.Find(appCode);
             var hasLive = live.TryGetValue(appCode, out var reading);
@@ -184,7 +180,6 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
             merged.Add(game with
             {
-                Uuid = appCode,
                 AppCode = appCode,
                 State = state,
                 DownloadState = hasLive ? reading.Download : null,
@@ -205,7 +200,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
         return [.. games
             .Select((game, index) => (game, index))
-            .OrderBy(entry => rank.TryGetValue(entry.game.Uuid, out var r) ? r : int.MaxValue)
+            .OrderBy(entry => rank.TryGetValue(entry.game.AppCode, out var r) ? r : int.MaxValue)
             .ThenBy(entry => entry.index)
             .Select(entry => entry.game)];
     }
@@ -259,16 +254,16 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var game in games)
         {
-            var appCode = CanonicalAppCode(game.AppCode, game.Uuid);
+            var appCode = CanonicalAppCode(game.AppCode, game.AppCode);
             if (appCode is null || !seen.Add(appCode)) continue;
-            result.Add(game with { Uuid = appCode, AppCode = appCode });
+            result.Add(game with { AppCode = appCode });
         }
         return result;
     }
 
-    private static string? CanonicalAppCode(string? appCode, string? uuid)
+    private static string? CanonicalAppCode(string? appCode, string? fallback)
     {
-        var candidate = FirstNonEmpty(appCode, uuid);
+        var candidate = FirstNonEmpty(appCode, fallback);
         return candidate is null ? null : KnownGames.ByIdentifier(candidate)?.AppCode ?? candidate;
     }
 

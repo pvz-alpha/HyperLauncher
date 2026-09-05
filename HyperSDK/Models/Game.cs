@@ -4,10 +4,11 @@ namespace HyperSDK.Models;
 
 public sealed record Game
 {
+    /// <summary>跨渠道稳定的官方游戏标识。</summary>
+    public string AppCode { get; init; } = "";
 
-    public string Uuid { get; init; } = "";
-
-    public string? AppCode { get; init; }
+    /// <summary>服务端返回的渠道实例 UUID；与跨渠道 AppCode 不同。</summary>
+    [JsonPropertyName("uuid")] public string? ChannelUuid { get; init; }
 
     public string? GameName { get; init; }
 
@@ -62,7 +63,8 @@ public sealed record DownloadProgress
 
 public sealed record MainButtonPresentation
 {
-    public string Uuid { get; init; } = "";
+    /// <summary>该按钮所属游戏的 AppCode。</summary>
+    public string AppCode { get; init; } = "";
     public MainButtonState State { get; init; }
     public string? TextNormal { get; init; }
     public string? TextHover { get; init; }
@@ -73,7 +75,8 @@ public sealed record MainButtonPresentation
 
 public sealed record PreDownloadPresentation
 {
-    public string Uuid { get; init; } = "";
+    /// <summary>该预下载按钮所属游戏的 AppCode。</summary>
+    public string AppCode { get; init; } = "";
     public PreDownloadState State { get; init; }
     public string? TextNormal { get; init; }
     public string? Tooltip { get; init; }

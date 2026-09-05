@@ -214,7 +214,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         _modalLayer.IsVisible = false;
         _scrim.IsVisible = false;
-        _root.IsVisible = _confirm is not null;
+        _root.IsVisible = true;
 
         var restore = _focusBeforeOpen;
         _focusBeforeOpen = null;
@@ -295,7 +295,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         _confirmLayer.IsVisible = false;
         _confirmScrim.IsVisible = false;
-        _root.IsVisible = _current is not null;
+        _root.IsVisible = true;
 
         var restore = _focusBeforeConfirm;
         _focusBeforeConfirm = null;

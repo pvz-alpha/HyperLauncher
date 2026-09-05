@@ -16,7 +16,7 @@ public interface IGameCatalogService
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
     /// <summary>按跨渠道稳定的 appcode 查找游戏。</summary>
-    Game? Find(string uuid);
+    Game? Find(string appCode);
 }
 
 /// <summary>发现、登记并维护本机已安装游戏。</summary>
@@ -29,14 +29,14 @@ public interface IGameRegistry
     IReadOnlyList<InstalledGame> Current { get; }
 
     /// <summary>按跨渠道稳定的 appcode 查找当前选中的已安装游戏。</summary>
-    InstalledGame? Find(string uuid);
+    InstalledGame? Find(string appCode);
 
     /// <summary>获取同一 appcode 下探测到的全部渠道安装。</summary>
-    IReadOnlyList<InstalledGame> FindAll(string uuid) =>
-        Find(uuid) is { } game ? [game] : [];
+    IReadOnlyList<InstalledGame> FindAll(string appCode) =>
+        Find(appCode) is { } game ? [game] : [];
 
     /// <summary>将指定渠道安装设为当前启动目标。</summary>
-    Task<bool> SelectInstallationAsync(string uuid, string channelId, CancellationToken cancellationToken = default) =>
+    Task<bool> SelectInstallationAsync(string appCode, string channelId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
 
     /// <summary>重新扫描本机游戏安装。</summary>
@@ -46,15 +46,13 @@ public interface IGameRegistry
     Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default);
 
     /// <summary>移除指定游戏的安装登记。</summary>
-    Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default);
+    Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default);
 }
 
 public sealed record InstalledGame
 {
-    public string Uuid { get; init; } = "";
-
-    /// <summary>跨渠道稳定的官方游戏标识；Uuid 保留为现有 API 的兼容名称。</summary>
-    public string AppCode => Uuid;
+    /// <summary>跨渠道稳定的官方游戏标识。</summary>
+    public string AppCode { get; init; } = "";
 
     public string InstallPath { get; init; } = "";
 
@@ -80,6 +78,7 @@ public sealed record InstalledGame
 
 public sealed record GameInstallation
 {
+    /// <summary>跨渠道稳定的官方游戏标识。</summary>
     public string AppCode { get; init; } = "";
 
     public string InstallPath { get; init; } = "";
@@ -112,8 +111,8 @@ public interface IGameSelectionService
     Game? CurrentGame { get; }
 
     /// <summary>切换到指定 appcode 的游戏。</summary>
-    Task SelectAsync(string uuid, CancellationToken cancellationToken = default);
+    Task SelectAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>持久化游戏 appcode 的显示顺序。</summary>
-    Task ReorderAsync(IReadOnlyList<string> uuidsInOrder, CancellationToken cancellationToken = default);
+    Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default);
 }

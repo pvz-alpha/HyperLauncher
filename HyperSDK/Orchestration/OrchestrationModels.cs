@@ -55,7 +55,7 @@ public sealed record GameAvailability
 
 public sealed record MainButtonInputs
 {
-    public string Uuid { get; init; } = "";
+    public string AppCode { get; init; } = "";
 
     public GameAvailability Availability { get; init; } = GameAvailability.Default;
 
@@ -82,7 +82,7 @@ public sealed record MainButtonInputs
 
 public sealed record PreDownloadInputs
 {
-    public string Uuid { get; init; } = "";
+    public string AppCode { get; init; } = "";
 
     public bool IsOffered { get; init; }
 
@@ -112,7 +112,7 @@ public enum GameActionRequestKind
 public sealed record GameActionRequest
 {
     public required GameActionRequestKind Kind { get; init; }
-    public required string Uuid { get; init; }
+    public required string AppCode { get; init; }
 
     public string? MessageKey { get; init; }
 
@@ -126,7 +126,7 @@ public interface IGameStateSink
 {
 
     /// <summary>发布指定游戏的状态、进度和预下载标记。</summary>
-    void ReportGameState(string uuid, GameState state, DownloadState? download, bool isPreDownload = false);
+    void ReportGameState(string appCode, GameState state, DownloadState? download, bool isPreDownload = false);
 }
 
 /// <summary>表示持有可中止和清理暂存数据的服务。</summary>

@@ -10,9 +10,9 @@ public sealed class GameCommandLineBuilderTests
     [InlineData("endfield", true)]
     [InlineData("arknights", false)]
     [InlineData("popucom", false)]
-    public void DefaultProfileAddsRenderModeOnlyForEndfield(string uuid, bool expectsDirectX11)
+    public void DefaultProfileAddsRenderModeOnlyForEndfield(string identifier, bool expectsDirectX11)
     {
-        var game = Assert.IsType<KnownGame>(KnownGames.ByUuid(uuid));
+        var game = Assert.IsType<KnownGame>(KnownGames.ByIdentifier(identifier));
         const string customArguments = "--hyper-test custom-value";
 
         var commandLine = GameCommandLineBuilder.Build(new GameLaunchRequest
@@ -34,7 +34,7 @@ public sealed class GameCommandLineBuilderTests
     [InlineData("GzD1CpaWgmSq1wew", false)]
     [InlineData("popucom", false)]
     [InlineData("Vp2jukCCSUGztqli", false)]
-    public void RenderModeCapabilityAcceptsUuidAndAppCode(string identifier, bool expected)
+    public void RenderModeCapabilityAcceptsKnownIdentifiers(string identifier, bool expected)
     {
         Assert.Equal(expected, KnownGames.SupportsRenderMode(identifier));
     }
@@ -42,7 +42,7 @@ public sealed class GameCommandLineBuilderTests
     [Fact]
     public void ExplicitProfileAllowListOverridesDefaultCapability()
     {
-        var arknights = Assert.IsType<KnownGame>(KnownGames.ByUuid("arknights"));
+        var arknights = Assert.IsType<KnownGame>(KnownGames.ByIdentifier("arknights"));
         var profile = GameLaunchProfile.Default with
         {
             RenderModeAppCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

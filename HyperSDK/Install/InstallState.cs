@@ -30,7 +30,7 @@ public sealed record InstallStateDocument
 
     public const int CurrentSchema = 1;
 
-    [JsonPropertyName("game_id")] public string? GameId { get; init; }
+    [JsonPropertyName("appcode")] public string? AppCode { get; init; }
 
     [JsonPropertyName("install_root")] public string? InstallRoot { get; init; }
 

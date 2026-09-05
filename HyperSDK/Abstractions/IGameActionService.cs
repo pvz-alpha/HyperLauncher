@@ -14,7 +14,7 @@ public interface IGameActionService
 
     /// <summary>检查指定游戏的完整性并返回损坏文件报告。</summary>
     Task<IntegrityReport?> CheckGameCompleteAsync(
-        string? uuid = null,
+        string? appCode = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>根据当前主按钮状态执行默认操作。</summary>
@@ -29,7 +29,7 @@ public interface IGameActionService
     Task CancelAsync(CancellationToken cancellationToken = default);
 
     /// <summary>卸载指定游戏。</summary>
-    Task UninstallAsync(string uuid, CancellationToken cancellationToken = default);
+    Task UninstallAsync(string appCode, CancellationToken cancellationToken = default);
 }
 
 /// <summary>发现、下载和维护新版本预下载缓存。</summary>
@@ -41,7 +41,7 @@ public interface IPreDownloadService
     IObservable<DownloadState?> Progress { get; }
 
     /// <summary>重新检测指定游戏是否提供预下载。</summary>
-    Task RefreshAsync(string? uuid = null, CancellationToken cancellationToken = default);
+    Task RefreshAsync(string? appCode = null, CancellationToken cancellationToken = default);
     /// <summary>根据当前预下载按钮状态开始、暂停或恢复任务。</summary>
     Task InvokeAsync(CancellationToken cancellationToken = default);
     /// <summary>暂停当前预下载任务。</summary>
@@ -56,13 +56,13 @@ public interface IIntegrityService
 
     /// <summary>校验指定游戏并生成完整性报告。</summary>
     Task<IntegrityReport> VerifyAsync(
-        string uuid,
+        string appCode,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>按照既有完整性报告修复指定游戏。</summary>
     Task RepairAsync(
-        string uuid,
+        string appCode,
         IntegrityReport report,
         IProgress<DownloadState>? progress = null,
         CancellationToken cancellationToken = default);
@@ -70,7 +70,8 @@ public interface IIntegrityService
 
 public sealed record IntegrityReport
 {
-    public string Uuid { get; init; } = "";
+    /// <summary>该完整性报告所属游戏的 appcode。</summary>
+    public string AppCode { get; init; } = "";
     public int FilesChecked { get; init; }
 
     public IReadOnlyList<string> Corrupt { get; init; } = [];

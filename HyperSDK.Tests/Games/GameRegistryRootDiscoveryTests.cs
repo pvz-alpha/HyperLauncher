@@ -67,7 +67,7 @@ public sealed class GameRegistryRootDiscoveryTests
             await WriteChannelInstallAsync(bilibili, "2", "2");
             await settings.UpdateGameAsync("GzD1CpaWgmSq1wew", current => current with
             {
-                Uuid = "GzD1CpaWgmSq1wew",
+                AppCode = "GzD1CpaWgmSq1wew",
                 InstallPath = bilibili,
                 ServerId = "bilibili",
             });
@@ -93,17 +93,17 @@ public sealed class GameRegistryRootDiscoveryTests
     [Fact]
     public async Task DiscoversUnregisteredInstallUnderDefaultRoot()
     {
-        var uuid = "default-" + Guid.NewGuid().ToString("N");
-        var gameRoot = Path.Combine(InstallLocations.DefaultParentRoot, uuid);
+        var appCode = "default-" + Guid.NewGuid().ToString("N");
+        var gameRoot = Path.Combine(InstallLocations.DefaultParentRoot, appCode);
 
         try
         {
-            await WriteInstallStateAsync(gameRoot, uuid);
+            await WriteInstallStateAsync(gameRoot, appCode);
 
             using var registry = CreateRegistry(new FakeSettingsService());
             await registry.RefreshAsync();
 
-            Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(uuid)?.InstallPath);
+            Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(appCode)?.InstallPath);
         }
         finally
         {
@@ -115,19 +115,19 @@ public sealed class GameRegistryRootDiscoveryTests
     public async Task DiscoversUnregisteredInstallUnderConfiguredRoot()
     {
         var parent = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
-        var uuid = "configured-" + Guid.NewGuid().ToString("N");
-        var gameRoot = Path.Combine(parent, uuid);
+        var appCode = "configured-" + Guid.NewGuid().ToString("N");
+        var gameRoot = Path.Combine(parent, appCode);
         var settings = new FakeSettingsService();
 
         try
         {
             await settings.UpdateLauncherAsync(current => current with { InstallRoot = parent });
-            await WriteInstallStateAsync(gameRoot, uuid);
+            await WriteInstallStateAsync(gameRoot, appCode);
 
             using var registry = CreateRegistry(settings);
             await registry.RefreshAsync();
 
-            Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(uuid)?.InstallPath);
+            Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(appCode)?.InstallPath);
         }
         finally
         {
@@ -145,12 +145,12 @@ public sealed class GameRegistryRootDiscoveryTests
                 MeasureSizes = false,
             });
 
-    private static async Task WriteInstallStateAsync(string gameRoot, string uuid)
+    private static async Task WriteInstallStateAsync(string gameRoot, string appCode)
     {
         Directory.CreateDirectory(gameRoot);
         await new InstallStateStore(gameRoot).SaveAsync(new InstallStateDocument
         {
-            GameId = uuid,
+            AppCode = appCode,
             InstallRoot = gameRoot,
             Version = "1.0.0",
         });

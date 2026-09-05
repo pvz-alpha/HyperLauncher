@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Data.Converters;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
@@ -24,22 +23,18 @@ public partial class ToastHost : UserControl
 {
     private IDisposable? _activation;
     private bool _attached;
-    private readonly Panel _toastRoot;
 
     public ToastHost()
     {
         InitializeComponent();
 
-        _toastRoot = this.GetControl<Panel>("ToastRoot");
         DataContext = new ToastHostViewModel();
-        _toastRoot.DataContext = DataContext;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _attached = true;
-        HoistIntoOverlayLayer();
         Activate();
     }
 
@@ -47,14 +42,12 @@ public partial class ToastHost : UserControl
     {
         _attached = false;
         Deactivate();
-        DropFromOverlayLayer();
         base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        _toastRoot.DataContext = DataContext;
         if (!_attached) return;
 
         Deactivate();
@@ -71,26 +64,6 @@ public partial class ToastHost : UserControl
     {
         _activation?.Dispose();
         _activation = null;
-    }
-
-    // 对话框也位于 OverlayLayer；通知放入同一层并提高 ZIndex，避免模态遮罩压住反馈。
-    private void HoistIntoOverlayLayer()
-    {
-        var overlay = OverlayLayer.GetOverlayLayer(this);
-        if (overlay is null || (_toastRoot.Parent is not null && !ReferenceEquals(_toastRoot.Parent, this))) return;
-
-        _toastRoot.DataContext = DataContext;
-        Content = null;
-        overlay.Children.Add(_toastRoot);
-    }
-
-    private void DropFromOverlayLayer()
-    {
-        if (_toastRoot.Parent is not OverlayLayer overlay) return;
-
-        overlay.Children.Remove(_toastRoot);
-        _toastRoot.DataContext = null;
-        Content = _toastRoot;
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);

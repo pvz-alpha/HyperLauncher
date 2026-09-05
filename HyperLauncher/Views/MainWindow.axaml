@@ -96,9 +96,7 @@
                         Content="&#xE73F;"
                         IsVisible="{Binding IsImmersion}"/>
 
-                <controls:ToastHost VerticalAlignment="Top" HorizontalAlignment="Center"/>
-
-                  <dialogs:DialogHost/>
+                <dialogs:DialogHost/>
               </Panel>
             </Border>
         </Grid>

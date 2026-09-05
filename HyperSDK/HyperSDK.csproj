@@ -7,13 +7,13 @@
 
   <ItemGroup>
 
-    <PackageReference Include="ReactiveUI.Primitives" Version="7.2.0" />
+    <PackageReference Include="ReactiveUI.Primitives" Version="7.3.0" />
 
-    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.333" PrivateAssets="all" />
 
     <PackageReference Include="Iced" Version="1.21.0" />
 
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.11" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0-preview.7.26381.103" />
   </ItemGroup>
 
   <ItemGroup Label="Localisation">

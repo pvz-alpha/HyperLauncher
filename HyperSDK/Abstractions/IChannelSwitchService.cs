@@ -11,14 +11,14 @@ public interface IChannelSwitchService
 
     /// <summary>获取指定游戏支持的目标渠道。</summary>
     Task<IReadOnlyList<GameChannel>> GetAvailableChannelsAsync(
-        string uuid, CancellationToken cancellationToken = default);
+        string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>读取指定游戏安装当前所属渠道。</summary>
-    Task<GameChannel?> GetCurrentAsync(string uuid, CancellationToken cancellationToken = default);
+    Task<GameChannel?> GetCurrentAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>计算切换到目标渠道所需的文件差异。</summary>
     Task<ChannelSwitchPlan> PlanAsync(
-        string uuid,
+        string appCode,
         GameChannel target,
         CancellationToken cancellationToken = default);
 
@@ -29,11 +29,11 @@ public interface IChannelSwitchService
         CancellationToken cancellationToken = default);
 
     /// <summary>暂停指定游戏的渠道切换下载。</summary>
-    Task PauseAsync(string uuid, CancellationToken cancellationToken = default);
+    Task PauseAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>恢复指定游戏的渠道切换。</summary>
-    Task ResumeAsync(string uuid, CancellationToken cancellationToken = default);
+    Task ResumeAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>取消指定游戏的渠道切换。</summary>
-    Task CancelAsync(string uuid, CancellationToken cancellationToken = default);
+    Task CancelAsync(string appCode, CancellationToken cancellationToken = default);
 }

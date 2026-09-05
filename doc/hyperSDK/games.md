@@ -39,6 +39,9 @@ KnownGames.cs 统一定义游戏能力和配置：
 - **渲染模式能力**：SupportsRenderMode 仅终末地为真
 - 设置页、主按钮菜单和 GameLaunchProfile 都使用这份能力定义
 
+身份字段约定：业务层统一使用 `AppCode`；服务端返回的渠道实例 UUID 映射到 `Game.ChannelUuid`；安装目录加密
+`config.ini` 中的 `GameConfigIni.Uuid` 是按 `appcode + channel + region` 派生的真实渠道 UUID，不参与游戏条目聚合。
+
 ## GameProcessLauncher
 
 ```csharp

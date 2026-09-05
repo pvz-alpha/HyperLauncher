@@ -17,7 +17,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
     private readonly IIntegrityService _integrity;
     private readonly IGameRegistry _registry;
     private readonly IToastService _toasts;
-    private readonly string _uuid;
+    private readonly string _appCode;
     private readonly bool _repairWhenDamaged;
 
     private CancellationTokenSource? _run;
@@ -40,12 +40,12 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         _integrity = integrity;
         _registry = registry;
         _toasts = toasts;
-        _uuid = request?.Uuid ?? selection.CurrentGame?.Uuid ?? "";
+        _appCode = request?.AppCode ?? selection.CurrentGame?.AppCode ?? "";
         _repairWhenDamaged = request?.RepairWhenDamaged ?? false;
         _report = request?.Report;
 
-        var selected = selection.CurrentGame?.Uuid == _uuid ? selection.CurrentGame : null;
-        GameName = selected?.DisplayName ?? selected?.GameName ?? _uuid;
+        var selected = selection.CurrentGame?.AppCode == _appCode ? selection.CurrentGame : null;
+        GameName = selected?.DisplayName ?? selected?.GameName ?? _appCode;
 
         Cancel = ReactiveCommand.Create(Stop);
         RepairNow = ReactiveCommand.CreateFromTask(RepairAsync);
@@ -191,7 +191,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
                 Tr("game.scan_currently_installed_game_performed_confirm_missing"),
                 (RepairSizeLabel, Humanise.Bytes(_report.RepairSize)),
                 (S["gamesetting.files_to_replace"], Issues.Count.ToString("N0", CultureInfo.CurrentCulture)),
-                (S["gameresource.current_game_path"], _registry.Find(_uuid)?.InstallPath)),
+                (S["gameresource.current_game_path"], _registry.Find(_appCode)?.InstallPath)),
             RepairLabel,
             CancelLabel).ConfigureAwait(true);
 
@@ -206,7 +206,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         try
         {
             await _integrity
-                .RepairAsync(_uuid, _report, new Progress<DownloadState>(OnProgress), _run.Token)
+                .RepairAsync(_appCode, _report, new Progress<DownloadState>(OnProgress), _run.Token)
                 .ConfigureAwait(true);
 
             _toasts.Show(Tr("game.game_installed_successfully"), ToastKind.Success);

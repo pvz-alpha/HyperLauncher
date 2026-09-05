@@ -39,7 +39,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Snapshot> _snapshots = new(StringComparer.Ordinal);
 
-    private string? _selectedUuid;
+    private string? _selectedAppCode;
     private Job? _job;
     private Task _lastOperation = Task.CompletedTask;
     private long _lastClickTicks;
@@ -70,10 +70,10 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _telemetry = telemetry;
         _bootstrap = bootstrap;
 
-        _selectedUuid = selection.CurrentGame?.Uuid;
+        _selectedAppCode = selection.CurrentGame?.AppCode;
 
         _presentation = new StateSignal<PreDownloadPresentation>(
-            ButtonCaptions.Present(_selectedUuid ?? "", PreDownloadState.None, _localization));
+            ButtonCaptions.Present(_selectedAppCode ?? "", PreDownloadState.None, _localization));
 
         _progress = new ThrottledPublisher<DownloadState?>(null, host.Options.ProgressInterval);
         _subscriptions.Add(selection.Current.Subscribe(OnSelectionChanged));
@@ -95,30 +95,30 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         get { lock (_gate) return _lastOperation; }
     }
 
-    public async Task RefreshAsync(string? uuid = null, CancellationToken cancellationToken = default)
+    public async Task RefreshAsync(string? appCode = null, CancellationToken cancellationToken = default)
     {
-        await RefreshAsync(uuid, forceContentRefresh: false, cancellationToken).ConfigureAwait(false);
+        await RefreshAsync(appCode, forceContentRefresh: false, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RefreshAsync(
-        string? uuid,
+        string? appCode,
         bool forceContentRefresh,
         CancellationToken cancellationToken)
     {
-        uuid ??= _selectedUuid;
-        if (uuid is null) return;
+        appCode ??= _selectedAppCode;
+        if (appCode is null) return;
 
         GameVersionInfo? version = null;
         try
         {
             version = await _content
-                .GetPreDownloadAsync(uuid, cancellationToken, forceContentRefresh)
+                .GetPreDownloadAsync(appCode, cancellationToken, forceContentRefresh)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { }
 
-        var root = ResolveRoot(uuid);
+        var root = ResolveRoot(appCode);
         var staging = root is null ? null : InstallLocations.PreDownloadStagingRoot(root);
 
         var payload = staging is null ? null : InstallPaths.PayloadDirectory(staging);
@@ -129,7 +129,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             string.Equals(identity.Value.TargetVersion, official.TargetVersion, StringComparison.Ordinal);
         var snapshot = new Snapshot
         {
-            Uuid = uuid,
+            AppCode = appCode,
             InstallRoot = root,
             Version = version,
             IsComplete = version is not null && staging is not null &&
@@ -139,21 +139,21 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             HasStaged = identityMatches && InstallLocations.HasStagedPreDownload(root),
         };
 
-        lock (_gate) _snapshots[uuid] = snapshot;
+        lock (_gate) _snapshots[appCode] = snapshot;
         PublishPresentation();
     }
 
     public async Task InvokeAsync(CancellationToken cancellationToken = default)
     {
-        var uuid = _selectedUuid;
-        if (uuid is null) return;
+        var appCode = _selectedAppCode;
+        if (appCode is null) return;
         if (!AcceptClick()) return;
 
         switch (PreDownloadStateMachine.ActionFor(CurrentState))
         {
             case MainButtonAction.Install:
             case MainButtonAction.Resume:
-                await StartAsync(uuid).ConfigureAwait(false);
+                await StartAsync(appCode).ConfigureAwait(false);
                 break;
 
             case MainButtonAction.Pause:
@@ -192,7 +192,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         job.Engine?.Pause();
-        _telemetry?.Event("pre_download_pause", new Dictionary<string, string> { ["uuid"] = job.Uuid });
+        _telemetry?.Event("pre_download_pause", new Dictionary<string, string> { ["app_code"] = job.AppCode });
 
         SetStatus(job, OperationStatus.Paused);
         return Task.CompletedTask;
@@ -221,8 +221,8 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         SetStatus(job, OperationStatus.Idle);
         _progress.PostNow(null);
-        Report(job.Uuid, OperationStatus.Idle, null);
-        await RefreshAsync(job.Uuid, CancellationToken.None).ConfigureAwait(false);
+        Report(job.AppCode, OperationStatus.Idle, null);
+        await RefreshAsync(job.AppCode, CancellationToken.None).ConfigureAwait(false);
     }
 
     public bool IsBusy
@@ -247,16 +247,16 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         _progress.PostNow(null);
-        if (job is not null) Report(job.Uuid, OperationStatus.Idle, null);
-        await RefreshAsync(job?.Uuid, CancellationToken.None).ConfigureAwait(false);
+        if (job is not null) Report(job.AppCode, OperationStatus.Idle, null);
+        await RefreshAsync(job?.AppCode, CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task StartAsync(string uuid)
+    private async Task StartAsync(string appCode)
     {
 
         await DrainStoppingJobAsync().ConfigureAwait(false);
 
-        var job = BeginJob(uuid);
+        var job = BeginJob(appCode);
         if (job is null) return;
 
         var task = RunDetachedAsync(job);
@@ -283,13 +283,13 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
         catch (Exception ex)
         {
-            Fail(job.Uuid, ex.Message);
+            Fail(job.AppCode, ex.Message);
             SetStatus(job, OperationStatus.Faulted);
         }
         finally
         {
             EndJob(job);
-            Report(job.Uuid, job.Status, null);
+            Report(job.AppCode, job.Status, null);
         }
     }
 
@@ -297,7 +297,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     {
         SetStatus(job, OperationStatus.Queued);
 
-        var root = ResolveRoot(job.Uuid);
+        var root = ResolveRoot(job.AppCode);
         if (root is null)
         {
 
@@ -306,7 +306,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         var version = await _content
-            .GetPreDownloadAsync(job.Uuid, job.Cts.Token, forceRefresh: true)
+            .GetPreDownloadAsync(job.AppCode, job.Cts.Token, forceRefresh: true)
             .ConfigureAwait(false);
         if (version is null)
         {
@@ -331,7 +331,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             var manifest = await _content.GetManifestAsync(version, job.Cts.Token).ConfigureAwait(false);
             if (manifest is null || manifest.Count == 0)
             {
-                Fail(job.Uuid, $"no usable manifest for the {job.Uuid} pre-load", "error.manifestUnavailable");
+                Fail(job.AppCode, $"no usable manifest for the {job.AppCode} pre-load", "error.manifestUnavailable");
                 SetStatus(job, OperationStatus.Faulted);
                 return;
             }
@@ -344,9 +344,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         lock (_gate)
         {
-            _snapshots[job.Uuid] = new Snapshot
+            _snapshots[job.AppCode] = new Snapshot
             {
-                Uuid = job.Uuid,
+                AppCode = job.AppCode,
                 InstallRoot = root,
                 Version = version,
                 IsComplete = true,
@@ -358,7 +358,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _progress.PostNow(null);
         _telemetry?.Event("pre_download_complete", new Dictionary<string, string>
         {
-            ["uuid"] = job.Uuid,
+            ["app_code"] = job.AppCode,
             ["version"] = version.Version,
         });
 
@@ -381,7 +381,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         if (DurableFile.TryDeleteDirectory(staging)) return true;
 
-        Fail(job.Uuid, "the previous pre-download cache could not be cleared");
+        Fail(job.AppCode, "the previous pre-download cache could not be cleared");
         SetStatus(job, OperationStatus.Faulted);
         return false;
     }
@@ -395,7 +395,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         var session = new DownloadSession
         {
-            SessionId = TransferPlan.SessionIdFor(job.Uuid, version),
+            SessionId = TransferPlan.SessionIdFor(job.AppCode, version),
             InstallRoot = payload,
             StateDirectory = InstallPaths.StateDirectory(root),
             Items = items,
@@ -431,7 +431,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 return false;
 
             default:
-                Fail(job.Uuid, result.Failures.Count > 0
+                Fail(job.AppCode, result.Failures.Count > 0
                     ? result.Failures[0].ToString()
                     : "the pre-load failed with no reported cause");
                 SetStatus(job, OperationStatus.Faulted);
@@ -457,7 +457,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         SetStatus(job, OperationStatus.Running);
         var session = new DownloadSession
         {
-            SessionId = TransferPlan.SessionIdFor(job.Uuid, version) + "-official-v2",
+            SessionId = TransferPlan.SessionIdFor(job.AppCode, version) + "-official-v2",
             InstallRoot = payload,
             StateDirectory = InstallPaths.StateDirectory(root),
             Items = items,
@@ -489,7 +489,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 _progress.PostNow(null);
                 return false;
             default:
-                Fail(job.Uuid, result.Failures.Count > 0
+                Fail(job.AppCode, result.Failures.Count > 0
                     ? result.Failures[0].ToString()
                     : "the official pre-load failed with no reported cause");
                 SetStatus(job, OperationStatus.Faulted);
@@ -508,7 +508,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             var path = Path.Combine(payload, part.FileName);
             if (DurableFile.LengthOf(path) != part.Size)
             {
-                Fail(job.Uuid, $"the official pre-load volume '{part.FileName}' has the wrong size");
+                Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' has the wrong size");
                 SetStatus(job, OperationStatus.Faulted);
                 _progress.PostNow(null);
                 return false;
@@ -520,7 +520,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                     path, null, job.Cts.Token).ConfigureAwait(false);
                 if (!string.Equals(actual, part.Md5, StringComparison.OrdinalIgnoreCase))
                 {
-                    Fail(job.Uuid, $"the official pre-load volume '{part.FileName}' failed MD5 verification");
+                    Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' failed MD5 verification");
                     SetStatus(job, OperationStatus.Faulted);
                     _progress.PostNow(null);
                     return false;
@@ -562,7 +562,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
             if (DurableFile.LengthOf(stagedPath) != file.Size && DurableFile.LengthOf(installedPath) != file.Size)
             {
-                Fail(job.Uuid, $"the staged pre-load is missing or short at '{file.Path}'");
+                Fail(job.AppCode, $"the staged pre-load is missing or short at '{file.Path}'");
                 SetStatus(job, OperationStatus.Faulted);
                 _progress.PostNow(null);
                 return false;
@@ -584,7 +584,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             Progress = new DownloadProgress { From = 0, To = total, Value = value },
         });
 
-    private Job? BeginJob(string uuid)
+    private Job? BeginJob(string appCode)
     {
         Job? replaced;
 
@@ -593,7 +593,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             if (_job is { Status: OperationStatus.Running or OperationStatus.Queued }) return null;
 
             replaced = _job;
-            _job = new Job(uuid);
+            _job = new Job(appCode);
         }
 
         replaced?.Dispose();
@@ -658,18 +658,18 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         if (phaseChanged) PublishPresentation();
 
-        Report(job.Uuid, job.Status, state);
+        Report(job.AppCode, job.Status, state);
 
-        if (!string.Equals(job.Uuid, _selectedUuid, StringComparison.Ordinal)) return;
+        if (!string.Equals(job.AppCode, _selectedAppCode, StringComparison.Ordinal)) return;
 
         if (phaseChanged) _progress.PostNow(state);
         else _progress.Post(state);
     }
 
-    private void Report(string uuid, OperationStatus status, DownloadState? state) =>
-        _sink?.ReportGameState(uuid, RailStateFor(uuid, status, state), state, isPreDownload: true);
+    private void Report(string appCode, OperationStatus status, DownloadState? state) =>
+        _sink?.ReportGameState(appCode, RailStateFor(appCode, status, state), state, isPreDownload: true);
 
-    private GameState RailStateFor(string uuid, OperationStatus status, DownloadState? state) => status switch
+    private GameState RailStateFor(string appCode, OperationStatus status, DownloadState? state) => status switch
     {
         OperationStatus.Queued => GameState.Queue,
         OperationStatus.Running => GameState.Download,
@@ -677,31 +677,31 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         OperationStatus.Faulted => GameState.Except,
 
         _ => state is not null ? GameState.Download
-            : _registry.Find(uuid) is not null ? GameState.Installed
+            : _registry.Find(appCode) is not null ? GameState.Installed
             : GameState.Uninstalled,
     };
 
     private void OnSelectionChanged(Game? game)
     {
-        _selectedUuid = game?.Uuid;
+        _selectedAppCode = game?.AppCode;
 
         var running = false;
-        lock (_gate) running = _job is not null && string.Equals(_job.Uuid, _selectedUuid, StringComparison.Ordinal);
+        lock (_gate) running = _job is not null && string.Equals(_job.AppCode, _selectedAppCode, StringComparison.Ordinal);
         if (!running) _progress.PostNow(null);
 
         PublishPresentation();
 
-        if (game is not null) _ = RefreshAsync(game.Uuid, CancellationToken.None);
+        if (game is not null) _ = RefreshAsync(game.AppCode, CancellationToken.None);
     }
 
     private void OnRegistryChanged(IReadOnlyList<InstalledGame> installed)
     {
         _ = installed;
-        var uuid = _selectedUuid;
-        if (uuid is not null)
+        var appCode = _selectedAppCode;
+        if (appCode is not null)
         {
-            lock (_gate) _snapshots.Remove(uuid);
-            _ = RefreshAsync(uuid, forceContentRefresh: true, cancellationToken: CancellationToken.None);
+            lock (_gate) _snapshots.Remove(appCode);
+            _ = RefreshAsync(appCode, forceContentRefresh: true, cancellationToken: CancellationToken.None);
         }
     }
 
@@ -709,25 +709,25 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     {
         if (_disposed) return;
 
-        var uuid = _selectedUuid;
-        if (uuid is null) return;
+        var appCode = _selectedAppCode;
+        if (appCode is null) return;
 
-        var state = PreDownloadStateMachine.Resolve(BuildInputs(uuid));
-        var next = ButtonCaptions.Present(uuid, state, _localization);
+        var state = PreDownloadStateMachine.Resolve(BuildInputs(appCode));
+        var next = ButtonCaptions.Present(appCode, state, _localization);
 
         if (next != _presentation.Value) _presentation.OnNext(next);
     }
 
-    private PreDownloadInputs BuildInputs(string uuid)
+    private PreDownloadInputs BuildInputs(string appCode)
     {
         lock (_gate)
         {
-            _snapshots.TryGetValue(uuid, out var snapshot);
-            var job = _job is not null && string.Equals(_job.Uuid, uuid, StringComparison.Ordinal) ? _job : null;
+            _snapshots.TryGetValue(appCode, out var snapshot);
+            var job = _job is not null && string.Equals(_job.AppCode, appCode, StringComparison.Ordinal) ? _job : null;
 
             return new PreDownloadInputs
             {
-                Uuid = uuid,
+                AppCode = appCode,
                 IsOffered = snapshot?.Version is not null,
                 IsComplete = snapshot?.IsComplete ?? false,
                 HasResumableDownload = snapshot?.HasStaged ?? false,
@@ -737,9 +737,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
     }
 
-    private string? ResolveRoot(string uuid) =>
+    private string? ResolveRoot(string appCode) =>
         InstallLocations.Resolve(
-            _selection.CurrentGame?.Uuid == uuid ? _selection.CurrentGame! : new Game { Uuid = uuid },
+            _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode },
             _registry, _settings, _bootstrap);
 
     public static string? ReadMarker(string stagingRoot)
@@ -793,15 +793,15 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             Encoding.UTF8.GetBytes(sourceVersion + "\n" + targetVersion),
             ct);
 
-    private void Fail(string uuid, string message, string? messageKey = null)
+    private void Fail(string appCode, string message, string? messageKey = null)
     {
-        _telemetry?.Log(TelemetryLevel.Error, $"[pre-download {uuid}] {message}");
+        _telemetry?.Log(TelemetryLevel.Error, $"[pre-download {appCode}] {message}");
         if (_disposed) return;
 
         _requests.OnNext(new GameActionRequest
         {
             Kind = GameActionRequestKind.Error,
-            Uuid = uuid,
+            AppCode = appCode,
             MessageKey = messageKey ?? "error.operationFailed",
             Message = message,
         });
@@ -834,9 +834,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         Cancel,
     }
 
-    private sealed class Job(string uuid) : IDisposable
+    private sealed class Job(string appCode) : IDisposable
     {
-        public string Uuid { get; } = uuid;
+        public string AppCode { get; } = appCode;
         public OperationStatus Status { get; set; } = OperationStatus.Queued;
         public DownloadPhase Phase { get; set; } = DownloadPhase.Download;
         public StopIntent Intent { get; set; } = StopIntent.None;
@@ -849,7 +849,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     private sealed record Snapshot
     {
-        public required string Uuid { get; init; }
+        public required string AppCode { get; init; }
         public string? InstallRoot { get; init; }
         public GameVersionInfo? Version { get; init; }
         public bool IsComplete { get; init; }

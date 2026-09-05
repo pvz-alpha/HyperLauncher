@@ -313,7 +313,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     }
 
     private static string GameName(Game game) =>
-        FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode, game.Uuid) ?? string.Empty;
+        FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode) ?? string.Empty;
 
     private static string? FirstNonEmpty(params string?[] values) =>
         values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));

@@ -10,7 +10,7 @@ public sealed record LauncherSettings
 
     public string? InstallRoot { get; init; }
 
-    public string? LastGameUuid { get; init; }
+    public string? LastGameAppCode { get; init; }
 
     public IReadOnlyList<string> GameOrder { get; init; } = [];
 
@@ -44,7 +44,8 @@ public sealed record WindowPlacement
 
 public sealed record GameSettings
 {
-    public string Uuid { get; init; } = "";
+    /// <summary>跨渠道稳定的官方游戏 appcode。</summary>
+    public string AppCode { get; init; } = "";
 
     public string? InstallPath { get; init; }
 

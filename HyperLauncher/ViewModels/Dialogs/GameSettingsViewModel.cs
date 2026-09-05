@@ -10,7 +10,7 @@ using ReactiveUI;
 namespace HyperLauncher.ViewModels.Dialogs;
 
 public sealed record IntegrityCheckRequest(
-    string Uuid,
+    string AppCode,
     IntegrityReport Report,
     bool RepairWhenDamaged = false);
 
@@ -26,7 +26,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private readonly IDialogPlatform _platform;
 
     private bool _applying;
-    private readonly string _uuid;
+    private readonly string _appCode;
     private InstalledGame? _installed;
     private string? _installPath;
     private string? _installedVersion;
@@ -56,7 +56,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IToastService toasts,
         IChannelSwitchService channels,
         IDialogPlatform platform,
-        string? uuid = null)
+        string? appCode = null)
         : base(dialogs, localization)
     {
         _settings = settings;
@@ -68,13 +68,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         _platform = platform;
 
         var selected = selection.CurrentGame;
-        _uuid = uuid ?? selected?.Uuid ?? "";
+        _appCode = appCode ?? selected?.AppCode ?? "";
 
-        var game = string.IsNullOrEmpty(_uuid) ? null : catalog.Find(_uuid);
-        if (game is null && string.Equals(selected?.Uuid, _uuid, StringComparison.Ordinal)) game = selected;
+        var game = string.IsNullOrEmpty(_appCode) ? null : catalog.Find(_appCode);
+        if (game is null && string.Equals(selected?.AppCode, _appCode, StringComparison.Ordinal)) game = selected;
 
         GameName = game?.DisplayName ?? game?.GameName ?? "";
-        SupportsRenderMode = KnownGames.ByUuid(_uuid)?.SupportsRenderMode == true;
+        SupportsRenderMode = KnownGames.ByIdentifier(_appCode)?.SupportsRenderMode == true;
         _injectionMethods = BuildInjectionMethods();
 
         Reload();
@@ -394,7 +394,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             .DisposeWith(disposables);
 
         _settings.GameChanged
-            .Where(g => string.Equals(g.Uuid, _uuid, StringComparison.Ordinal))
+            .Where(g => string.Equals(g.AppCode, _appCode, StringComparison.Ordinal))
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFrom)
             .DisposeWith(disposables);
@@ -404,7 +404,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             .Subscribe(progress =>
             {
                 _channelOperationActive = progress is { } value &&
-                    string.Equals(value.Uuid, _uuid, StringComparison.Ordinal);
+                    string.Equals(value.AppCode, _appCode, StringComparison.Ordinal);
                 this.RaisePropertyChanged(nameof(CanApplyChannelSwitch));
                 this.RaisePropertyChanged(nameof(CanSwitchChannel));
             })
@@ -415,8 +415,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private void Reload()
     {
-        _installed = string.IsNullOrEmpty(_uuid) ? null : _registry.Find(_uuid);
-        ReadFrom(string.IsNullOrEmpty(_uuid) ? new GameSettings() : _settings.GetGame(_uuid));
+        _installed = string.IsNullOrEmpty(_appCode) ? null : _registry.Find(_appCode);
+        ReadFrom(string.IsNullOrEmpty(_appCode) ? new GameSettings() : _settings.GetGame(_appCode));
     }
 
     private void ReadFrom(GameSettings game)
@@ -459,8 +459,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private void PersistGame(Func<GameSettings, GameSettings> mutate)
     {
-        if (string.IsNullOrEmpty(_uuid)) return;
-        _ = _settings.UpdateGameAsync(_uuid, mutate);
+        if (string.IsNullOrEmpty(_appCode)) return;
+        _ = _settings.UpdateGameAsync(_appCode, mutate);
     }
 
     protected override void OnLanguageChanged()
@@ -595,7 +595,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private async Task RefreshChannelAsync()
     {
-        if (string.IsNullOrWhiteSpace(_uuid) || !IsInstalled)
+        if (string.IsNullOrWhiteSpace(_appCode) || !IsInstalled)
         {
             _currentChannel = null;
             SetAvailableChannels([]);
@@ -606,8 +606,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         try
         {
             // 当前渠道只读取本地 config.ini；可切换渠道来自代码内置列表，不做联网探测。
-            _currentChannel = await _channels.GetCurrentAsync(_uuid).ConfigureAwait(true);
-            var available = await _channels.GetAvailableChannelsAsync(_uuid).ConfigureAwait(true);
+            _currentChannel = await _channels.GetCurrentAsync(_appCode).ConfigureAwait(true);
+            var available = await _channels.GetAvailableChannelsAsync(_appCode).ConfigureAwait(true);
             var choices = available
                 .Select(channel => new ChannelChoice(channel, ChannelName(channel)))
                 .ToList();
@@ -668,7 +668,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             if (installedTarget is not null)
             {
                 if (!await _registry
-                        .SelectInstallationAsync(_uuid, selected.Channel.Id)
+                        .SelectInstallationAsync(_appCode, selected.Channel.Id)
                         .ConfigureAwait(true))
                     throw new ChannelSwitchException("The selected channel installation is unavailable.");
 
@@ -682,7 +682,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
             // 渠道规划和切换会处理数万条清单路径，不能让首次同步准备工作占用 UI 调度线程。
             var plan = await Task.Run(
-                () => _channels.PlanAsync(_uuid, selected.Channel)).ConfigureAwait(true);
+                () => _channels.PlanAsync(_appCode, selected.Channel)).ConfigureAwait(true);
             _pendingChannelPlan = plan;
             _channelDifferences = [.. plan.Differences.Select(d =>
                 new ChannelDifferenceItem(
@@ -788,21 +788,21 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private async Task RepairAsync()
     {
         RequestClose();
-        var report = await _actions.CheckGameCompleteAsync(_uuid).ConfigureAwait(true);
+        var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
         if (report is not null)
         {
             Dialogs.Show(
                 AppDialog.IntegrityCheck,
-                new IntegrityCheckRequest(_uuid, RepairWhenDamaged: true, Report: report));
+                new IntegrityCheckRequest(_appCode, RepairWhenDamaged: true, Report: report));
         }
     }
 
     private async Task VerifyAsync()
     {
         RequestClose();
-        var report = await _actions.CheckGameCompleteAsync(_uuid).ConfigureAwait(true);
+        var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
         if (report is not null)
-            Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_uuid, Report: report));
+            Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_appCode, Report: report));
     }
 
     private async Task CreateShortcutAsync()
@@ -814,7 +814,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             return;
         }
 
-        var name = string.IsNullOrEmpty(GameName) ? _uuid : GameName;
+        var name = string.IsNullOrEmpty(GameName) ? _appCode : GameName;
         var created = await _shortcuts
             .CreateDesktopShortcutAsync(name, target, LaunchArguments)
             .ConfigureAwait(true);
@@ -843,9 +843,9 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IsBusy = true;
         try
         {
-            await _actions.UninstallAsync(_uuid).ConfigureAwait(true);
+            await _actions.UninstallAsync(_appCode).ConfigureAwait(true);
 
-            if (_registry.Find(_uuid) is not null)
+            if (_registry.Find(_appCode) is not null)
             {
                 _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
                 return;

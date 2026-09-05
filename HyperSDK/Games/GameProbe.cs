@@ -153,7 +153,7 @@ public static class GameProbe
     }
 
     private static string? ResolveAppCodeFromState(InstallStateDocument? state) =>
-        KnownGames.ByIdentifier(state?.GameId)?.AppCode;
+        KnownGames.ByIdentifier(state?.AppCode)?.AppCode;
 
     private static string? Trimmed(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

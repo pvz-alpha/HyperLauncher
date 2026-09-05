@@ -7,7 +7,7 @@ namespace HyperSDK.Tests.Storage;
 public sealed class SettingsServiceTests
 {
     [Fact]
-    public async Task InjectionSettingsRoundTripPerGameUuid()
+    public async Task InjectionSettingsRoundTripPerGameAppCode()
     {
         var root = Path.Combine(Path.GetTempPath(), "HyperSDK.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);

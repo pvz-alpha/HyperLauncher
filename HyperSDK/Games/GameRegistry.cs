@@ -41,15 +41,15 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     public IReadOnlyList<InstalledGame> Current => _installed.Value;
 
-    public InstalledGame? Find(string uuid)
+    public InstalledGame? Find(string appCode)
     {
-        var key = CanonicalAppCode(uuid);
-        return _installed.Value.FirstOrDefault(g => string.Equals(g.Uuid, key, StringComparison.OrdinalIgnoreCase));
+        var key = CanonicalAppCode(appCode);
+        return _installed.Value.FirstOrDefault(g => string.Equals(g.AppCode, key, StringComparison.OrdinalIgnoreCase));
     }
 
-    public IReadOnlyList<InstalledGame> FindAll(string uuid)
+    public IReadOnlyList<InstalledGame> FindAll(string appCode)
     {
-        var selected = Find(uuid);
+        var selected = Find(appCode);
         if (selected is null) return [];
 
         return selected.Installations.Count == 0
@@ -58,23 +58,22 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
     }
 
     public async Task<bool> SelectInstallationAsync(
-        string uuid, string channelId, CancellationToken cancellationToken = default)
+        string appCode, string channelId, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(uuid);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(channelId);
 
-        var selected = Find(uuid);
+        var selected = Find(appCode);
         var variant = selected?.Installations.FirstOrDefault(item =>
             string.Equals(item.ChannelId, channelId, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(item.ChannelId, ChannelKey(channelId), StringComparison.OrdinalIgnoreCase));
         if (selected is null || variant is null) return false;
 
-        var appCode = selected.Uuid;
         await _settings.UpdateGameAsync(
             appCode,
             current => current with
             {
-                Uuid = appCode,
+                AppCode = appCode,
                 InstallPath = variant.InstallPath,
                 InstalledVersion = variant.Version ?? current.InstalledVersion,
                 ServerId = channelId,
@@ -86,7 +85,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         var index = -1;
         for (var i = 0; i < current.Count; i++)
         {
-            if (string.Equals(current[i].Uuid, appCode, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(current[i].AppCode, appCode, StringComparison.OrdinalIgnoreCase))
             {
                 index = i;
                 break;
@@ -132,7 +131,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         ArgumentNullException.ThrowIfNull(game);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var appCode = CanonicalAppCode(game.Uuid);
+        var appCode = CanonicalAppCode(game.AppCode);
         var previous = Find(appCode);
         var installation = ToInstallation(game);
         if (previous?.Installations.FirstOrDefault(item => string.Equals(
@@ -154,22 +153,22 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             appCode,
             current => current with
             {
-                Uuid = appCode,
+                AppCode = appCode,
                 InstallPath = installation.InstallPath,
                 InstalledVersion = installation.Version ?? current.InstalledVersion,
                 ServerId = installation.ChannelId ?? current.ServerId,
             },
             cancellationToken).ConfigureAwait(false);
 
-        Publish([.. Current.Where(g => !string.Equals(g.Uuid, appCode, StringComparison.OrdinalIgnoreCase)),
+        Publish([.. Current.Where(g => !string.Equals(g.AppCode, appCode, StringComparison.OrdinalIgnoreCase)),
             MergeInstallations(appCode, variants, installation)]);
     }
 
-    public async Task UnregisterAsync(string uuid, CancellationToken cancellationToken = default)
+    public async Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var appCode = CanonicalAppCode(uuid);
+        appCode = CanonicalAppCode(appCode);
         var selected = Find(appCode);
         // 没有登记时不要创建一个空的设置项，也不要误发布其它游戏的快照。
         if (selected is null) return;
@@ -182,27 +181,27 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             appCode,
             current => current with
             {
-                Uuid = appCode,
+                AppCode = appCode,
                 InstallPath = remaining.FirstOrDefault()?.InstallPath,
                 InstalledVersion = remaining.FirstOrDefault()?.Version,
                 ServerId = remaining.FirstOrDefault()?.ChannelId,
             },
             cancellationToken).ConfigureAwait(false);
 
-        Publish([.. Current.Where(g => !string.Equals(g.Uuid, appCode, StringComparison.OrdinalIgnoreCase))
+        Publish([.. Current.Where(g => !string.Equals(g.AppCode, appCode, StringComparison.OrdinalIgnoreCase))
             .Concat(remaining.Length == 0
                 ? []
                 : [MergeInstallations(appCode, remaining, remaining[0])])]);
     }
 
-    public async Task<long> MeasureSizeAsync(string uuid, CancellationToken cancellationToken = default)
+    public async Task<long> MeasureSizeAsync(string appCode, CancellationToken cancellationToken = default)
     {
-        var game = Find(uuid);
+        var game = Find(appCode);
         if (game is null) return 0;
 
         var bytes = await DirectorySize.MeasureAsync(game.InstallPath, cancellationToken).ConfigureAwait(false);
         _measured[game.InstallPath] = bytes;
-        ApplySize(uuid, bytes);
+        ApplySize(appCode, bytes);
         return bytes;
     }
 
@@ -315,7 +314,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     private GameInstallation ToInstallation(InstalledGame game) => new()
     {
-        AppCode = CanonicalAppCode(game.Uuid),
+        AppCode = CanonicalAppCode(game.AppCode),
         InstallPath = game.InstallPath,
         Version = game.Version,
         ExecutablePath = game.ExecutablePath,
@@ -329,7 +328,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     private static InstalledGame ToInstalledGame(GameInstallation installation) => new()
     {
-        Uuid = installation.AppCode,
+        AppCode = installation.AppCode,
         InstallPath = installation.InstallPath,
         Version = installation.Version,
         ExecutablePath = installation.ExecutablePath,
@@ -348,7 +347,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                  [
                      detected.AppCode,
                      detected.Config?.AppCode,
-                     detected.State?.GameId,
+                     detected.State?.AppCode,
                      detected.ProductName,
                  ])
         {
@@ -372,7 +371,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
         return new InstalledGame
         {
-            Uuid = appCode,
+            AppCode = appCode,
             InstallPath = preferred.InstallPath,
             Version = preferred.Version,
             ExecutablePath = preferred.ExecutablePath,
@@ -470,10 +469,10 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         }, token);
     }
 
-    private void ApplySize(string uuid, long bytes) =>
-        ApplySize(uuid, Find(uuid)?.InstallPath, bytes);
+    private void ApplySize(string appCode, long bytes) =>
+        ApplySize(appCode, Find(appCode)?.InstallPath, bytes);
 
-    private void ApplySize(string uuid, string? installPath, long bytes)
+    private void ApplySize(string appCode, string? installPath, long bytes)
     {
         lock (_publishLock)
         {
@@ -483,7 +482,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             var index = -1;
             for (var i = 0; i < current.Count; i++)
             {
-                if (!string.Equals(current[i].Uuid, uuid, StringComparison.Ordinal)) continue;
+                if (!string.Equals(current[i].AppCode, appCode, StringComparison.Ordinal)) continue;
                 index = i;
                 break;
             }

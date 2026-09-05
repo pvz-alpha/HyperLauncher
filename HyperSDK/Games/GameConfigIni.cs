@@ -22,6 +22,7 @@ public sealed record GameConfigIni
 
     public string? Region { get; init; }
 
+    /// <summary>官方按 appcode、channel 和 region 派生的渠道实例 UUID。</summary>
     public string? Uuid { get; init; }
 }
 
@@ -130,6 +131,7 @@ public static class GameConfigReader
         };
     }
 
+    /// <summary>计算官方渠道实例 UUID；它不是启动器内部的游戏业务键。</summary>
     public static string? DeriveUuid(string? appCode, string? channel, string? region)
     {
         if (string.IsNullOrEmpty(appCode)) return null;

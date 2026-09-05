@@ -2,9 +2,7 @@ namespace HyperSDK.Games;
 
 public sealed record KnownGame
 {
-    /// <summary>游戏的稳定内部键，当前与官方 appcode 相同。</summary>
-    public required string Uuid { get; init; }
-
+    /// <summary>跨渠道稳定的官方 appcode。</summary>
     public required string AppCode { get; init; }
 
     public required string ProductName { get; init; }
@@ -23,7 +21,6 @@ public static class KnownGames
     [
         new KnownGame
         {
-            Uuid = "GzD1CpaWgmSq1wew",
             AppCode = "GzD1CpaWgmSq1wew",
             LegacyId = "arknights",
             ProductName = "Arknights",
@@ -31,7 +28,6 @@ public static class KnownGames
         },
         new KnownGame
         {
-            Uuid = "6LL0KJuqHBVz33WK",
             AppCode = "6LL0KJuqHBVz33WK",
             LegacyId = "endfield",
             ProductName = "Endfield",
@@ -40,7 +36,6 @@ public static class KnownGames
         },
         new KnownGame
         {
-            Uuid = "Vp2jukCCSUGztqli",
             AppCode = "Vp2jukCCSUGztqli",
             LegacyId = "popucom",
             ProductName = "POPUCOM",
@@ -48,12 +43,12 @@ public static class KnownGames
         },
     ];
 
-    public static KnownGame? ByUuid(string? uuid) =>
-        uuid is null
+    public static KnownGame? ByIdentifier(string? identifier) =>
+        identifier is null
             ? null
-            : All.FirstOrDefault(g => string.Equals(g.AppCode, uuid, StringComparison.OrdinalIgnoreCase) ||
-                                      string.Equals(g.Uuid, uuid, StringComparison.OrdinalIgnoreCase) ||
-                                      string.Equals(g.LegacyId, uuid, StringComparison.OrdinalIgnoreCase));
+            : All.FirstOrDefault(g => string.Equals(g.AppCode, identifier, StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(g.LegacyId, identifier, StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(g.ProductName, identifier, StringComparison.OrdinalIgnoreCase));
 
     public static KnownGame? ByProductName(string? productName) =>
         productName is null
@@ -64,9 +59,6 @@ public static class KnownGames
         appCode is null
             ? null
             : All.FirstOrDefault(g => string.Equals(g.AppCode, appCode, StringComparison.OrdinalIgnoreCase));
-
-    public static KnownGame? ByIdentifier(string? value) =>
-        ByUuid(value) ?? ByAppCode(value) ?? ByProductName(value);
 
     public static bool SupportsRenderMode(string? identifier) =>
         ByIdentifier(identifier)?.SupportsRenderMode == true;
