@@ -69,6 +69,15 @@ HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官�
 
 ## 项目结构
 
+### 无界面 CLI
+
+仓库同时包含 `HyperLauncher.Cli`，它只引用 `HyperSDK`，不启动 Avalonia。命令行入口为 `hyperlauncher`，当前提供
+`list`、`launch`、`install`、`update`、`predownload`、`verify`、`repair` 和 `channel list/select/convert`。
+最终结果可用 `--json` 输出，进度和诊断写入 stderr；退出码遵循 `Temp/handoff/CLI-DESIGN.md` 的 0-8 约定。
+校验、修复、预下载和渠道转换直接复用 SDK 服务；安装与更新通过现有主操作编排器执行并等待后台任务完成。
+当前安装/更新编排器不接受命令行临时安装路径或渠道覆盖，`--path`/`--channel` 会明确报参数错误；请先在启动器中登记或用
+`channel select` 选择已有安装。CLI 的 AOT 发布已在本机执行，真实大文件下载、UAC、跨进程锁竞争和 DLL 注入仍未端到端验证。
+
 | 路径 | 职责 |
 |---|---|
 | `HyperLauncher/` | Avalonia 桌面应用，包括窗口、页面、控件、主题、视图模型和 UI 服务。 |

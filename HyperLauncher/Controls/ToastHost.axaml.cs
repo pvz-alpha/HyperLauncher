@@ -114,9 +114,7 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
                 .Subscribe(v => ReduceMotion = Motion.IsReduced(v))
                 .DisposeWith(disposables);
 
-            if (_selection is not null)
-            {
-                _selection.Current
+            _selection?.Current
                     .ObserveOn(AvaloniaScheduler.Instance)
                     .Subscribe(game =>
                     {
@@ -124,7 +122,6 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
                         foreach (var entry in Toasts) entry.SetTheme(_theme);
                     })
                     .DisposeWith(disposables);
-            }
 
             new ActionDisposable(Clear).DisposeWith(disposables);
         });

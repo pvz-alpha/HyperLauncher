@@ -4,7 +4,7 @@
 
 ## 概述
 
-DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统计数据、角色选择和筛选。
+DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统计数据、角色选择和筛选。它由主页激活生命周期显式激活，不能只依赖 `DashboardPanel.IsVisible`，否则 `IsAvailable` 尚未计算时面板不可见，面板也无法触发 ViewModel 激活。
 
 ## 构造函数依赖
 
@@ -25,7 +25,7 @@ DashboardViewModel 是角色看板的 ViewModel，管理游戏角色数据、统
 |------|------|------|
 | Strings | DashboardStrings | 本地化字符串 |
 | Snapshot | DashboardStatViewModel? | 统计数据快照 |
-| IsAvailable | bool | 是否可用（有数据） |
+| IsAvailable | bool | 是否可用；能力门禁优先使用 appcode，`GameTheme` 仅用于主题和兼容兜底 |
 | IsPickerOpen | bool | 角色选择器是否展开 |
 | IsPickerBusy | bool | 角色选择器是否忙碌 |
 | SelectedCharacter | CharacterOptionViewModel? | 当前选中角色 |

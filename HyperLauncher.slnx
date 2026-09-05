@@ -12,4 +12,7 @@
   <Project Path="HyperSDK/HyperSDK.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="HyperLauncher.Cli/HyperLauncher.Cli.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
 </Solution>

@@ -710,14 +710,20 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(context => OnContextChanged(context.user, context.game))
             .DisposeWith(disposables);
+
+        // 不依赖状态流是否重放初值；激活时先用当前快照建立看板可用状态。
+        OnContextChanged(_account.CurrentUser, _selection.CurrentGame);
     }
 
     private void OnContextChanged(UserInfo? user, Game? game)
     {
         var appCode = game?.AppCode;
         var hasSession = user?.IsSignedIn == true;
-        var supported = SupportsDashboard(game?.Theme);
-        var themeChanged = CurrentTheme != game?.Theme;
+        var theme = game?.Theme ?? ThemeForAppCode(appCode);
+        // 看板是按业务游戏开放的能力，不能依赖远程目录是否带有 theme 字段。
+        // 目录缓存或旧版本目录缺少主题时，仍应让明日方舟和终末地显示看板入口。
+        var supported = SupportsDashboard(appCode, theme);
+        var themeChanged = CurrentTheme != theme;
 
         var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) &&
                           hasSession == _hasSession &&
@@ -726,7 +732,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         _appCode = appCode;
         _hasSession = hasSession;
-        CurrentTheme = game?.Theme;
+        CurrentTheme = theme;
         _nextPollAt = null;
         _lastResponse = null;
         _canLoad.OnNext(hasSession && supported && !string.IsNullOrEmpty(appCode));
@@ -745,8 +751,17 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _loadTrigger.OnNext(RxVoid.Default);
     }
 
-    private static bool SupportsDashboard(GameTheme? theme) =>
-        theme is GameTheme.Endfield or GameTheme.Arknights;
+    private static bool SupportsDashboard(string? appCode, GameTheme? theme) =>
+        theme is GameTheme.Endfield or GameTheme.Arknights ||
+        string.Equals(appCode, "GzD1CpaWgmSq1wew", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(appCode, "6LL0KJuqHBVz33WK", StringComparison.OrdinalIgnoreCase);
+
+    private static GameTheme? ThemeForAppCode(string? appCode) =>
+        string.Equals(appCode, "GzD1CpaWgmSq1wew", StringComparison.OrdinalIgnoreCase)
+            ? GameTheme.Arknights
+            : string.Equals(appCode, "6LL0KJuqHBVz33WK", StringComparison.OrdinalIgnoreCase)
+                ? GameTheme.Endfield
+                : null;
 
     private void Tick(DateTimeOffset now)
     {

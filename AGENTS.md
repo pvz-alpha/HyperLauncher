@@ -42,6 +42,11 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 
 ## 3. 架构与主要入口
 
+### CLI
+
+`HyperLauncher.Cli/` 是只引用 `HyperSDK` 的无界面命令行项目，不得引用 Avalonia 或 GUI ViewModel。命令、生命周期、退出码和当前
+安装/更新路径限制见 `Temp/handoff/CLI-DESIGN.md` 与根目录 README；CLI 的 Debug 构建和 AOT publish 已验证，真实大文件 CLI 流程仍属未验证范围。
+
 ### 启动和依赖注入
 
 - `HyperLauncher/Program.cs`：FFmpeg 初始化、单实例门禁和 Avalonia 启动。

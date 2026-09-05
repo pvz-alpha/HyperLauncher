@@ -208,6 +208,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Action.Activator.Activate();
             new ActionDisposable(() => Action.Activator.Deactivate()).DisposeWith(disposables);
 
+            // 看板入口本身依赖 IsAvailable，而展开面板又依赖入口状态；让看板随主页激活，
+            // 避免初始收起时因视觉树未激活而永远无法探测当前游戏。
+            Dashboard.Activator.Activate();
+            new ActionDisposable(() => Dashboard.Activator.Deactivate()).DisposeWith(disposables);
+
             _localization.LanguageChanged
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ => Strings = HomeStrings.From(_localization))

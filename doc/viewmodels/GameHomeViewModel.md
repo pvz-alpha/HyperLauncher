@@ -56,11 +56,13 @@ GameHomeViewModel 是游戏主页的 ViewModel，管理动态/静态壁纸背景
 | DashboardToggleLabel | string | IsDashboardOpen ? Strings.CloseDashboard : Strings.OpenDashboard |
 | FooterMargin | Thickness | 根据 Dashboard 是否展开调整页脚边距 |
 
+看板 ViewModel 在主页激活阶段会先读取当前账号和游戏快照；看板能力按 appcode 兜底识别明日方舟和终末地，目录缺少 `Theme` 字段时仍能显示入口并选择正确主题。
+
 ### 子 ViewModel
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| Dashboard | DashboardViewModel | 角色看板 ViewModel。由 GameHomeViewModel 内部创建（传入 DI 依赖） |
+| Dashboard | DashboardViewModel | 角色看板 ViewModel。由 GameHomeViewModel 内部创建（传入 DI 依赖），主页激活时显式激活，避免入口可见性造成激活循环 |
 | Action | PrimaryActionViewModel | 主按钮 ViewModel。由 DI 注入 |
 
 ## 命令
