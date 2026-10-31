@@ -110,6 +110,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private int _videoCacheEpoch;
     private int _contentRequestGeneration;
     private int _artworkGeneration;
+    private bool _contentHasVideo;
 
     /// <summary>选择目标游戏后、清空旧内容前触发，视图据此关闭浮窗并设置入场起点。</summary>
     public event EventHandler? PresentationChanging;
@@ -160,7 +161,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         UseDynamicWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: true));
         UseStaticWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: false));
         OpenLink = ReactiveCommand.Create<string?>(url => Open(url, "media"));
-        OpenHotspot = ReactiveCommand.Create(() => Open(Hotspot.JumpUrl, "single_ent"));
+        OpenHotspot = ReactiveCommand.Create(() => Open(ActiveHotspot.JumpUrl, "single_ent"));
         ToggleDashboard = ReactiveCommand.Create(() =>
         {
             if (Dashboard.IsAvailable) IsDashboardOpen = !IsDashboardOpen;
@@ -327,11 +328,46 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    public HotspotContent Hotspot
+    /// <summary>静态壁纸下的热点，对应接口 <c>single_ent</c>。</summary>
+    public HotspotContent StaticHotspot
     {
         get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
     } = HotspotContent.Empty;
+
+    /// <summary>动态壁纸下的热点，对应接口 <c>video_single_ent</c>；为空时动态壁纸下不显示热点。</summary>
+    public HotspotContent VideoHotspot
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = HotspotContent.Empty;
+
+    /// <summary>
+    /// 与官方一致，按内容是否提供 <c>video_url</c> 和用户壁纸模式选择热点层，
+    /// 不等待视频实际出帧，避免视频暂缓提交期间先闪出静态热点。
+    /// </summary>
+    public bool IsVideoHotspotActive => _contentHasVideo && IsDynamicWallpaper;
+
+    public bool IsStaticHotspotActive => !IsVideoHotspotActive;
+
+    private HotspotContent ActiveHotspot => IsVideoHotspotActive ? VideoHotspot : StaticHotspot;
+
+    private bool ContentHasVideo
+    {
+        get => _contentHasVideo;
+        set
+        {
+            if (_contentHasVideo == value) return;
+            _contentHasVideo = value;
+            RaiseHotspotLayerChanged();
+        }
+    }
+
+    private void RaiseHotspotLayerChanged()
+    {
+        this.RaisePropertyChanged(nameof(IsVideoHotspotActive));
+        this.RaisePropertyChanged(nameof(IsStaticHotspotActive));
+    }
 
     public ObservableCollection<MediaLink> MediaLinks { get; } = [];
 
@@ -400,6 +436,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+            RaiseHotspotLayerChanged();
         }
     }
 
@@ -558,9 +595,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _appliedContent = content;
 
         if (contentChanged)
-            Hotspot = HotspotContent.Empty;
+        {
+            StaticHotspot = HotspotContent.Empty;
+            VideoHotspot = HotspotContent.Empty;
+        }
 
         var images = content?.Images ?? LauncherImageSet.Empty;
+        ContentHasVideo = images.BackgroundVideo is not null;
         HasBanners = images.VisibleBanners.Count > 0;
         HasNotices = HasAnnouncements(content);
 
@@ -576,7 +617,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         _appCode = game?.AppCode ?? string.Empty;
         _appliedContent = null;
-        Hotspot = HotspotContent.Empty;
+        StaticHotspot = HotspotContent.Empty;
+        VideoHotspot = HotspotContent.Empty;
+        ContentHasVideo = false;
         HasBanners = false;
         HasNotices = false;
         ReplaceMediaLinks(null);
@@ -698,17 +741,47 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task<HotspotContent> BuildHotspotAsync(
+    private async Task<(HotspotContent Static, HotspotContent Video)> BuildHotspotAsync(
         Game? game,
         MainContent? content,
         CancellationToken cancellationToken)
     {
-        var single = content?.SingleEnt?.SingleEnt;
         var images = content?.Images ?? LauncherImageSet.Empty;
+        var staticLoad = BuildHotspotLayerAsync(
+            game,
+            content?.SingleEnt?.SingleEnt,
+            images.HeroArt,
+            images.HeroButton,
+            images.HeroButtonHover,
+            cancellationToken);
+        // 没有视频的内容永远不会激活动态热点层，不为其下载素材。
+        var videoLoad = images.BackgroundVideo is null
+            ? Task.FromResult(HotspotContent.Empty)
+            : BuildHotspotLayerAsync(
+                game,
+                content?.SingleEnt?.VideoSingleEnt,
+                images.VideoHeroArt,
+                images.VideoHeroButton,
+                images.VideoHeroButtonHover,
+                cancellationToken);
+        await Task.WhenAll(staticLoad, videoLoad).ConfigureAwait(false);
+        return (await staticLoad.ConfigureAwait(false), await videoLoad.ConfigureAwait(false));
+    }
 
-        var artTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroArt, 580, cancellationToken);
-        var buttonTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButton, 320, cancellationToken);
-        var buttonHoverTask = ArtworkCache.GetRemoteAsync(_mediaCache, images.HeroButtonHover, 320, cancellationToken);
+    private async Task<HotspotContent> BuildHotspotLayerAsync(
+        Game? game,
+        SingleEnt? single,
+        Uri? art,
+        Uri? button,
+        Uri? buttonHover,
+        CancellationToken cancellationToken)
+    {
+        // 官方只在 version_url 或 button_url 存在时渲染该层，仅有 jump_url 不构成可见热点。
+        if (single?.HasContent != true) return HotspotContent.Empty;
+
+        var artTask = ArtworkCache.GetRemoteAsync(_mediaCache, art, 580, cancellationToken);
+        var buttonTask = ArtworkCache.GetRemoteAsync(_mediaCache, button, 320, cancellationToken);
+        var buttonHoverTask = ArtworkCache.GetRemoteAsync(_mediaCache, buttonHover, 320, cancellationToken);
         await Task.WhenAll(artTask, buttonTask, buttonHoverTask).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -719,13 +792,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Art = await artTask.ConfigureAwait(false),
             Button = await buttonTask.ConfigureAwait(false),
             ButtonHover = await buttonHoverTask.ConfigureAwait(false),
-            JumpUrl = single?.JumpUrl,
+            JumpUrl = single.JumpUrl,
             CallToAction = Strings.OpenHotspot,
         };
     }
 
     private async Task PublishHotspotAsync(
-        Task<HotspotContent> hotspotLoad,
+        Task<(HotspotContent Static, HotspotContent Video)> hotspotLoad,
         int generation,
         CancellationToken cancellationToken)
     {
@@ -736,8 +809,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (IsArtworkCurrent(generation, cancellationToken))
-                    Hotspot = hotspot;
+                if (!IsArtworkCurrent(generation, cancellationToken)) return;
+                StaticHotspot = hotspot.Static;
+                VideoHotspot = hotspot.Video;
             });
         }
         catch (OperationCanceledException)

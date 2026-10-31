@@ -193,6 +193,82 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         }
     }
 
+    // 普通 ZIP 的 package_size 不可信时需要一次 HEAD；确认框不能因 CDN 慢而迟迟不出现。
+    private static readonly TimeSpan EstimateProbeTimeout = TimeSpan.FromSeconds(5);
+
+    public async Task<UpdateEstimate?> EstimateUpdateAsync(CancellationToken cancellationToken = default)
+    {
+        var appCode = _selectedAppCode;
+        if (appCode is null) return null;
+
+        // 官方 _CanShowDlg：只在真正发起更新时弹窗；下载暂停/异常、修复或已有任务时直接继续原流程。
+        if (MainButtonStateMachine.ActionFor(CurrentState) != MainButtonAction.Update) return null;
+        lock (_gate)
+        {
+            if (_job is { Status: not (OperationStatus.Idle or OperationStatus.Completed) }) return null;
+            if (_snapshots.TryGetValue(appCode, out var snapshot) && snapshot.NeedsRepair) return null;
+        }
+
+        var game = _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame : null;
+        var root = ResolveRoot(appCode, game);
+        if (root is null) return null;
+
+        try
+        {
+            var version = await _content.GetLatestAsync(appCode, cancellationToken).ConfigureAwait(false);
+            if (version is null) return null;
+
+            var staging = InstallPaths.DefaultStagingRoot(root);
+            if (version.OfficialPatch is { } package)
+            {
+                var preDownloadRoot = InstallLocations.PreDownloadStagingRoot(root);
+                var identity = PreDownloadService.ReadIdentity(preDownloadRoot);
+                var probed = await ProbeRegularPackageAsync(root, package, cancellationToken).ConfigureAwait(false);
+                return GameInstaller.EstimateOfficialUpdate(
+                    appCode, package, root, staging, preDownloadRoot,
+                    identity?.SourceVersion, identity?.TargetVersion, probed);
+            }
+
+            var manifest = await _content.GetManifestAsync(version, cancellationToken).ConfigureAwait(false);
+            if (manifest is null || manifest.Count == 0) return null;
+
+            var items = TransferPlan.Build(manifest, version.FileUrlPrefix, root, InstallPaths.PayloadDirectory(staging));
+            return GameInstaller.EstimateManifestUpdate(
+                appCode, version.Version, root, staging, items.Sum(static item => Math.Max(0, item.Size)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or
+                                       InstallException or TimeoutException)
+        {
+            // 估算失败不应挡住更新：返回 null 让调用方按原流程继续，真正的错误由安装器报告。
+            _telemetry?.Event("update_estimate_failed", new Dictionary<string, string>
+            {
+                ["app_code"] = appCode,
+                ["error"] = ex.GetType().Name,
+            });
+            return null;
+        }
+    }
+
+    private async Task<long?> ProbeRegularPackageAsync(
+        string root, OfficialPatchPackage package, CancellationToken cancellationToken)
+    {
+        if (package.RegularPackage is not { IsSizeAuthoritative: false } regular) return null;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(EstimateProbeTimeout);
+        using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(root));
+        if (downloader is not IFileSizeProbe probe) return null;
+
+        try
+        {
+            return await probe.TryGetSizeAsync(regular.Url, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private bool AcceptClick()
     {
         var window = _host.Options.ClickDebounce;

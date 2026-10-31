@@ -42,10 +42,20 @@ public sealed record DownloadDisplay
     public bool IsActive { get; init; }
 }
 
+/// <summary>
+/// 下载进度展示规则，逐项对照官方 Web 0.2.15 的进度组件：百分比向下取整，字节按 1024 进位并保留至多 1 位小数，
+/// 复制/完整性检查按文件数计数，各阶段分别隐藏速度、剩余时间或已处理量。
+/// </summary>
 public static class ProgressDisplay
 {
 
     public const string UnknownEta = "--:--:--";
+
+    // 官方暂停、排队和异常态固定显示 0 MB/S，而不是按单位阶梯格式化 0。
+    public const string SuppressedSpeed = "0 MB/S";
+
+    // 防止估算器在起步阶段给出天文数字时撑破布局；官方不设上限，但正常下载远低于此值。
+    private const double MaxEtaHours = 9999;
 
     public static bool HidesSpeed(DownloadPhase phase) =>
         phase is DownloadPhase.Decompress or DownloadPhase.Copy;
@@ -53,7 +63,8 @@ public static class ProgressDisplay
     public static bool HidesEta(DownloadPhase phase) =>
         phase is DownloadPhase.Copy or DownloadPhase.Check or DownloadPhase.GameCompleteCheck;
 
-    public static bool HidesAmount(DownloadPhase phase) => phase is DownloadPhase.Copy;
+    /// <summary>官方仅在解压阶段隐藏“已处理 / 总量”；复制阶段只在进度无效时隐藏。</summary>
+    public static bool HidesAmount(DownloadPhase phase) => phase is DownloadPhase.Decompress;
 
     public static bool SuppressesRates(GameState state) =>
         state is GameState.Pause or GameState.Queue or GameState.Except;
@@ -79,15 +90,15 @@ public static class ProgressDisplay
 
         var showSpeed = !HidesSpeed(phase);
         var showEta = !HidesEta(phase);
-        var showAmount = !fakeData && !HidesAmount(phase);
+        // 复制阶段进度无效时官方显示 0% 且不显示数量，避免出现 "0 / 0"。
+        var showAmount = !fakeData && !HidesAmount(phase) && !(degenerate && phase == DownloadPhase.Copy);
 
         var speed = suppressRates ? 0 : Math.Max(0, progress.Speed ?? 0);
 
         TimeSpan? remaining = null;
-        if (!suppressRates && progress.RemainingTime is { } seconds && seconds > 0 && !double.IsInfinity(seconds))
+        if (!suppressRates && progress.RemainingTime is { } seconds && seconds > 0 && double.IsFinite(seconds))
         {
-
-            remaining = TimeSpan.FromSeconds(Math.Min(seconds, TimeSpan.FromDays(1).TotalSeconds));
+            remaining = TimeSpan.FromSeconds(Math.Floor(Math.Min(seconds, MaxEtaHours * 3600)));
         }
 
         return new DownloadDisplay
@@ -105,16 +116,36 @@ public static class ProgressDisplay
             SpeedBytesPerSecond = speed,
             Remaining = remaining,
             SpeedText = showSpeed
-                ? suppressRates ? "0 MB/S" : FormatSpeed(speed, culture)
+                ? suppressRates ? SuppressedSpeed : FormatSpeed(speed)
                 : "",
             EtaText = showEta ? FormatEta(suppressRates ? null : remaining, suppressRates) : "",
-            AmountText = showAmount ? FormatAmount(progress.Value, progress.To, unit, culture) : "",
+            AmountText = showAmount ? FormatAmount(progress.Value, progress.To, unit) : "",
             IsActive = true,
         };
     }
 
-    public static string FormatSpeed(double bytesPerSecond, CultureInfo? culture = null) =>
-        ByteScale.Format(bytesPerSecond, culture) + "/S";
+    /// <summary>
+    /// 官方 <c>jg(value, 1)</c>：1024 进位、单位止于 GB、<c>parseFloat(toFixed(1))</c> 去掉多余的 0，
+    /// 始终使用 “.” 小数点且不加千分位，因此与系统区域无关。
+    /// </summary>
+    public static string FormatBytes(double bytes)
+    {
+        if (double.IsNaN(bytes) || bytes <= 0) return "0 B";
+
+        string[] units = ["B", "KB", "MB", "GB"];
+        var index = 0;
+        while (bytes >= 1024 && index < units.Length - 1)
+        {
+            bytes /= 1024;
+            index++;
+        }
+
+        // toFixed 采用四舍五入（远离零），与 MidpointRounding.AwayFromZero 一致。
+        var rounded = Math.Round(bytes, 1, MidpointRounding.AwayFromZero);
+        return rounded.ToString("0.#", CultureInfo.InvariantCulture) + " " + units[index];
+    }
+
+    public static string FormatSpeed(double bytesPerSecond) => FormatBytes(bytesPerSecond) + "/S";
 
     public static string FormatEta(TimeSpan? remaining, bool unknown = false)
     {
@@ -127,14 +158,26 @@ public static class ProgressDisplay
             $"{hours:00}:{value.Minutes:00}:{value.Seconds:00}");
     }
 
-    public static string FormatAmount(long value, long total, ProgressUnit unit, CultureInfo? culture = null)
+    /// <summary>
+    /// 官方进度组件只在比值有效时更新显示数值，阶段切换间隙收到的 0/0 进度不会让百分比跳回 0。
+    /// 与官方不同，这里只在同一阶段内保留旧值：换阶段后旧阶段的数值已无意义，宁可从 0 开始。
+    /// </summary>
+    public static DownloadState? HoldLastValid(DownloadState? previous, DownloadState? incoming)
     {
-        culture ??= CultureInfo.CurrentCulture;
+        if (incoming?.Progress is not { } progress) return incoming;
+        if (progress.To - progress.From > 0) return incoming;
+        if (previous?.Progress is not { } held || previous.Step != incoming.Step) return incoming;
+        if (held.To - held.From <= 0) return incoming;
 
-        return unit == ProgressUnit.Files
-            ? value.ToString("N0", culture) + " / " + total.ToString("N0", culture)
-            : ByteScale.Format(value, culture) + " / " + ByteScale.Format(total, culture);
+        return incoming with { Progress = held };
     }
+
+    /// <summary>官方计数阶段直接输出整数，不加单位或千分位。</summary>
+    public static string FormatAmount(long value, long total, ProgressUnit unit) =>
+        unit == ProgressUnit.Files
+            ? Math.Max(0, value).ToString(CultureInfo.InvariantCulture) + " / " +
+              Math.Max(0, total).ToString(CultureInfo.InvariantCulture)
+            : FormatBytes(value) + " / " + FormatBytes(total);
 }
 
 public static class ByteScale

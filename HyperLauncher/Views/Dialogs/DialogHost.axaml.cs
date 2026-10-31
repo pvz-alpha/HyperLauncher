@@ -230,25 +230,14 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _current = null;
     }
 
-    private Task<bool> ConfirmAsync(
-        string title,
-        string message,
-        string? confirmLabel,
-        string? cancelLabel,
-        bool destructive)
+    private Task<bool> ConfirmAsync(ConfirmRequest request)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Dispatcher.UIThread.Post(() => ShowConfirm(title, message, confirmLabel, cancelLabel, destructive, answer));
+        Dispatcher.UIThread.Post(() => ShowConfirm(request, answer));
         return answer.Task;
     }
 
-    private void ShowConfirm(
-        string title,
-        string message,
-        string? confirmLabel,
-        string? cancelLabel,
-        bool destructive,
-        TaskCompletionSource<bool> answer)
+    private void ShowConfirm(ConfirmRequest request, TaskCompletionSource<bool> answer)
     {
 
         if (_confirm is not null)
@@ -260,16 +249,18 @@ public partial class DialogHost : UserControl, IDialogPlatform
         var viewModel = new ConfirmViewModel(
             _dialogs,
             _localization,
-            title,
-            message,
-            confirmLabel,
-            cancelLabel,
+            request.Title,
+            request.Message,
+            request.ConfirmLabel,
+            request.CancelLabel,
             result =>
             {
                 answer.TrySetResult(result);
                 CloseConfirm();
             },
-            destructive);
+            request.Destructive,
+            request.Detail,
+            request.CanConfirm);
 
         _confirm = viewModel;
         _confirmActivation = viewModel.Activator.Activate();
@@ -480,6 +471,15 @@ public partial class DialogHost : UserControl, IDialogPlatform
             this,
             parameter as string),
 
+        AppDialog.InjectionSettings => new InjectionSettingsViewModel(
+            _dialogs,
+            _localization,
+            Resolve<ISettingsService>(),
+            Resolve<IGameSelectionService>(),
+            Resolve<IGameCatalogService>(),
+            this,
+            parameter as string),
+
         AppDialog.PersonalCenter => new PersonalCenterViewModel(
             _dialogs,
             _localization,
@@ -547,6 +547,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
     {
         LauncherSettingsViewModel => new LauncherSettingsView(),
         GameSettingsViewModel => new GameSettingsView(),
+        InjectionSettingsViewModel => new InjectionSettingsView(),
         PersonalCenterViewModel => new PersonalCenterView(),
         LoginViewModel => new LoginView(),
         MessageCenterViewModel => new MessageCenterView(),

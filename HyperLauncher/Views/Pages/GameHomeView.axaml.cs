@@ -20,6 +20,7 @@ public partial class GameHomeView : UserControl
     private static readonly TimeSpan ResizeSettle = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan VideoFadeInDuration = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan VideoFadeOutDuration = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan WallpaperSwitchFadeDuration = TimeSpan.FromMilliseconds(800);
 
     private const double BackgroundAspectRatio = 5d / 3d;
     private const double BackgroundOverscan = 1.027;
@@ -119,11 +120,16 @@ public partial class GameHomeView : UserControl
 
         if (Motion.IsReduced(_model.IsMotionReduced))
         {
+            player.CloseDelay = TimeSpan.Zero;
             SetVideoOpacityWithoutTransition(player, 0);
             return;
         }
 
-        SetVideoTransition(player, VideoFadeOutDuration);
+        // 用户切到静态壁纸时官方视频按 800ms 淡出，与热点交叉淡化同步；
+        // 游戏切换仍按 300ms 退场，不拖慢新游戏内容入场。
+        var duration = _model.IsDynamicWallpaper ? VideoFadeOutDuration : WallpaperSwitchFadeDuration;
+        player.CloseDelay = duration;
+        SetVideoTransition(player, duration);
         player.Opacity = 0;
     }
 
@@ -239,6 +245,17 @@ public partial class GameHomeView : UserControl
         _preDownloadHovered = hovered;
         PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(PreDownloadProgressPopup, hovered, _model.Action.PreDownloadButton.Card);
+        UpdatePersistentTip();
+    }
+
+    // Popup 是独立顶层窗口，按钮隐藏或切换游戏时必须显式关闭，不能依赖父级可见性。
+    private void UpdatePersistentTip()
+    {
+        var button = _model.Action.PreDownloadButton;
+        PreDownloadPersistentTip.PlacementTarget = PreDownloadButton;
+        PreDownloadPersistentTip.DataContext = _model;
+        PreDownloadPersistentTip.IsOpen = button.IsVisible && button.HasPersistentTip &&
+                                          !_preDownloadHovered && IsEffectivelyVisible;
     }
 
     private void OnProgressCardChanged(object? sender, EventArgs e) =>
@@ -250,12 +267,14 @@ public partial class GameHomeView : UserControl
         PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(MainDownloadProgressPopup, _mainActionHovered, _model.Action.MainDownloadCard);
         UpdateProgressPopup(PreDownloadProgressPopup, _preDownloadHovered, _model.Action.PreDownloadButton.Card);
+        UpdatePersistentTip();
     }
 
     private void CloseDownloadPopups()
     {
         MainDownloadProgressPopup.IsOpen = false;
         PreDownloadProgressPopup.IsOpen = false;
+        PreDownloadPersistentTip.IsOpen = false;
     }
 
     private static void UpdateProgressPopup(Popup popup, bool hovered, DownloadCardModel card) =>

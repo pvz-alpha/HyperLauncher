@@ -131,7 +131,14 @@ public sealed record MainBackgroundImage
 
 public sealed record GetSingleEntResponse
 {
+    /// <summary>静态壁纸下显示的热点。</summary>
     public SingleEnt? SingleEnt { get; init; }
+
+    /// <summary>
+    /// 动态壁纸播放时显示的热点；官方 Web 0.2.15 起与 <see cref="SingleEnt"/> 分开下发，
+    /// 字段全空时动态壁纸下不显示热点，不能回退到静态热点。
+    /// </summary>
+    public SingleEnt? VideoSingleEnt { get; init; }
 }
 
 public sealed record SingleEnt

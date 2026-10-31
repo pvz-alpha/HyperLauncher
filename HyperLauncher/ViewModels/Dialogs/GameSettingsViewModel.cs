@@ -32,12 +32,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private string? _installedVersion;
     private bool _useDirectX11;
     private string? _launchArguments;
-    private bool _injectionEnabled;
-    private InjectionMethod _injectionMethod = InjectionMethod.RemoteThread;
-    private InjectionMethodChoice? _selectedInjectionMethod;
-    private IReadOnlyList<InjectionMethodChoice> _injectionMethods = [];
-    private IReadOnlyList<string> _injectionDllPaths = [];
-    private string? _selectedInjectionDllPath;
     private GameChannel? _currentChannel;
     private ChannelChoice? _selectedChannel;
     private IReadOnlyList<ChannelChoice> _availableChannels = [];
@@ -75,8 +69,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
         GameName = game?.DisplayName ?? game?.GameName ?? "";
         SupportsRenderMode = KnownGames.ByIdentifier(_appCode)?.SupportsRenderMode == true;
-        _injectionMethods = BuildInjectionMethods();
-
         Reload();
 
         ChangeInstallPath = ReactiveCommand.CreateFromTask(ChangeInstallPathAsync);
@@ -88,8 +80,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         SwitchChannel = ReactiveCommand.CreateFromTask(SwitchChannelAsync);
         ApplyChannelSwitch = ReactiveCommand.CreateFromTask(ApplyChannelSwitchAsync);
         DismissChannelDifferences = ReactiveCommand.Create(ClearPendingChannelPlan);
-        AddInjectionDlls = ReactiveCommand.CreateFromTask(AddInjectionDllsAsync);
-        RemoveInjectionDll = ReactiveCommand.Create(RemoveSelectedInjectionDll);
     }
 
     public GameSettingsViewModel()
@@ -194,94 +184,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         }
     }
 
-    public string InjectionHeader => S["gamesetting.injection.header"];
-
-    public string InjectionEnabledLabel => S["gamesetting.injection.enabled"];
-
-    public string InjectionEnabledHint => S["gamesetting.injection.enabled_hint"];
-
-    public bool InjectionEnabled
-    {
-        get => _injectionEnabled;
-        set
-        {
-            if (_injectionEnabled == value) return;
-            this.RaiseAndSetIfChanged(ref _injectionEnabled, value);
-            if (!_applying)
-                PersistGame(g => g with
-                {
-                    Injection = (g.Injection ?? new GameInjectionSettings()) with { Enabled = value },
-                });
-        }
-    }
-
-    public string InjectionMethodLabel => S["gamesetting.injection.method"];
-
-    public string InjectionMethodHint => S["gamesetting.injection.method_hint"];
-
-    public string InjectionDllsLabel => S["gamesetting.injection.dlls"];
-
-    public string AddInjectionDllLabel => S["gamesetting.injection.add"];
-
-    public string RemoveInjectionDllLabel => S["gamesetting.injection.remove"];
-
-    public string InjectionDllsEmptyText => S["gamesetting.injection.empty"];
-
-    public IReadOnlyList<InjectionMethodChoice> InjectionMethods => _injectionMethods;
-
-    public InjectionMethodChoice? SelectedInjectionMethod
-    {
-        get => _selectedInjectionMethod;
-        set
-        {
-            // ComboBox 在刷新 ItemsSource 时会短暂写入 null；这不是用户修改，不应覆盖已保存的方法。
-            if (value is null)
-            {
-                if (_selectedInjectionMethod is not null)
-                    this.RaiseAndSetIfChanged(ref _selectedInjectionMethod, null);
-                return;
-            }
-
-            var method = value.Method;
-            if (_injectionMethod == method && Equals(_selectedInjectionMethod, value)) return;
-
-            _injectionMethod = method;
-            this.RaiseAndSetIfChanged(ref _selectedInjectionMethod, value);
-            if (!_applying)
-                PersistGame(g => g with
-                {
-                    Injection = (g.Injection ?? new GameInjectionSettings()) with { Method = method },
-                });
-        }
-    }
-
-    public IReadOnlyList<string> InjectionDllPaths
-    {
-        get => _injectionDllPaths;
-        private set
-        {
-            if (ReferenceEquals(_injectionDllPaths, value)) return;
-            this.RaiseAndSetIfChanged(ref _injectionDllPaths, value);
-            this.RaisePropertyChanged(nameof(HasInjectionDlls));
-            this.RaisePropertyChanged(nameof(CanRemoveInjectionDll));
-        }
-    }
-
-    public string? SelectedInjectionDllPath
-    {
-        get => _selectedInjectionDllPath;
-        set
-        {
-            if (string.Equals(_selectedInjectionDllPath, value, StringComparison.Ordinal)) return;
-            this.RaiseAndSetIfChanged(ref _selectedInjectionDllPath, value);
-            this.RaisePropertyChanged(nameof(CanRemoveInjectionDll));
-        }
-    }
-
-    public bool HasInjectionDlls => _injectionDllPaths.Count > 0;
-
-    public bool CanRemoveInjectionDll => !string.IsNullOrWhiteSpace(_selectedInjectionDllPath);
-
     public string MaintenanceHeader => S["gamesetting.advanced_settings"];
 
     public string VerifyLabel => S["mainBtn.checkGameComplete"];
@@ -369,10 +271,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> DismissChannelDifferences { get; }
 
-    public ReactiveCommand<RxVoid, RxVoid> AddInjectionDlls { get; }
-
-    public ReactiveCommand<RxVoid, RxVoid> RemoveInjectionDll { get; }
-
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
         ChangeInstallPath.ThrownExceptions,
@@ -383,7 +281,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         Uninstall.ThrownExceptions,
         SwitchChannel.ThrownExceptions,
         ApplyChannelSwitch.ThrownExceptions,
-        AddInjectionDlls.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
@@ -429,15 +326,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             UseDirectX11 = game.RenderMode == RenderMode.DirectX11;
             LaunchArguments = game.LaunchArguments;
 
-            var injection = game.Injection ?? new GameInjectionSettings();
-            _injectionEnabled = injection.Enabled;
-            _injectionMethod = Enum.IsDefined(injection.Method)
-                ? injection.Method
-                : InjectionMethod.RemoteThread;
-            _selectedInjectionMethod = _injectionMethods.FirstOrDefault(
-                option => option.Method == _injectionMethod);
-            _injectionDllPaths = NormalizeDllPaths(injection.DllPaths);
-            _selectedInjectionDllPath = null;
         }
         finally
         {
@@ -448,12 +336,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         this.RaisePropertyChanged(nameof(IsNotInstalled));
         this.RaisePropertyChanged(nameof(VersionText));
         this.RaisePropertyChanged(nameof(SizeOnDiskText));
-        this.RaisePropertyChanged(nameof(InjectionEnabled));
-        this.RaisePropertyChanged(nameof(SelectedInjectionMethod));
-        this.RaisePropertyChanged(nameof(InjectionDllPaths));
-        this.RaisePropertyChanged(nameof(HasInjectionDlls));
-        this.RaisePropertyChanged(nameof(SelectedInjectionDllPath));
-        this.RaisePropertyChanged(nameof(CanRemoveInjectionDll));
         this.RaisePropertyChanged(nameof(CanSwitchChannel));
     }
 
@@ -461,107 +343,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     {
         if (string.IsNullOrEmpty(_appCode)) return;
         _ = _settings.UpdateGameAsync(_appCode, mutate);
-    }
-
-    protected override void OnLanguageChanged()
-    {
-        base.OnLanguageChanged();
-
-        _injectionMethods = BuildInjectionMethods();
-        _selectedInjectionMethod = _injectionMethods.FirstOrDefault(
-            option => option.Method == _injectionMethod);
-        this.RaisePropertyChanged(nameof(InjectionMethods));
-        this.RaisePropertyChanged(nameof(SelectedInjectionMethod));
-    }
-
-    private IReadOnlyList<InjectionMethodChoice> BuildInjectionMethods() =>
-    [
-        new(InjectionMethod.RemoteThread, S["gamesetting.injection.method.remote_thread"]),
-        new(InjectionMethod.ThreadContext, S["gamesetting.injection.method.thread_context"]),
-    ];
-
-    private async Task AddInjectionDllsAsync()
-    {
-        var picked = await _platform
-            .PickFilesAsync(
-                S["gamesetting.injection.file_picker_title"],
-                InstallPath,
-                allowMultiple: true)
-            .ConfigureAwait(true);
-
-        if (picked.Count == 0) return;
-
-        var paths = _injectionDllPaths
-            .Concat(picked)
-            .Select(NormalizeDllPath)
-            .Where(path => path is not null)
-            .Select(path => path!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        if (paths.SequenceEqual(_injectionDllPaths, StringComparer.OrdinalIgnoreCase)) return;
-
-        InjectionDllPaths = paths;
-        PersistGame(g => g with
-        {
-            Injection = (g.Injection ?? new GameInjectionSettings()) with { DllPaths = paths },
-        });
-    }
-
-    private void RemoveSelectedInjectionDll()
-    {
-        var selected = _selectedInjectionDllPath;
-        if (string.IsNullOrWhiteSpace(selected)) return;
-
-        var paths = _injectionDllPaths
-            .Where(path => !string.Equals(path, selected, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        SelectedInjectionDllPath = null;
-        if (paths.Length == _injectionDllPaths.Count) return;
-
-        InjectionDllPaths = paths;
-        PersistGame(g => g with
-        {
-            Injection = (g.Injection ?? new GameInjectionSettings()) with { DllPaths = paths },
-        });
-    }
-
-    private static IReadOnlyList<string> NormalizeDllPaths(IEnumerable<string>? paths)
-    {
-        if (paths is null) return [];
-
-        return paths
-            .Select(NormalizeDllPath)
-            .Where(path => path is not null)
-            .Select(path => path!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    private static string? NormalizeDllPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return null;
-
-        try
-        {
-            var fullPath = Path.GetFullPath(path.Trim());
-            return string.Equals(Path.GetExtension(fullPath), ".dll", StringComparison.OrdinalIgnoreCase)
-                ? fullPath
-                : null;
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-        catch (PathTooLongException)
-        {
-            return null;
-        }
     }
 
     private async Task ChangeInstallPathAsync()

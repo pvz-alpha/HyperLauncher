@@ -22,7 +22,9 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         string? confirmLabel,
         string? cancelLabel,
         Action<bool> answer,
-        bool destructive = false)
+        bool destructive = false,
+        object? detail = null,
+        bool canConfirm = true)
         : base(dialogs, localization)
     {
         _title = title;
@@ -31,10 +33,18 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         _cancelLabel = cancelLabel;
         _answer = answer;
         IsDestructive = destructive;
+        Detail = detail;
 
-        Accept = ReactiveCommand.Create(() => Answer(true));
+        Accept = ReactiveCommand.Create(() => Answer(true), Signal.Emit(canConfirm));
         Reject = ReactiveCommand.Create(() => Answer(false));
     }
+
+    /// <summary>可选的结构化正文，由 ConfirmView 的数据模板呈现；为空时只显示 <see cref="Message"/>。</summary>
+    public object? Detail { get; }
+
+    public bool HasDetail => Detail is not null;
+
+    public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
 
     public ConfirmViewModel()
         : this(

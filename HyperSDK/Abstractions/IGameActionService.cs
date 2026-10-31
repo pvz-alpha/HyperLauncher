@@ -20,6 +20,13 @@ public interface IGameActionService
     /// <summary>根据当前主按钮状态执行默认操作。</summary>
     Task InvokeAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 主按钮将要执行“更新游戏”时返回更新确认框的空间与补丁估算；不是更新、正在续传或无法取得版本信息时返回 null，
+    /// 调用方此时不弹确认框，直接调用 <see cref="InvokeAsync"/>。
+    /// </summary>
+    Task<UpdateEstimate?> EstimateUpdateAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<UpdateEstimate?>(null);
+
     /// <summary>暂停当前可暂停操作。</summary>
     Task PauseAsync(CancellationToken cancellationToken = default);
     /// <summary>恢复当前已暂停或可续传操作。</summary>

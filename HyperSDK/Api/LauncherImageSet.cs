@@ -14,6 +14,12 @@ public sealed record LauncherImageSet
 
     public Uri? HeroButtonHover { get; init; }
 
+    public Uri? VideoHeroArt { get; init; }
+
+    public Uri? VideoHeroButton { get; init; }
+
+    public Uri? VideoHeroButtonHover { get; init; }
+
     public Uri? GameBackground { get; init; }
 
     public Uri? GameCover { get; init; }
@@ -58,6 +64,7 @@ public sealed record LauncherImageSet
         if (content is null) return Empty;
 
         var single = content.SingleEnt?.SingleEnt;
+        var videoSingle = content.SingleEnt?.VideoSingleEnt;
         var background = content.MainBackgroundImage?.MainBackgroundImage;
 
         return new LauncherImageSet
@@ -67,6 +74,9 @@ public sealed record LauncherImageSet
             HeroArt = ToUri(single?.VersionUrl),
             HeroButton = ToUri(single?.ButtonUrl),
             HeroButtonHover = ToUri(single?.ButtonHoverUrl),
+            VideoHeroArt = ToUri(videoSingle?.VersionUrl),
+            VideoHeroButton = ToUri(videoSingle?.ButtonUrl),
+            VideoHeroButtonHover = ToUri(videoSingle?.ButtonHoverUrl),
             GameBackground = ToUri(content.GameImage?.Background),
             GameCover = ToUri(content.GameImage?.Cover),
             Banners = Collect(content.Banners, banner => banner.Url),

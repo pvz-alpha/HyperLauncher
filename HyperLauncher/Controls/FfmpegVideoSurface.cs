@@ -21,7 +21,13 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 {
     private const int BufferCount = 2;
     private const int MaxVideoDimension = 8192;
-    private static readonly TimeSpan CloseDelay = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan DefaultCloseDelay = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// 撤源后保留帧、延迟停解码的时长，需覆盖上层淡出。<see cref="MediaClosing"/> 处理器可按退场原因调整，
+    /// 停播计时在事件返回后才按此值安排。
+    /// </summary>
+    public TimeSpan CloseDelay { get; set; } = DefaultCloseDelay;
 
     private static readonly Lock LibraryPathGate = new();
     private static int _libraryPathReady;
@@ -64,17 +70,28 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private SwsContext* _swsContext;
     private AVFrame* _frame;
     private AVFrame* _rgbFrame;
+    private AVFrame* _transferFrame;
     private AVPacket* _packet;
-    private byte* _rgbBuffer;
+    private AVBufferRef* _hwDeviceContext;
     private AVIOContext* _ioContext;
     private MemoryReadState? _memoryState;
     private GCHandle _formatInterruptHandle;
     private int _videoStreamIndex = -1;
+    private int _nativeWidth;
+    private int _nativeHeight;
+    // 当前帧缓冲尺寸（缩放后的输出尺寸），仅解码线程写入。
     private int _width;
     private int _height;
     private int _stride;
     private AVRational _timeBase;
     private double _frameRate;
+
+    // 硬件解码在本进程首次失败后不再尝试，避免每次切源都重复创建失败的设备。
+    private static int _hardwareDecodeBroken;
+
+    // UI 线程写入、解码线程读取的目标像素尺寸，打包为 (宽 << 32 | 高) 保证原子读写；0 表示尚未布局。
+    private long _targetPixelSize;
+    private int _targetStretch = (int)Stretch.Uniform;
 
     private Thread? _decodeThread;
     private CancellationTokenSource? _decodeCancellation;
@@ -91,6 +108,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private bool _requestedPreserveFrame;
     private bool _isClosing;
     private bool _disposed;
+    private TopLevel? _topLevel;
 
     public FfmpegVideoSurface()
     {
@@ -132,6 +150,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (_disposed) return;
 
         MemorySourceRegistered += OnMemorySourceRegistered;
+        _topLevel = TopLevel.GetTopLevel(this);
+        if (_topLevel is not null) _topLevel.ScalingChanged += OnScalingChanged;
+        UpdateTargetPixelSize();
 
         if (IsVisible && !string.IsNullOrWhiteSpace(Source))
             StartSource(Source);
@@ -141,8 +162,27 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         Interlocked.Exchange(ref _attached, 0);
         MemorySourceRegistered -= OnMemorySourceRegistered;
+        if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
+        _topLevel = null;
         StopPlayback();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnScalingChanged(object? sender, EventArgs e) => UpdateTargetPixelSize();
+
+    /// <summary>
+    /// 记录控件实际像素尺寸，解码线程据此把帧直接缩放到显示所需大小；
+    /// 背景视频源分辨率远高于窗口，全分辨率转换、复制和上传纹理都是浪费。
+    /// </summary>
+    private void UpdateTargetPixelSize()
+    {
+        var scaling = _topLevel?.RenderScaling ?? 1;
+        var width = (long)Math.Ceiling(Bounds.Width * scaling);
+        var height = (long)Math.Ceiling(Bounds.Height * scaling);
+        Volatile.Write(ref _targetStretch, (int)Stretch);
+        Interlocked.Exchange(
+            ref _targetPixelSize,
+            width > 0 && height > 0 ? (width << 32) | (height & 0xFFFFFFFF) : 0);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -164,7 +204,12 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         }
         else if (change.Property == StretchProperty)
         {
+            UpdateTargetPixelSize();
             InvalidateVisual();
+        }
+        else if (change.Property == BoundsProperty)
+        {
+            UpdateTargetPixelSize();
         }
     }
 
@@ -475,18 +520,22 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private void DecodeLoop(string source, int generation, CancellationToken cancellationToken)
     {
+        using var waiter = new HighResolutionWaiter();
         try
         {
             EnsureLibraryPath();
 
-            if (!TryOpen(source, generation, cancellationToken, out var width, out var height, out var stride))
+            // 打开失败多半是网络或文件问题，不能据此判定硬件不可用；硬件初始化失败由 SetupDecoder 内部回退。
+            var allowHardware = Volatile.Read(ref _hardwareDecodeBroken) == 0;
+            if (!TryOpen(source, generation, allowHardware, cancellationToken))
             {
                 RaiseMediaFailedOnUi(generation);
                 return;
             }
 
             // 在解码线程同步分配帧缓冲，避免首帧解码时缓冲尚未就绪。
-            if (!TryEnsureBuffers(width, height, stride))
+            var (width, height) = ResolveOutputSize();
+            if (!TryEnsureBuffers(width, height, Align32(checked(width * 4))))
             {
                 RaiseMediaFailedOnUi(generation);
                 return;
@@ -554,6 +603,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                     break;
                 }
 
+                var hardwareFailed = false;
                 try
                 {
                     if (_packet->stream_index != _videoStreamIndex)
@@ -567,16 +617,34 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                         var framePtsSeconds = FramePtsSeconds(_frame->pts);
                         if (framePtsSeconds >= 0)
                         {
-                            PaceFrame(stopwatch, framePtsSeconds, cancellationToken);
+                            PaceFrame(waiter, stopwatch, framePtsSeconds, cancellationToken);
                             lastPtsSeconds = framePtsSeconds;
                         }
 
-                        ConvertAndPublishFrame(width, height, stride, generation);
+                        if (!ConvertAndPublishFrame(generation))
+                        {
+                            hardwareFailed = _hwDeviceContext != null;
+                            ffmpeg.av_frame_unref(_frame);
+                            if (hardwareFailed) break;
+                        }
                     }
                 }
                 finally
                 {
                     ffmpeg.av_packet_unref(_packet);
+                }
+
+                // 个别驱动能创建设备却无法回读表面；当前帧保持显示，从头改用软件解码。
+                if (hardwareFailed)
+                {
+                    if (!ReopenInSoftware(source, generation, cancellationToken))
+                    {
+                        RaiseMediaFailedOnUi(generation);
+                        break;
+                    }
+
+                    stopwatch.Restart();
+                    lastPtsSeconds = 0.0;
                 }
             }
         }
@@ -596,27 +664,27 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         }
     }
 
+    private bool ReopenInSoftware(string source, int generation, CancellationToken cancellationToken)
+    {
+        Interlocked.Exchange(ref _hardwareDecodeBroken, 1);
+        Trace.WriteLine("[ffmpeg] 硬件解码不可用，改用软件解码。");
+
+        // 帧缓冲保持不动，新解码器首帧到达前继续显示最后一帧。
+        ReleaseDecodeResources();
+        return !cancellationToken.IsCancellationRequested &&
+               generation == Volatile.Read(ref _mediaGeneration) &&
+               TryOpen(source, generation, allowHardware: false, cancellationToken);
+    }
+
     private bool TryOpen(
         string source,
         int generation,
-        CancellationToken cancellationToken,
-        out int width,
-        out int height,
-        out int stride)
+        bool allowHardware,
+        CancellationToken cancellationToken)
     {
-        width = 0;
-        height = 0;
-        stride = 0;
-
         // 清除缓存后，远程 URL 可能在内存中有对应视频字节，优先从内存读取。
         if (TryGetMemorySource(source, out var memoryData))
-            return TryOpenMemory(
-                memoryData,
-                generation,
-                cancellationToken,
-                out width,
-                out height,
-                out stride);
+            return TryOpenMemory(memoryData, generation, allowHardware, cancellationToken);
 
         var url = source;
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.IsFile)
@@ -633,21 +701,15 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (openResult < 0)
             return false;
 
-        return SetupDecoder(out width, out height, out stride);
+        return SetupDecoder(allowHardware);
     }
 
     private bool TryOpenMemory(
         byte[] data,
         int generation,
-        CancellationToken cancellationToken,
-        out int width,
-        out int height,
-        out int stride)
+        bool allowHardware,
+        CancellationToken cancellationToken)
     {
-        width = 0;
-        height = 0;
-        stride = 0;
-
         var state = new MemoryReadState { Data = data };
         state.Handle = GCHandle.Alloc(state);
         _memoryState = state;
@@ -694,7 +756,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (openResult < 0)
             return false;
 
-        return SetupDecoder(out width, out height, out stride);
+        return SetupDecoder(allowHardware);
     }
 
     private void ConfigureFormatInterrupt(
@@ -737,12 +799,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         }
     }
 
-    private bool SetupDecoder(out int width, out int height, out int stride)
+    private bool SetupDecoder(bool allowHardware)
     {
-        width = 0;
-        height = 0;
-        stride = 0;
-
         if (ffmpeg.avformat_find_stream_info(_formatContext, null) < 0)
             return false;
 
@@ -758,6 +816,36 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (codec == null)
             return false;
 
+        if (!OpenCodec(codec, codecParams, allowHardware) &&
+            !(_hwDeviceContext != null && RetryCodecInSoftware(codec, codecParams)))
+        {
+            return false;
+        }
+
+        var width = _codecContext->width;
+        var height = _codecContext->height;
+        if (width <= 0 || height <= 0 || width > MaxVideoDimension || height > MaxVideoDimension)
+            return false;
+
+        _nativeWidth = width;
+        _nativeHeight = height;
+        _timeBase = stream->time_base;
+        _frameRate = codecParams->framerate.num > 0 && codecParams->framerate.den > 0
+            ? codecParams->framerate.num / (double)codecParams->framerate.den
+            : 30.0;
+
+        _frame = ffmpeg.av_frame_alloc();
+        _rgbFrame = ffmpeg.av_frame_alloc();
+        _transferFrame = ffmpeg.av_frame_alloc();
+        _packet = ffmpeg.av_packet_alloc();
+
+        // 输出缓冲与缩放上下文在首帧按实际像素格式和显示尺寸懒创建：硬件解码回读后的格式
+        // （通常 NV12）在打开时并不知道，显示尺寸也可能随 DPI 变化。
+        return _frame != null && _rgbFrame != null && _transferFrame != null && _packet != null;
+    }
+
+    private bool OpenCodec(AVCodec* codec, AVCodecParameters* codecParams, bool allowHardware)
+    {
         var codecContext = ffmpeg.avcodec_alloc_context3(codec);
         if (codecContext == null)
             return false;
@@ -767,63 +855,112 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (ffmpeg.avcodec_parameters_to_context(_codecContext, codecParams) < 0)
             return false;
 
-        codecContext->thread_count = Math.Clamp(Environment.ProcessorCount - 1, 1, 16);
+        var hardware = allowHardware && TryAttachHardwareDevice(codec);
 
-        if (ffmpeg.avcodec_open2(_codecContext, codec, null) < 0)
+        // 硬件解码由 GPU 完成，帧级多线程只会多占内存；软件解码 4 线程已足够背景视频的帧率，
+        // 不再按核心数开满线程，每个帧线程都会额外持有整套参考帧。
+        codecContext->thread_count = hardware ? 1 : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+
+        return ffmpeg.avcodec_open2(_codecContext, codec, null) >= 0;
+    }
+
+    private bool RetryCodecInSoftware(AVCodec* codec, AVCodecParameters* codecParams)
+    {
+        Interlocked.Exchange(ref _hardwareDecodeBroken, 1);
+        Trace.WriteLine("[ffmpeg] 硬件解码器打开失败，改用软件解码。");
+        ReleaseCodec();
+        return OpenCodec(codec, codecParams, allowHardware: false);
+    }
+
+    /// <summary>
+    /// 为解码器挂接 D3D11VA 设备。挂接后默认 get_format 会优先选择硬件表面，
+    /// 驱动不支持当前配置时 FFmpeg 也会自行回落到软件像素格式。
+    /// </summary>
+    private bool TryAttachHardwareDevice(AVCodec* codec)
+    {
+        var supported = false;
+        for (var i = 0; ; i++)
+        {
+            var config = ffmpeg.avcodec_get_hw_config(codec, i);
+            if (config == null) break;
+            if (config->device_type == AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA &&
+                (config->methods & (int)AvCodecHwConfigMethod.AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0)
+            {
+                supported = true;
+                break;
+            }
+        }
+
+        if (!supported) return false;
+
+        AVBufferRef* device = null;
+        if (ffmpeg.av_hwdevice_ctx_create(&device, AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA, null, null, 0) < 0 ||
+            device == null)
+        {
+            Interlocked.Exchange(ref _hardwareDecodeBroken, 1);
             return false;
+        }
 
-        width = _codecContext->width;
-        height = _codecContext->height;
-        if (width <= 0 || height <= 0 || width > MaxVideoDimension || height > MaxVideoDimension)
-            return false;
+        _hwDeviceContext = device;
+        _codecContext->hw_device_ctx = ffmpeg.av_buffer_ref(device);
+        return _codecContext->hw_device_ctx != null;
+    }
 
-        _width = width;
-        _height = height;
-        _stride = Align32(checked(width * 4));
-        _timeBase = stream->time_base;
-        _frameRate = codecParams->framerate.num > 0 && codecParams->framerate.den > 0
-            ? codecParams->framerate.num / (double)codecParams->framerate.den
-            : 30.0;
+    /// <summary>按显示像素尺寸和拉伸方式计算输出尺寸，只缩小不放大，并保留当前缓冲以避免抖动重建。</summary>
+    private (int Width, int Height) ResolveOutputSize()
+    {
+        var nativeWidth = _nativeWidth;
+        var nativeHeight = _nativeHeight;
+        var packed = Interlocked.Read(ref _targetPixelSize);
+        var targetWidth = (int)(packed >> 32);
+        var targetHeight = (int)(packed & 0xFFFFFFFF);
 
-        _frame = ffmpeg.av_frame_alloc();
-        _rgbFrame = ffmpeg.av_frame_alloc();
-        _packet = ffmpeg.av_packet_alloc();
-        if (_frame == null || _rgbFrame == null || _packet == null)
-            return false;
+        if (targetWidth <= 0 || targetHeight <= 0)
+            return _width > 0 && _height > 0 ? (_width, _height) : (nativeWidth, nativeHeight);
 
-        var rgbBufferSize = ffmpeg.av_image_get_buffer_size(
-            AVPixelFormat.AV_PIX_FMT_BGRA, width, height, 32);
-        if (rgbBufferSize <= 0)
-            return false;
+        var scaleX = targetWidth / (double)nativeWidth;
+        var scaleY = targetHeight / (double)nativeHeight;
+        var scale = (Stretch)Volatile.Read(ref _targetStretch) switch
+        {
+            Stretch.Uniform => Math.Min(scaleX, scaleY),
+            Stretch.None => 1,
+            // Fill 两轴都要覆盖，UniformToFill 取较大比例；两者都按较大边保证清晰度。
+            _ => Math.Max(scaleX, scaleY),
+        };
+        scale = Math.Min(1, scale);
 
-        _rgbBuffer = (byte*)ffmpeg.av_malloc((ulong)rgbBufferSize);
-        if (_rgbBuffer == null)
-            return false;
+        var width = Math.Max(2, (int)Math.Ceiling(nativeWidth * scale) & ~1);
+        var height = Math.Max(2, (int)Math.Ceiling(nativeHeight * scale) & ~1);
 
-        var data = new byte_ptrArray4();
-        var linesize = new int_array4();
-        ffmpeg.av_image_fill_arrays(
-            ref data, ref linesize, _rgbBuffer, AVPixelFormat.AV_PIX_FMT_BGRA, width, height, 32);
-        _rgbFrame->data[0] = data[0];
-        _rgbFrame->data[1] = data[1];
-        _rgbFrame->data[2] = data[2];
-        _rgbFrame->data[3] = data[3];
-        // sws_scale_frame 通过 AVFrame 读取输出格式和尺寸；显式填写这些字段，
-        // 避免依赖 av_image_fill_arrays 只初始化 data/linesize 的实现细节。
-        _rgbFrame->format = (int)AVPixelFormat.AV_PIX_FMT_BGRA;
-        _rgbFrame->width = width;
-        _rgbFrame->height = height;
-        _rgbFrame->linesize[0] = linesize[0];
-        _rgbFrame->linesize[1] = linesize[1];
-        _rgbFrame->linesize[2] = linesize[2];
-        _rgbFrame->linesize[3] = linesize[3];
+        // 当前缓冲已足够大且差距很小时继续使用，避免布局微调导致重建缓冲和闪帧。
+        if (_width >= width && _height >= height &&
+            _width - width <= 16 && _height - height <= 16)
+        {
+            return (_width, _height);
+        }
 
-        _swsContext = ffmpeg.sws_getContext(
-            width, height, _codecContext->pix_fmt,
+        return (width, height);
+    }
+
+    private bool EnsureScaler(AVFrame* source, int width, int height)
+    {
+        if (_rgbFrame->width != width || _rgbFrame->height != height ||
+            _rgbFrame->format != (int)AVPixelFormat.AV_PIX_FMT_BGRA || _rgbFrame->data[0] == null)
+        {
+            ffmpeg.av_frame_unref(_rgbFrame);
+            _rgbFrame->format = (int)AVPixelFormat.AV_PIX_FMT_BGRA;
+            _rgbFrame->width = width;
+            _rgbFrame->height = height;
+            if (ffmpeg.av_frame_get_buffer(_rgbFrame, 32) < 0)
+                return false;
+        }
+
+        // 缓存上下文仅在源格式、源尺寸或目标尺寸变化时重建；缩小时双线性插值足以满足背景画面。
+        _swsContext = ffmpeg.sws_getCachedContext(
+            _swsContext,
+            source->width, source->height, (AVPixelFormat)source->format,
             width, height, AVPixelFormat.AV_PIX_FMT_BGRA,
             (int)SwsFlags.SWS_BILINEAR, null, null, null);
-
-        stride = _stride;
         return _swsContext != null;
     }
 
@@ -844,16 +981,38 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         return pts * _timeBase.num / (double)_timeBase.den;
     }
 
-    private void ConvertAndPublishFrame(int width, int height, int stride, int generation)
+    /// <summary>转换并发布一帧；返回 false 只表示硬件表面回读失败，需要上层改用软件解码。</summary>
+    private bool ConvertAndPublishFrame(int generation)
     {
-        if (generation != Volatile.Read(ref _mediaGeneration)) return;
+        if (generation != Volatile.Read(ref _mediaGeneration)) return true;
+
+        var source = _frame;
+        if (_frame->hw_frames_ctx != null)
+        {
+            // D3D11 表面需先回读为系统内存帧（通常 NV12，比 BGRA 小一半多），再做缩放和格式转换。
+            ffmpeg.av_frame_unref(_transferFrame);
+            if (ffmpeg.av_hwframe_transfer_data(_transferFrame, _frame, 0) < 0)
+                return false;
+            source = _transferFrame;
+        }
+
+        var (width, height) = ResolveOutputSize();
+        var stride = Align32(checked(width * 4));
+        if (!TryEnsureBuffers(width, height, stride) || !EnsureScaler(source, width, height))
+            return true;
 
         // 不使用 sws_scale 的 byte*[]/int[] 重载：FFmpeg.AutoGen 在 .NET 11
         // 下会经过数组封送，原生端可能收到损坏的平面指针并在 swscale 中崩溃。
         // AVFrame 版本直接传递原生结构，避免该封送路径。
-        if (ffmpeg.sws_scale_frame(_swsContext, _rgbFrame, _frame) < 0)
-            return;
+        if (ffmpeg.sws_scale_frame(_swsContext, _rgbFrame, source) < 0)
+            return true;
 
+        PublishFrame(width, height, stride, generation);
+        return true;
+    }
+
+    private void PublishFrame(int width, int height, int stride, int generation)
+    {
         var rgbStride = _rgbFrame->linesize[0];
 
         var current = Volatile.Read(ref _currentBuffer);
@@ -922,22 +1081,19 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         }
     }
 
-    private void PaceFrame(Stopwatch stopwatch, double targetSeconds, CancellationToken cancellationToken)
+    private static void PaceFrame(
+        HighResolutionWaiter waiter,
+        Stopwatch stopwatch,
+        double targetSeconds,
+        CancellationToken cancellationToken)
     {
+        // 分段等待让取消和切源最多延迟 50ms 生效；剩余不足 0.5ms 时直接放行，不为亚毫秒误差空转。
         while (!cancellationToken.IsCancellationRequested)
         {
-            var elapsed = stopwatch.Elapsed.TotalSeconds;
-            var delta = targetSeconds - elapsed;
-            if (delta <= 0) return;
+            var delta = targetSeconds - stopwatch.Elapsed.TotalSeconds;
+            if (delta <= 0.0005) return;
 
-            if (delta > 0.004)
-            {
-                Thread.Sleep(1);
-            }
-            else
-            {
-                Thread.Yield();
-            }
+            waiter.Wait(TimeSpan.FromSeconds(Math.Min(delta, 0.05)));
         }
     }
 
@@ -985,6 +1141,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                 _buffers[i] = default;
             }
         }
+
+        // 输出尺寸记录跟随缓冲失效，否则下次打开会按已释放缓冲的尺寸复用判断。
+        _width = 0;
+        _height = 0;
+        _stride = 0;
     }
 
     private void ReleaseDecodeResources()
@@ -995,10 +1156,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             _swsContext = null;
         }
 
-        if (_rgbBuffer != null)
+        if (_transferFrame != null)
         {
-            ffmpeg.av_free(_rgbBuffer);
-            _rgbBuffer = null;
+            var frame = _transferFrame;
+            ffmpeg.av_frame_free(&frame);
+            _transferFrame = null;
         }
 
         if (_frame != null)
@@ -1022,12 +1184,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             _packet = null;
         }
 
-        if (_codecContext != null)
-        {
-            var context = _codecContext;
-            ffmpeg.avcodec_free_context(&context);
-            _codecContext = null;
-        }
+        ReleaseCodec();
 
         if (_formatContext != null)
         {
@@ -1054,6 +1211,24 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         }
 
         _videoStreamIndex = -1;
+    }
+
+    private void ReleaseCodec()
+    {
+        if (_codecContext != null)
+        {
+            // avcodec_free_context 会释放解码器自己持有的 hw_device_ctx 引用。
+            var context = _codecContext;
+            ffmpeg.avcodec_free_context(&context);
+            _codecContext = null;
+        }
+
+        if (_hwDeviceContext != null)
+        {
+            var device = _hwDeviceContext;
+            ffmpeg.av_buffer_unref(&device);
+            _hwDeviceContext = null;
+        }
     }
 
     private void InvalidateVisualOnUi() => Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
@@ -1128,6 +1303,11 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             var canvas = lease?.SkCanvas;
             if (canvas is null) return;
 
+            // Avalonia Skia 默认不为 PushOpacity 建图层，只把累计透明度交给画刷；
+            // 自绘必须自己应用 CurrentOpacity，否则控件 Opacity 及其过渡对视频完全无效。
+            var opacity = Math.Clamp(lease!.CurrentOpacity, 0, 1);
+            if (opacity <= 0) return;
+
             var imageInfo = new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
             using var pixmap = new SKPixmap(imageInfo, frame.Pointer, frame.Stride);
             using var image = SKImage.FromPixels(pixmap);
@@ -1135,7 +1315,14 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
             var source = new SKRect(0, 0, frame.Width, frame.Height);
             var destination = Destination(source, bounds, stretch);
-            canvas.DrawImage(image, source, destination, new SKSamplingOptions(SKFilterMode.Linear));
+            if (opacity >= 1)
+            {
+                canvas.DrawImage(image, source, destination, new SKSamplingOptions(SKFilterMode.Linear));
+                return;
+            }
+
+            using var paint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255)) };
+            canvas.DrawImage(image, source, destination, new SKSamplingOptions(SKFilterMode.Linear), paint);
         }
     }
 

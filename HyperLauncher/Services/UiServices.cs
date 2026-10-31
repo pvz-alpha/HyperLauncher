@@ -102,6 +102,7 @@ public enum AppDialog
     UserCenter,
     LauncherSettings,
     GameSettings,
+    InjectionSettings,
     SingleEnt,
     MessageCenter,
     MicrocodeNotice,
@@ -126,13 +127,30 @@ public interface IDialogService
     void Close();
 
     /// <summary>显示确认提示并返回用户选择。</summary>
+    Task<bool> ConfirmAsync(ConfirmRequest request);
+
+    /// <summary>显示纯文本确认提示并返回用户选择。</summary>
     Task<bool> ConfirmAsync(
         string title,
         string message,
         string? confirmLabel = null,
         string? cancelLabel = null,
-        bool destructive = false);
+        bool destructive = false) =>
+        ConfirmAsync(new ConfirmRequest(title, message, confirmLabel, cancelLabel, destructive));
 }
+
+/// <summary>
+/// 确认框请求。<see cref="Detail"/> 为可选的结构化内容（如更新确认框的空间条和说明列表），由确认框按类型选择模板；
+/// <see cref="CanConfirm"/> 为假时确认按钮禁用，例如磁盘空间不足时继续只会在预检阶段失败。
+/// </summary>
+public sealed record ConfirmRequest(
+    string Title,
+    string Message,
+    string? ConfirmLabel = null,
+    string? CancelLabel = null,
+    bool Destructive = false,
+    object? Detail = null,
+    bool CanConfirm = true);
 
 public sealed record DialogRequest(AppDialog Dialog, object? Parameter = null);
 
@@ -140,7 +158,7 @@ public sealed class DialogService : IDialogService
 {
     private readonly StateSignal<DialogRequest?> _requests = new(null);
 
-    public Func<string, string, string?, string?, bool, Task<bool>>? ConfirmHandler { get; set; }
+    public Func<ConfirmRequest, Task<bool>>? ConfirmHandler { get; set; }
 
     public IObservable<DialogRequest?> Requests => _requests;
 
@@ -151,13 +169,8 @@ public sealed class DialogService : IDialogService
 
     public void Close() => _requests.OnNext(null);
 
-    public Task<bool> ConfirmAsync(
-        string title,
-        string message,
-        string? confirmLabel = null,
-        string? cancelLabel = null,
-        bool destructive = false) =>
-        ConfirmHandler?.Invoke(title, message, confirmLabel, cancelLabel, destructive) ?? Task.FromResult(true);
+    public Task<bool> ConfirmAsync(ConfirmRequest request) =>
+        ConfirmHandler?.Invoke(request) ?? Task.FromResult(request.CanConfirm);
 }
 
 public enum ToastKind

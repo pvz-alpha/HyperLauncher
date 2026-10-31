@@ -498,12 +498,32 @@
                 </Panel>
               </Button>
             </Border>
+            <!-- 官方 top-center、offset 4、subOffset -65：浮窗中心在按钮中心右侧 65px，贴近主按钮一侧。 -->
             <Popup Name="PreDownloadProgressPopup"
                    Placement="Top"
-                   VerticalOffset="-12"
+                   HorizontalOffset="65"
+                   VerticalOffset="-4"
                    IsLightDismissEnabled="False">
               <controls:DownloadProgressCard Name="PreDownloadProgressCard"
                                               DataContext="{Binding Action.PreDownloadButton.Card}" />
+            </Popup>
+            <!-- 预下载异常时官方不等待悬停即显示 tooltip；悬停时让位给下载浮窗。 -->
+            <Popup Name="PreDownloadPersistentTip"
+                   Placement="Top"
+                   VerticalOffset="-12"
+                   IsLightDismissEnabled="False"
+                   IsHitTestVisible="False">
+              <Border Background="#EFEFEF"
+                      CornerRadius="8"
+                      Padding="12"
+                      MaxWidth="297"
+                      BoxShadow="0 2 8 0 #40000000">
+                <TextBlock Text="{Binding Action.PreDownloadButton.PersistentTip}"
+                           Foreground="#18171A"
+                           FontSize="13"
+                           LineHeight="18"
+                           TextWrapping="Wrap" />
+              </Border>
             </Popup>
           </Panel>
 
@@ -513,10 +533,8 @@
                                           HorizontalAlignment="Right"
                                           State="{Binding Action.State}"
                                           Label="{Binding Action.Label}"
-                                          Readout="{Binding Action.Readout}"
                                           SubLine="{Binding Action.SubLine}"
                                           Ratio="{Binding Action.Ratio}"
-                                          IsIndeterminate="{Binding Action.IsIndeterminate}"
                                           Accent="{Binding Action.Accent}"
                                           MenuItems="{Binding Action.Menu}"
                                           IsMenuVisible="{Binding Action.IsMenuVisible}"

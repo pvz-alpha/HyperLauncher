@@ -1091,6 +1091,20 @@ public static class L
         public const string Prompt = "update.prompt";
         public const string Retry = "update.retry";
         public const string UpdateKey = "update.update";
+
+        public static class Confirm
+        {
+            public const string AvailableSpace = "update.confirm.available_space";
+            public const string Cancel = "update.confirm.cancel";
+            public const string ContainPatch = "update.confirm.contain_patch";
+            public const string Ok = "update.confirm.ok";
+            public const string PatchSize = "update.confirm.patch_size";
+            public const string PatchSizePredownloaded = "update.confirm.patch_size_predownloaded";
+            public const string PlayWhileDownloading = "update.confirm.play_while_downloading";
+            public const string RequiredSpace = "update.confirm.required_space";
+            public const string SpaceInsufficient = "update.confirm.space_insufficient";
+            public const string Title = "update.confirm.title";
+        }
     }
 
     public static class Updater

@@ -10,15 +10,66 @@
     <vm:ConfirmViewModel />
   </Design.DataContext>
 
+  <UserControl.Styles>
+    <Style Selector="TextBlock.dialog-hint.insufficient">
+      <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+    </Style>
+  </UserControl.Styles>
+
   <dlg:DialogFrame Title="{Binding Title}"
                    CloseCommand="{Binding CloseCommand}"
                    ShowClose="{Binding ShowClose}"
                    CloseTooltip="{Binding CloseTooltip}"
                    MaxWidth="520">
 
-    <TextBlock Classes="dialog-label"
-               MinHeight="48"
-               Text="{Binding Message}" />
+    <StackPanel Spacing="12" MinHeight="48">
+      <TextBlock Classes="dialog-label"
+                 IsVisible="{Binding HasMessage}"
+                 Text="{Binding Message}" />
+
+      <ContentControl Content="{Binding Detail}" IsVisible="{Binding HasDetail}">
+        <ContentControl.DataTemplates>
+          <!-- 官方更新确认框：空间信息（所需/剩余 + 占用条）+ “- ” 说明列表。 -->
+          <DataTemplate DataType="vm:UpdateConfirmDetail">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="6">
+                <Border Height="8"
+                        CornerRadius="4"
+                        Background="#1AFFFFFF"
+                        ClipToBounds="True"
+                        IsVisible="{Binding ShowUsage}">
+                  <ProgressBar Minimum="0" Maximum="1"
+                               Value="{Binding UsageRatio}"
+                               Height="8" MinHeight="8"
+                               Background="Transparent"
+                               Foreground="{Binding AccentBrush}"
+                               CornerRadius="4" />
+                </Border>
+                <TextBlock Classes="dialog-hint" TextWrapping="Wrap">
+                  <Run Text="{Binding RequiredLabel}" /><Run Text="{Binding RequiredText}" />
+                </TextBlock>
+                <TextBlock Classes="dialog-hint"
+                           Classes.insufficient="{Binding !IsSufficient}"
+                           TextWrapping="Wrap">
+                  <Run Text="{Binding AvailableLabel}" /><Run Text="{Binding AvailableText}" />
+                </TextBlock>
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Notes}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Classes="dialog-hint"
+                               Margin="6,0,0,0"
+                               LineHeight="23"
+                               TextWrapping="Wrap"
+                               Text="{Binding StringFormat='- {0}'}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ContentControl.DataTemplates>
+      </ContentControl>
+    </StackPanel>
 
     <dlg:DialogFrame.Footer>
 

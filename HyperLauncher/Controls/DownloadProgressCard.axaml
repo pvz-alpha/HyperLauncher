@@ -31,31 +31,29 @@
               Height="0.5"
               Background="{DynamicResource HlDividerBrush}" />
 
-      <StackPanel Grid.Row="2" Margin="16,12,16,16" Spacing="6">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+      <!-- 对照官方 Rv(type="card")：百分比与 "(已处理 / 总量)" 基线对齐，进度条上 1px、下 6px，
+           速度与剩余时间两端对齐，速度隐藏时剩余时间靠左。 -->
+      <StackPanel Grid.Row="2" Margin="16,12,16,16">
+        <StackPanel Orientation="Horizontal">
           <TextBlock Text="{Binding PercentText}"
                      FontFamily="{DynamicResource HlFontFamilyNumeric}"
                      FontSize="18"
                      FontWeight="Bold"
                      Foreground="{Binding AccentBrush}" />
-          <TextBlock Text="{Binding AmountText}"
+          <TextBlock Text="{Binding AmountText, StringFormat=' ({0})'}"
                      IsVisible="{Binding ShowAmount}"
                      FontSize="12"
+                     FontWeight="Light"
                      Foreground="{DynamicResource HlTextTertiaryBrush}"
-                     VerticalAlignment="Center" />
+                     VerticalAlignment="Bottom"
+                     Margin="0,0,0,2" />
         </StackPanel>
 
-        <Border Height="{DynamicResource HlProgressBarHeight}"
-                CornerRadius="{DynamicResource HlCornerRadiusProgress}"
-                Background="{DynamicResource HlProgressTrackBrush}"
-                ClipToBounds="True">
-          <controls:ActionProgressFill Ratio="{Binding Ratio}"
-                                       IsIndeterminate="{Binding IsIndeterminate}"
-                                       Fill="{Binding AccentBrush}"
-                                       CornerRadius="{DynamicResource HlCornerRadiusProgress}" />
-        </Border>
+        <controls:HatchedProgressBar Margin="0,1,0,6"
+                                     Ratio="{Binding Ratio}"
+                                     Fill="{Binding AccentBrush}" />
 
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid ColumnDefinitions="*,Auto" Margin="0,3,0,0">
           <StackPanel Grid.Column="0"
                       Orientation="Horizontal"
                       Spacing="4"
@@ -71,7 +69,7 @@
                        VerticalAlignment="Center" />
           </StackPanel>
 
-          <StackPanel Grid.Column="1"
+          <StackPanel Grid.Column="{Binding EtaColumn}"
                       Orientation="Horizontal"
                       Spacing="4"
                       IsVisible="{Binding ShowEta}">

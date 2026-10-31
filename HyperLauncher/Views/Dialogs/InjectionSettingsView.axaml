@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             x:Class="HyperLauncher.Views.Dialogs.InjectionSettingsView"
+             x:DataType="vm:InjectionSettingsViewModel"
+             x:CompileBindings="True">
+  <Design.DataContext>
+    <vm:InjectionSettingsViewModel />
+  </Design.DataContext>
+  <dlg:DialogFrame Title="{Binding Title}"
+                   Subtitle="{Binding Subtitle}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="520"
+                   MaxWidth="640">
+    <StackPanel Spacing="2">
+      <Border Classes="dialog-row">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel Grid.Column="0" Spacing="2">
+            <TextBlock Classes="dialog-label" Text="{Binding InjectionEnabledLabel}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding InjectionEnabledHint}" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" Classes="dialog"
+                        IsChecked="{Binding InjectionEnabled, Mode=TwoWay}"
+                        AutomationProperties.Name="{Binding InjectionEnabledLabel}" />
+        </Grid>
+      </Border>
+      <Border Classes="dialog-row">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding InjectionMethodLabel}" />
+          <ComboBox Classes="dialog" Width="240"
+                    ItemsSource="{Binding InjectionMethods}"
+                    SelectedItem="{Binding SelectedInjectionMethod, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding InjectionMethodLabel}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:InjectionMethodChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+            <ComboBox.SelectionBoxItemTemplate>
+              <DataTemplate x:DataType="vm:InjectionMethodChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+            </ComboBox.SelectionBoxItemTemplate>
+          </ComboBox>
+          <TextBlock Classes="dialog-hint" Text="{Binding InjectionMethodHint}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="dialog-row last">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding InjectionDllsLabel}" />
+          <Border Classes="dialog-card">
+            <ListBox ItemsSource="{Binding InjectionDlls}"
+                     SelectedItem="{Binding SelectedInjectionDll, Mode=TwoWay}"
+                     Height="148"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:InjectionDllItem">
+                  <TextBlock Classes="dialog-mono" Text="{Binding DisplayName}"
+                             TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                             ToolTip.Tip="{Binding FullPath}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
+          <TextBlock Classes="dialog-hint" IsVisible="{Binding !HasInjectionDlls}"
+                     Text="{Binding InjectionDllsEmptyText}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="dialog-inline" Content="{Binding AddInjectionDllLabel}" Command="{Binding AddDlls}" />
+            <Button Classes="dialog-inline" Content="{Binding RemoveInjectionDllLabel}" Command="{Binding RemoveDll}"
+                    IsEnabled="{Binding CanRemoveInjectionDll}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </dlg:DialogFrame>
+</UserControl>

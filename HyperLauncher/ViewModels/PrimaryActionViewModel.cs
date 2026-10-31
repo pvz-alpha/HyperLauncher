@@ -30,10 +30,12 @@ public sealed record DownloadCardModel
     public string EtaText { get; init; } = "";
     public IBrush AccentBrush { get; init; } = Brushes.White;
     public double Ratio { get; init; }
-    public bool IsIndeterminate { get; init; }
     public bool ShowAmount { get; init; }
     public bool ShowSpeed { get; init; }
     public bool ShowEta { get; init; }
+
+    /// <summary>官方速度与剩余时间用 justify-between 排布，速度隐藏时剩余时间落到左侧。</summary>
+    public int EtaColumn => ShowSpeed ? 1 : 0;
 }
 
 /// <summary>
@@ -45,7 +47,8 @@ public sealed record PreDownloadButtonPresentation(
     string? Tooltip,
     string AccessibleName,
     DownloadCardModel Card,
-    GameTheme Theme = GameTheme.Endfield)
+    GameTheme Theme = GameTheme.Endfield,
+    string? PersistentTip = null)
 {
     public static PreDownloadButtonPresentation Hidden { get; } = new(
         PreDownloadState.None,
@@ -54,6 +57,9 @@ public sealed record PreDownloadButtonPresentation(
         AccessibleName: string.Empty,
         Card: DownloadCardModel.Hidden,
         Theme: GameTheme.Endfield);
+
+    /// <summary>异常态 tooltip 不需要悬停即显示；悬停时让位给下载浮窗。</summary>
+    public bool HasPersistentTip => !string.IsNullOrWhiteSpace(PersistentTip);
 
     public bool IsEndfield => Theme is GameTheme.Endfield or GameTheme.Theme3;
 
@@ -115,6 +121,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private MainButtonPresentation _presentation = new() { State = MainButtonState.DownloadGame };
     private PreDownloadPresentation _preDownloadPresentation = new() { State = PreDownloadState.None };
+    private bool _mainShowsProgress;
     private DownloadState? _progress;
     private DownloadState? _preDownloadProgress;
     private ChannelSwitchProgress? _channelProgress;
@@ -183,6 +190,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         OpenGameSettings = ReactiveCommand.Create(() =>
             _dialogs.Show(AppDialog.GameSettings, CurrentAppCode));
 
+        OpenInjectionSettings = ReactiveCommand.Create(() =>
+            _dialogs.Show(AppDialog.InjectionSettings, CurrentAppCode));
+
         CheckGameComplete = ReactiveCommand.CreateFromTask(
             CheckIntegrityAsync,
             states.Select(ActionPolicy.IsInstalledAndIdle));
@@ -216,7 +226,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(p =>
                 {
-                    _progress = p;
+                    _progress = ProgressDisplay.HoldLastValid(_progress, p);
                     Refresh();
                 })
                 .DisposeWith(disposables);
@@ -234,7 +244,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(p =>
                 {
-                    _preDownloadProgress = p;
+                    _preDownloadProgress = ProgressDisplay.HoldLastValid(_preDownloadProgress, p);
                     RefreshPreDownload();
                 })
                 .DisposeWith(disposables);
@@ -321,19 +331,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    public string? Readout
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
     public double Ratio
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    }
-
-    public bool IsIndeterminate
     {
         get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
@@ -395,6 +393,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RxVoid, RxVoid> OpenGameSettings { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> OpenInjectionSettings { get; }
+
     public ReactiveCommand<RxVoid, RxVoid> CheckGameComplete { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> AddDesktopShortcut { get; }
@@ -414,6 +414,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         Retry.Dispose();
         ClearDownloadCache.Dispose();
         OpenGameSettings.Dispose();
+        OpenInjectionSettings.Dispose();
         CheckGameComplete.Dispose();
         AddDesktopShortcut.Dispose();
         ToggleRenderMode.Dispose();
@@ -438,27 +439,33 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             PreDownloadGameState(state),
             CultureInfo.CurrentCulture);
         var showsCard = matches && display.IsActive && PreDownloadPolicy.ShowsProgress(state);
+        // 官方只在 下载/继续/已完成 悬停时显示 tooltip，异常态则常驻显示；其余状态只显示下载浮窗。
         var tooltip = string.IsNullOrWhiteSpace(_preDownloadPresentation.Tooltip)
-            ? _preDownloadPresentation.TextNormal
+            ? null
             : _preDownloadPresentation.Tooltip;
-        if (showsCard && !display.IsIndeterminate)
-            tooltip = string.Concat(tooltip, "  ", display.Percent.ToString(CultureInfo.CurrentCulture), "%");
+        var hoverTip = state is PreDownloadState.DownloadGame or
+            PreDownloadState.ContinueDownload or
+            PreDownloadState.PreDownloadFinish
+            ? tooltip
+            : null;
 
         var accessibleName = _preDownloadPresentation.TextNormal ??
                              _preDownloadPresentation.Tooltip ??
                              string.Empty;
         var button = new PreDownloadButtonPresentation(
             state,
-            IsVisible: state != PreDownloadState.None,
-            Tooltip: showsCard ? null : tooltip,
+            // 主游戏自身正在显示下载进度时，官方隐藏预下载按钮，避免两个下载入口并列。
+            IsVisible: state != PreDownloadState.None && !_mainShowsProgress,
+            Tooltip: hoverTip,
             AccessibleName: accessibleName,
             Card: BuildDownloadCard(
-                showsCard,
+                showsCard && hoverTip is null,
                 display,
                 _preDownloadPresentation.TextNormal,
-                _game?.DisplayName ?? _game?.GameName,
+                null,
                 _game?.Theme),
-            Theme: _game?.Theme ?? GameTheme.Endfield);
+            Theme: _game?.Theme ?? GameTheme.Endfield,
+            PersistentTip: state == PreDownloadState.DownloadExcept ? tooltip : null);
 
         PreDownloadButton = button;
         _preDownloadStateChanges.OnNext(button.State);
@@ -497,25 +504,23 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         _stateChanges.OnNext(state);
 
         Label = ResolveCaption(state, channelProgress is not null);
-        Tooltip = showsProgress
-            ? null
-            : channelProgress is not null || string.IsNullOrWhiteSpace(_presentation.Tooltip)
-                ? Label
-                : _presentation.Tooltip;
+        var tip = channelProgress is null && !string.IsNullOrWhiteSpace(_presentation.Tooltip)
+            ? _presentation.Tooltip
+            : null;
+        // 官方有进度时只显示下载浮窗，tooltip 作为浮窗副标题；无进度时只显示非空 tooltip，不回退到按钮文字。
+        Tooltip = showsProgress ? null : tip;
         Accent = _game?.Theme ?? GameTheme.Endfield;
 
+        // 官方主按钮不再显示百分比和填充条，进度只体现在图标外圈的进度环。
         Ratio = showsProgress ? display.Ratio : 0;
-        IsIndeterminate = showsProgress && display.IsIndeterminate;
-        Readout = showsProgress && !display.IsIndeterminate
-            ? display.Percent.ToString(CultureInfo.CurrentCulture) + "%"
-            : null;
-        MainDownloadCard = BuildDownloadCard(
-            showsProgress,
-            display,
-            Label,
-            _game?.DisplayName ?? _game?.GameName,
-            _game?.Theme);
+        MainDownloadCard = BuildDownloadCard(showsProgress, display, Label, tip, _game?.Theme);
         ProgressCardChanged?.Invoke(this, EventArgs.Empty);
+
+        if (_mainShowsProgress != showsProgress)
+        {
+            _mainShowsProgress = showsProgress;
+            RefreshPreDownload();
+        }
 
         // 主按钮上方只保留真正的状态提示，安装版本在游戏设置页查看。
         SubLine = _presentation.SubTip;
@@ -539,12 +544,11 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             IsActive = true,
             Title = title ?? "",
             Subtitle = subtitle,
-            PercentText = display.Percent.ToString(CultureInfo.CurrentCulture) + "%",
+            PercentText = display.Percent.ToString(CultureInfo.InvariantCulture) + "%",
             AmountText = display.AmountText,
             SpeedText = display.SpeedText,
             EtaText = display.EtaText,
             Ratio = display.Ratio,
-            IsIndeterminate = display.IsIndeterminate,
             ShowAmount = display.ShowAmount,
             ShowSpeed = display.ShowSpeed,
             ShowEta = display.ShowEta,
@@ -640,6 +644,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 StartsGroup = startsGroup,
             });
             entries.Add(new ActionMenuEntry(_localization["mainBtn.gameSettings"], OpenGameSettings));
+            entries.Add(new ActionMenuEntry(_localization["gamesetting.injection.header"], OpenInjectionSettings));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.adddShortcut"], AddDesktopShortcut));
             if (KnownGames.ByIdentifier(CurrentAppCode)?.SupportsRenderMode == true)
@@ -666,8 +671,34 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             MainButtonState.Downloading or MainButtonState.QueuingDownload => PauseCurrentAsync(),
             MainButtonState.DownloadPaused => ResumeCurrentAsync(),
             _ when IsChannelOperation => Task.CompletedTask,
+            MainButtonState.UpdateGame => UpdateWithConfirmAsync(),
             _ => _action.InvokeAsync(),
         };
+    }
+
+    /// <summary>
+    /// 官方 1.6.0 在“更新游戏”前弹出 CUpdateGameMsgBox，确认后才开始更新。估算拿不到（非更新、续传、接口失败）
+    /// 时不弹窗直接更新，与官方 _CanShowDlg 返回假时的行为一致。
+    /// </summary>
+    private async Task UpdateWithConfirmAsync()
+    {
+        var estimate = await _action.EstimateUpdateAsync().ConfigureAwait(true);
+        if (estimate is not null &&
+            string.Equals(estimate.AppCode, CurrentAppCode, StringComparison.Ordinal))
+        {
+            var detail = UpdateConfirmDetail.From(estimate, _localization, GameArtwork.Accent(_game?.Theme));
+            var confirmed = await _dialogs.ConfirmAsync(new ConfirmRequest(
+                _localization["update.confirm.title"],
+                Message: "",
+                ConfirmLabel: _localization["update.confirm.ok"],
+                CancelLabel: _localization["update.confirm.cancel"],
+                Detail: detail,
+                // 空间不足时继续必然在安装器预检失败，确认按钮禁用，与官方空间不足提示一起引导清理。
+                CanConfirm: estimate.IsSufficient)).ConfigureAwait(true);
+            if (!confirmed) return;
+        }
+
+        await _action.InvokeAsync().ConfigureAwait(true);
     }
 
     private bool IsChannelOperation =>

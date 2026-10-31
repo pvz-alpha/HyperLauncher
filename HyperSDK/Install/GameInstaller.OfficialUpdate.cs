@@ -39,10 +39,7 @@ public sealed partial class GameInstaller
             ? await sizeProbe.TryGetSizeAsync(regular.Url, ct).ConfigureAwait(false)
             : null;
 
-        var estimated = checked(EstimateOfficialDownloadBytes(package, reusablePreDownload, regularPackageSize) +
-                                (package.PatchInfo?.Size ?? 0) +
-                                (package.VerifyFiles?.Size ?? 0) +
-                                Math.Max(0, package.ExpandedSize));
+        var estimated = OfficialPayloadBytes(package, reusablePreDownload, regularPackageSize);
         Preflight(staging, root, estimated);
 
         var pending = new PendingOperation
@@ -152,6 +149,92 @@ public sealed partial class GameInstaller
         {
             await journal.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>预检所需的工作区字节数：待下载归档、patch.json、verify_files 与解压后大小。更新确认框共用此公式。</summary>
+    internal static long OfficialPayloadBytes(
+        OfficialPatchPackage package, string? reusablePreDownload, long? regularPackageSize) =>
+        checked(EstimateOfficialDownloadBytes(package, reusablePreDownload, regularPackageSize) +
+                (package.PatchInfo?.Size ?? 0) +
+                (package.VerifyFiles?.Size ?? 0) +
+                Math.Max(0, package.ExpandedSize));
+
+    /// <summary>
+    /// 为更新确认框估算官方 v2 更新。预下载缓存只按文件名和大小判断是否完整，避免点击按钮时对数 GB 分卷做 MD5；
+    /// 真正开始更新时安装器仍会逐卷校验，校验失败会改下普通 ZIP。
+    /// </summary>
+    public static UpdateEstimate EstimateOfficialUpdate(
+        string appCode,
+        OfficialPatchPackage package,
+        string installRoot,
+        string stagingRoot,
+        string? preDownloadStaging,
+        string? preDownloadSourceVersion,
+        string? preDownloadTargetVersion,
+        long? probedRegularSize)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+
+        var identityMatches = preDownloadStaging is { Length: > 0 } &&
+                              string.Equals(preDownloadSourceVersion, package.SourceVersion, StringComparison.Ordinal) &&
+                              string.Equals(preDownloadTargetVersion, package.TargetVersion, StringComparison.Ordinal);
+        var payload = identityMatches ? InstallPaths.PayloadDirectory(preDownloadStaging!) : null;
+        var reusable = payload is not null &&
+                       package.Parts.Count > 0 &&
+                       !string.IsNullOrWhiteSpace(package.Password) &&
+                       package.Parts.All(part => DurableFile.LengthOf(Path.Combine(payload, part.FileName)) == part.Size);
+        var reusableStaging = reusable ? preDownloadStaging : null;
+
+        long patchBytes;
+        if (reusable)
+        {
+            patchBytes = package.Parts.Sum(static part => Math.Max(0, part.Size));
+        }
+        else if (package.RegularPackage is { } regular)
+        {
+            patchBytes = regular.IsSizeAuthoritative ? regular.Size : probedRegularSize ?? regular.Size;
+        }
+        else
+        {
+            patchBytes = package.Parts.Sum(static part => Math.Max(0, part.Size));
+        }
+
+        var requiredPayload = OfficialPayloadBytes(package, reusableStaging, probedRegularSize);
+        var (required, available) = Requirement(stagingRoot, installRoot, requiredPayload);
+        return new UpdateEstimate
+        {
+            AppCode = appCode,
+            TargetVersion = package.TargetVersion,
+            HasPatchInfo = true,
+            PatchBytes = Math.Max(0, patchBytes),
+            PreDownloadedBytes = reusable ? Math.Max(0, patchBytes) : 0,
+            RequiredBytes = required,
+            AvailableBytes = available,
+        };
+    }
+
+    /// <summary>为不走官方补丁的清单更新估算：补丁大小即需要下载的文件总量。</summary>
+    public static UpdateEstimate EstimateManifestUpdate(
+        string appCode, string? targetVersion, string installRoot, string stagingRoot, long downloadBytes)
+    {
+        var (required, available) = Requirement(stagingRoot, installRoot, Math.Max(0, downloadBytes));
+        return new UpdateEstimate
+        {
+            AppCode = appCode,
+            TargetVersion = targetVersion,
+            HasPatchInfo = false,
+            PatchBytes = Math.Max(0, downloadBytes),
+            RequiredBytes = required,
+            AvailableBytes = available,
+        };
+    }
+
+    /// <summary>与 <see cref="Preflight"/> 相同的空间计划；暂存与安装目录不在同一卷时显示不足或最紧张的那一卷。</summary>
+    private static (long Required, long Available) Requirement(string staging, string root, long payload)
+    {
+        var plan = DiskSpace.Plan(staging, root, payload);
+        var volume = plan.Volumes.FirstOrDefault(static v => !v.IsSufficient) ?? plan.Volumes[^1];
+        return (volume.Required, volume.Available);
     }
 
     internal static bool CanReusePreDownload(UpdateRequest request, OfficialPatchPackage package) =>
