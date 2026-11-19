@@ -955,12 +955,12 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                 return false;
         }
 
-        // 缓存上下文仅在源格式、源尺寸或目标尺寸变化时重建；缩小时双线性插值足以满足背景画面。
+        // 缓存上下文仅在格式或尺寸变化时重建，缩小时用双三次插值保留画面细节。
         _swsContext = ffmpeg.sws_getCachedContext(
             _swsContext,
             source->width, source->height, (AVPixelFormat)source->format,
             width, height, AVPixelFormat.AV_PIX_FMT_BGRA,
-            (int)SwsFlags.SWS_BILINEAR, null, null, null);
+            (int)SwsFlags.SWS_BICUBIC, null, null, null);
         return _swsContext != null;
     }
 

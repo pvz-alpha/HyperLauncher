@@ -97,7 +97,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly ITelemetry _telemetry = null!;
     private readonly ContentLinkService _links = null!;
 
-    private readonly StateSignal<int> _decodeWidth = new(ArtworkCache.Bucket(1440));
     private readonly MultipleDisposable _lifetime = [];
     private readonly HashSet<string> _openDashboards = [with(StringComparer.Ordinal)];
 
@@ -155,7 +154,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         Strings = HomeStrings.From(localization);
         IsDynamicWallpaper = settings.Launcher.DynamicWallpaper;
         IsMotionReduced = Motion.IsReduced(settings.Launcher.ReduceMotion);
-        _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(ArtworkWidth));
 
         Dashboard = new DashboardViewModel(account, content, selection, localization, toasts);
         Survey = new SurveyViewModel(content, settings, account, links);
@@ -260,14 +258,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             presentation
-                .CombineLatest(
-                    _decodeWidth.DistinctUntilChanged(),
-                    static (current, width) => (current.Game, current.Content, width))
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Do(context => ApplyContent(context.Game, context.Content))
                 .Select(context => Signal.FromAsync(async token =>
                 {
-                    await LoadArtworkAsync(context.Game, context.Content, context.width, token);
+                    await LoadArtworkAsync(context.Game, context.Content, token);
                     return RxVoid.Default;
                 }))
                 .SwitchTo()
@@ -542,19 +537,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
     } = 1168;
 
-    public double ArtworkWidth
-    {
-        get;
-        set
-        {
-            if (double.IsNaN(value) || value <= 0) return;
-
-            if (field == value) return;
-            this.RaiseAndSetIfChanged(ref field, value);
-            _decodeWidth.OnNext(ArtworkCache.Bucket(value));
-        }
-    } = 1440;
-
     public ReactiveCommand<RxVoid, RxVoid> UseDynamicWallpaper { get; } = null!;
 
     public ReactiveCommand<RxVoid, RxVoid> UseStaticWallpaper { get; } = null!;
@@ -619,7 +601,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _pendingVideoCommit?.Dispose();
         _pendingVideoCommit = null;
         _lifetime.Dispose();
-        _decodeWidth.Dispose();
         Dashboard.Dispose();
         Survey.Dispose();
 
@@ -685,7 +666,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private async Task LoadArtworkAsync(
         Game? game,
         MainContent? content,
-        int width,
         CancellationToken cancellationToken)
     {
         var generation = Interlocked.Increment(ref _artworkGeneration);
@@ -700,7 +680,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             var remote = images.Background is { } url
                 ? Task.Run(
-                    () => ArtworkCache.GetRemoteAsync(_mediaCache, url, width, cancellationToken),
+                    () => ArtworkCache.GetRemoteAsync(_mediaCache, url, ArtworkCache.OriginalWidth, cancellationToken),
                     cancellationToken)
                 : Task.FromResult<Bitmap?>(null);
 
@@ -724,7 +704,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             }
 
             background ??= await Task.Run(
-                () => ArtworkCache.GetEmbedded(EmbeddedBackground(game?.Theme), width),
+                () => ArtworkCache.GetEmbedded(EmbeddedBackground(game?.Theme), ArtworkCache.OriginalWidth),
                 cancellationToken).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -735,7 +715,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 }
             });
 
-            ArtworkCache.LogDiagnostics($"{game?.AppCode ?? "none"}@{width}");
+            ArtworkCache.LogDiagnostics(game?.AppCode ?? "none");
 
             if (!ReferenceEquals(settled, remote))
             {

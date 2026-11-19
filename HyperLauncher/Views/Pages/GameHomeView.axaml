@@ -4,6 +4,7 @@
              xmlns:panels="using:HyperLauncher.Views.Panels"
              xmlns:video="using:HyperLauncher.Controls"
              xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:local="using:HyperLauncher.Views.Pages"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1168" d:DesignHeight="736"
@@ -197,14 +198,13 @@
 
     <Border Background="{DynamicResource HlSurfaceBrush}" />
 
-    <controls:BackgroundArt Name="BackgroundArt"
-                            Source="{Binding Background}"
-                            IsMotionReduced="{Binding IsMotionReduced}" />
+    <controls:BackgroundArt Source="{Binding Background}"
+                            IsMotionReduced="{Binding IsMotionReduced}"
+                            IsHitTestVisible="False" />
 
     <!-- FFmpeg 实现 -->
     <video:FfmpegVideoSurface Name="BackgroundVideo"
                               Source="{Binding BackgroundVideoSource}"
-                              Margin="0,0,-2,0"
                               Stretch="UniformToFill"
                               Opacity="0"
                               IsHitTestVisible="False"
@@ -224,15 +224,8 @@
     </video:FfmpegVideoSurface>
 
 
-    <Border Height="96"
-            VerticalAlignment="Top"
-            Opacity="0.6"
-            IsHitTestVisible="False"
-            Background="{StaticResource HlTopScrimGradient}" />
-    <Border Height="300"
-            VerticalAlignment="Bottom"
-            IsHitTestVisible="False"
-            Background="{StaticResource HlBottomScrimGradient}" />
+    <Panel Background="Transparent"
+           IsVisible="{Binding $parent[local:GameHomeView].IsPageActive}">
 
     <Panel Name="WallpaperHotZone"
            Width="180"
@@ -599,5 +592,6 @@
       </controls:MediaRail.Transitions>
     </controls:MediaRail>
 
+    </Panel>
   </Panel>
 </UserControl>

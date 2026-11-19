@@ -20,12 +20,6 @@ public sealed class BackgroundArt : Control
     public static readonly StyledProperty<IImage?> SourceProperty =
         AvaloniaProperty.Register<BackgroundArt, IImage?>(nameof(Source));
 
-    public static readonly StyledProperty<double> FocalXProperty =
-        AvaloniaProperty.Register<BackgroundArt, double>(nameof(FocalX), defaultValue: 0.62);
-
-    public static readonly StyledProperty<double> FocalYProperty =
-        AvaloniaProperty.Register<BackgroundArt, double>(nameof(FocalY), defaultValue: 0.42);
-
     public static readonly StyledProperty<double> OverscanProperty =
         AvaloniaProperty.Register<BackgroundArt, double>(nameof(Overscan), defaultValue: 1.027);
 
@@ -42,8 +36,6 @@ public sealed class BackgroundArt : Control
     {
         AffectsRender<BackgroundArt>(
             SourceProperty,
-            FocalXProperty,
-            FocalYProperty,
             OverscanProperty,
             FadeProperty);
     }
@@ -59,18 +51,6 @@ public sealed class BackgroundArt : Control
     {
         get => GetValue(SourceProperty);
         set => SetValue(SourceProperty, value);
-    }
-
-    public double FocalX
-    {
-        get => GetValue(FocalXProperty);
-        set => SetValue(FocalXProperty, value);
-    }
-
-    public double FocalY
-    {
-        get => GetValue(FocalYProperty);
-        set => SetValue(FocalYProperty, value);
     }
 
     public double Overscan
@@ -110,7 +90,7 @@ public sealed class BackgroundArt : Control
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
         var progress = Math.Clamp(GetValue(FadeProperty), 0, 1);
-        var overscan = IsMotionReduced ? 1 : Math.Max(1, Overscan);
+        var overscan = Math.Max(1, Overscan);
         var drift = overscan - 1;
 
         if (_outgoing is { } previous && progress < 1)
@@ -155,9 +135,15 @@ public sealed class BackgroundArt : Control
             Duration = duration,
             Easing = new SplineEasing(0.42, 0, 0.58, 1),
         },
+        new DoubleTransition
+        {
+            Property = OverscanProperty,
+            Duration = duration,
+            Easing = new SplineEasing(0.42, 0, 0.58, 1),
+        },
     ];
 
-    private void Draw(DrawingContext context, IImage image, Rect bounds, double opacity, double zoom)
+    private static void Draw(DrawingContext context, IImage image, Rect bounds, double opacity, double zoom)
     {
         var size = image.Size;
         if (size.Width <= 0 || size.Height <= 0 || opacity <= 0) return;
@@ -167,8 +153,8 @@ public sealed class BackgroundArt : Control
         var height = size.Height * scale;
 
         var destination = new Rect(
-            (bounds.Width - width) * FocalX,
-            (bounds.Height - height) * FocalY,
+            (bounds.Width - width) / 2,
+            (bounds.Height - height) / 2,
             width,
             height);
 
@@ -182,11 +168,7 @@ public sealed class BackgroundArt : Control
 public static class ArtworkCache
 {
 
-    public const int WidthStep = 160;
-
-    private const int MinWidth = 640;
-
-    private const int MaxWidth = 2324;
+    public const int OriginalWidth = 0;
 
     private const long BudgetBytes = 64L * 1024 * 1024;
 
@@ -208,14 +190,6 @@ public static class ArtworkCache
         public long LastUsed { get; set; }
     }
 
-    public static int Bucket(double width)
-    {
-        if (double.IsNaN(width) || width <= 0) return MinWidth;
-
-        var stepped = (int)Math.Ceiling(width / WidthStep) * WidthStep;
-        return Math.Clamp(stepped, MinWidth, MaxWidth);
-    }
-
     public static Bitmap? GetEmbedded(Uri? source, int targetWidth)
     {
         if (source is null) return null;
@@ -233,7 +207,7 @@ public static class ArtworkCache
             if (!AssetLoader.Exists(source)) return Reject(key, null);
 
             using var stream = AssetLoader.Open(source);
-            return Store(key, Bitmap.DecodeToWidth(stream, targetWidth, BitmapInterpolationMode.HighQuality));
+            return Store(key, Decode(stream, targetWidth));
         }
         catch (Exception ex)
         {
@@ -279,7 +253,7 @@ public static class ArtworkCache
                 FileShare.Read | FileShare.Delete,
                 bufferSize: 64 * 1024,
                 useAsync: true);
-            return Store(key, Bitmap.DecodeToWidth(stream, targetWidth, BitmapInterpolationMode.HighQuality));
+            return Store(key, Decode(stream, targetWidth));
         }
         catch (OperationCanceledException)
         {
@@ -334,6 +308,11 @@ public static class ArtworkCache
     private static string Key(Uri source, int targetWidth) =>
         string.Create(CultureInfo.InvariantCulture, $"{source.AbsoluteUri}|{targetWidth}");
 
+    // 壁纸仅在绘制时缩放，避免先缩到缓存宽度再按窗口和 DPI 重新采样。
+    private static Bitmap Decode(Stream stream, int targetWidth) => targetWidth == OriginalWidth
+        ? new Bitmap(stream)
+        : Bitmap.DecodeToWidth(stream, targetWidth, BitmapInterpolationMode.HighQuality);
+
     private static Bitmap? TryTake(string key)
     {
         lock (Gate)
@@ -354,6 +333,14 @@ public static class ArtworkCache
         lock (Gate)
         {
             _misses++;
+            // 同一张图可以由两个页面同时请求，仅计一次缓存容量。
+            if (Entries.TryGetValue(key, out var existing))
+            {
+                existing.LastUsed = ++_clock;
+                bitmap.Dispose();
+                return existing.Bitmap;
+            }
+
             Entries[key] = new Entry { Bitmap = bitmap, Bytes = bytes, LastUsed = ++_clock };
             _bytes += bytes;
             Trim(key);

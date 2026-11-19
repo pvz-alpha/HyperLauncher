@@ -24,25 +24,29 @@
 
   </UserControl.Resources>
 
-  <Border Name="Root"
-          x:DataType="vm:AllGamesViewModel"
-          x:CompileBindings="True"
-          Background="{DynamicResource HlSurfaceBrush}">
+  <Panel Name="Root"
+         x:DataType="vm:AllGamesViewModel"
+         Background="Transparent"
+         x:CompileBindings="True">
 
-  <Panel>
-  <controls:BackgroundArt Source="{Binding Background}"
-                          FocalX="0.5" FocalY="0.5"
-                          IsMotionReduced="{Binding IsMotionReduced}"
-                          IsHitTestVisible="False" />
-  <Border IsHitTestVisible="False">
-    <Border.Background>
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,65%">
-        <GradientStop Offset="0" Color="#B818171A" />
-        <GradientStop Offset="0.42" Color="#5018171A" />
-        <GradientStop Offset="1" Color="#0818171A" />
-      </LinearGradientBrush>
-    </Border.Background>
-  </Border>
+  <Panel Name="CatalogueBackdrop"
+         IsHitTestVisible="False"
+         Classes.shown="{Binding IsBackdropVisible}"
+         Classes.reduced="{Binding IsMotionReduced}">
+    <controls:BackgroundArt Name="CatalogueArt"
+                            Source="{Binding Background}"
+                            IsMotionReduced="{Binding IsMotionReduced}"
+                            Classes.shown="{Binding IsBackdropVisible}" />
+    <Border>
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,65%">
+          <GradientStop Offset="0" Color="#B818171A" />
+          <GradientStop Offset="0.42" Color="#5018171A" />
+          <GradientStop Offset="1" Color="#0818171A" />
+        </LinearGradientBrush>
+      </Border.Background>
+    </Border>
+  </Panel>
 
   <Grid Name="MotionContent" RowDefinitions="Auto,*" Margin="40,28,40,24">
 
@@ -121,9 +125,29 @@
     </Panel>
   </Grid>
   </Panel>
-  </Border>
 
   <UserControl.Styles>
+
+    <Style Selector="Panel#CatalogueBackdrop">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.4" Easing="0.42,0,0.58,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Panel#CatalogueBackdrop.shown">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Panel#CatalogueBackdrop.reduced">
+      <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="controls|BackgroundArt#CatalogueArt">
+      <Setter Property="Overscan" Value="1" />
+    </Style>
+    <Style Selector="controls|BackgroundArt#CatalogueArt.shown">
+      <Setter Property="Overscan" Value="1.027" />
+    </Style>
 
     <Style Selector="Button.ghost">
       <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />

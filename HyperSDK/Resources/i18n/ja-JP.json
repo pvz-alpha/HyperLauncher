@@ -653,7 +653,7 @@
   "settings.common.dynamic_wallpaper": "動く壁紙",
   "settings.common.exit_app": "ランチャーを終了",
   "settings.common.immersion_mode": "没入モード",
-  "settings.common.immersion_mode_hint": "UI を隠して背景のアートワークだけを表示します。",
+  "settings.common.immersion_mode_hint": "ホームのお知らせ、バナー、背景上のリンク、右側のサイドバーを非表示にします。",
   "settings.common.language_hint": "変更するとすぐに反映されます。",
   "settings.common.launguage_setting": "言語",
   "settings.common.limit_download_speed": "ダウンロード速度制限",

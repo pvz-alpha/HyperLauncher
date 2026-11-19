@@ -152,6 +152,21 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 HyperLauncher\bin\Release\net11.0\win-x64\publish\
 ```
 
+### 打包 Windows 安装器
+
+安装 [Inno Setup 7](https://jrsoftware.org/inno-setup/downloads) 后，在仓库根目录执行：
+
+```powershell
+pwsh -File .\packaging\Build-Installer.ps1
+```
+
+脚本发布 Windows x64 Native AOT GUI，再生成 `artifacts\installer\HyperLauncher-<版本>-win-x64-setup.exe` 并打印 SHA-256。
+默认使用项目版本。可传入 `-Version 1.2.0` 同时指定程序版号和安装包版号，或用 `-IsccPath` 指定 `ISCC.exe` 路径。
+
+安装需要管理员权限，默认路径为 `Program Files\HyperLauncher`，可在向导内修改。安装包创建开始菜单入口和可选桌面图标，
+包含 FFmpeg 原生库及第三方许可。卸载只清理由安装包部署的文件和快捷方式，保留用户设置与已下载游戏。
+登录安全验证需要系统的 [WebView2 Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)。
+
 验证改动时至少应完成 Debug 构建和单元测试，并实际运行对应界面；涉及 AOT、裁剪、JSON、COM 或原生库的改动还应执行 Release 发布。现有单元测试不能替代真实账号、游戏下载和 UI 交互验证。
 
 ## 游戏设置边界

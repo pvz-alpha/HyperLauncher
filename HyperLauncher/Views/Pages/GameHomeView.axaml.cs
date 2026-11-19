@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -26,9 +27,11 @@ public partial class GameHomeView : UserControl
     private static readonly TimeSpan VideoFadeOutDuration = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan WallpaperSwitchFadeDuration = TimeSpan.FromMilliseconds(800);
 
-    private const double BackgroundAspectRatio = 5d / 3d;
-    private const double BackgroundOverscan = 1.027;
-    private const double DecodeQualityMargin = 1.1;
+    public static readonly StyledProperty<bool> IsPageActiveProperty =
+        AvaloniaProperty.Register<GameHomeView, bool>(nameof(IsPageActive), defaultValue: true);
+
+    public static readonly StyledProperty<bool> IsPageImmersedProperty =
+        AvaloniaProperty.Register<GameHomeView, bool>(nameof(IsPageImmersed));
 
     private readonly GameHomeViewModel _model;
     private readonly Control _footerArea;
@@ -42,7 +45,6 @@ public partial class GameHomeView : UserControl
     private int _presentationGeneration;
     private bool _mainActionHovered;
     private bool _preDownloadHovered;
-    private bool _pageImmersive;
 
     public GameHomeView()
     {
@@ -53,6 +55,18 @@ public partial class GameHomeView : UserControl
         _mediaRailArea = MediaRailArea;
         _model = AppHost.Get<GameHomeViewModel>();
         Root.DataContext = _model;
+    }
+
+    public bool IsPageActive
+    {
+        get => GetValue(IsPageActiveProperty);
+        set => SetValue(IsPageActiveProperty, value);
+    }
+
+    public bool IsPageImmersed
+    {
+        get => GetValue(IsPageImmersedProperty);
+        set => SetValue(IsPageImmersedProperty, value);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -66,25 +80,11 @@ public partial class GameHomeView : UserControl
         MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
 
         var topLevel = TopLevel.GetTopLevel(this);
-        var renderScaling = topLevel is null
-            ? Signal.Emit(1d)
-            : Signal
-                .FromEventPattern(
-                    handler => topLevel.ScalingChanged += handler,
-                    handler => topLevel.ScalingChanged -= handler)
-                .Select(_ => topLevel.RenderScaling)
-                .StartWith(topLevel.RenderScaling);
-
-        // 解码宽度按实际像素密度计算；节流避免窗口布局过程中反复重取远程图片。
         _layoutWatch = this.GetObservable(BoundsProperty)
-            .CombineLatest(renderScaling, static (bounds, scaling) => (bounds, scaling))
+            .Select(static bounds => bounds.Width)
             .DistinctUntilChanged()
             .Throttle(ResizeSettle, AvaloniaScheduler.Instance)
-            .Subscribe(layout =>
-            {
-                _model.DisplayWidth = layout.bounds.Width;
-                _model.ArtworkWidth = RequiredArtworkWidth(layout.bounds, layout.scaling);
-            });
+            .Subscribe(width => _model.DisplayWidth = width);
 
         _model.PresentationChanging += OnPresentationChanging;
         _model.PresentationPrepared += OnPresentationPrepared;
@@ -99,6 +99,7 @@ public partial class GameHomeView : UserControl
         _contentRefreshTimer.Tick += OnContentRefreshTick;
         _contentRefreshTimer.Start();
         _model.Activator.Activate();
+        ApplyImmersion(animate: false);
         UpdatePageVisibility();
     }
 
@@ -120,9 +121,6 @@ public partial class GameHomeView : UserControl
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         _contentRefreshTimer.Stop();
         _contentRefreshTimer.Tick -= OnContentRefreshTick;
-        _pageImmersive = false;
-        SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
-        SetContentMotion(hidden: false, animate: false);
         _model.Activator.Deactivate();
 
         base.OnDetachedFromVisualTree(e);
@@ -130,11 +128,13 @@ public partial class GameHomeView : UserControl
 
     internal bool IsPageGestureSource(Visual source)
     {
+        if (!IsPageActive) return false;
+
         for (Visual? visual = source; visual is not null; visual = visual.GetVisualParent())
         {
             if (visual == this) return true;
             if (visual is Button or TextBox or ScrollViewer or MediaRail or DashboardPanel ||
-                visual == HomeFeed && !_pageImmersive) return false;
+                visual == HomeFeed && !IsPageImmersed) return false;
         }
 
         return false;
@@ -147,16 +147,8 @@ public partial class GameHomeView : UserControl
 
         switch (e.GetCurrentPoint(this).Properties.PointerUpdateKind)
         {
-            case PointerUpdateKind.LeftButtonPressed when e.ClickCount == 2:
-                _pageImmersive = !_pageImmersive;
-                if (_pageImmersive) _model.CloseDashboard();
-                _mediaRailArea.CloseFlyouts();
-                var animate = !Motion.IsReduced(_model.IsMotionReduced);
-                if (!_pageImmersive && animate)
-                    SetMotionState(HomeFeed, 0, 40, hidden: true, animate: false);
-                SetMotionState(HomeFeed, 0, 20, _pageImmersive, animate);
-                SetMotionState(_hotspotArea, -20, 0, _pageImmersive, animate);
-                SetMotionState(_mediaRailArea, 20, 0, _pageImmersive, animate);
+            case PointerUpdateKind.LeftButtonPressed when e.ClickCount == 2 && DataContext is MainViewModel shell:
+                ((ICommand)shell.ToggleImmersion).Execute(null);
                 e.Handled = true;
                 break;
             case PointerUpdateKind.RightButtonPressed:
@@ -169,20 +161,39 @@ public partial class GameHomeView : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsVisibleProperty && _window is not null)
+        if (_window is null) return;
+
+        if (change.Property == IsPageActiveProperty)
         {
-            if (!IsVisible && _pageImmersive)
+            if (!IsPageActive)
             {
-                _pageImmersive = false;
-                SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
-                SetContentMotion(hidden: false, animate: false);
+                CloseDownloadPopups();
+                _mediaRailArea.CloseFlyouts();
             }
+            else ApplyImmersion(animate: false);
+
             UpdatePageVisibility();
             RequestRefresh(refreshSurvey: false, refreshDashboard: true);
         }
+        else if (change.Property == IsPageImmersedProperty)
+        {
+            ApplyImmersion(animate: IsPageActive && !Motion.IsReduced(_model.IsMotionReduced));
+        }
     }
 
-    private bool IsPageVisible => IsEffectivelyVisible && _window is { IsVisible: true, WindowState: not WindowState.Minimized };
+    private void ApplyImmersion(bool animate)
+    {
+        if (IsPageActive && IsPageImmersed) _model.CloseDashboard();
+        _mediaRailArea.CloseFlyouts();
+        if (!IsPageImmersed && animate)
+            SetMotionState(HomeFeed, 0, 40, hidden: true, animate: false);
+        SetMotionState(HomeFeed, 0, 20, IsPageImmersed, animate);
+        SetMotionState(_hotspotArea, -20, 0, IsPageImmersed, animate);
+        SetMotionState(_mediaRailArea, 20, 0, IsPageImmersed, animate);
+    }
+
+    private bool IsPageVisible => IsPageActive && IsEffectivelyVisible &&
+                                  _window is { IsVisible: true, WindowState: not WindowState.Minimized };
 
     private void OnWindowActivated(object? sender, EventArgs e) =>
         RequestRefresh(refreshSurvey: false, refreshDashboard: true);
@@ -340,8 +351,6 @@ public partial class GameHomeView : UserControl
         Interlocked.Increment(ref _presentationGeneration);
         CloseDownloadPopups();
         _mediaRailArea.CloseFlyouts();
-        _pageImmersive = false;
-        SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
         SetContentMotion(hidden: true, animate: false);
     }
 
@@ -376,7 +385,7 @@ public partial class GameHomeView : UserControl
         PreDownloadPersistentTip.PlacementTarget = PreDownloadButton;
         PreDownloadPersistentTip.DataContext = _model;
         PreDownloadPersistentTip.IsOpen = button.IsVisible && button.HasPersistentTip &&
-                                          !_preDownloadHovered && IsEffectivelyVisible;
+                                          !_preDownloadHovered && IsPageVisible;
     }
 
     private void OnProgressCardChanged(object? sender, EventArgs e) =>
@@ -384,6 +393,8 @@ public partial class GameHomeView : UserControl
 
     private void RefreshDownloadPopups()
     {
+        if (!IsPageVisible) return;
+
         MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
         PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(MainDownloadProgressPopup, _mainActionHovered, _model.Action.MainDownloadCard);
@@ -403,6 +414,7 @@ public partial class GameHomeView : UserControl
 
     private void OnPresentationPrepared(object? sender, EventArgs e)
     {
+        if (IsPageActive && IsPageImmersed) _model.CloseDashboard();
         var generation = Volatile.Read(ref _presentationGeneration);
         if (Motion.IsReduced(_model.IsMotionReduced))
         {
@@ -421,8 +433,9 @@ public partial class GameHomeView : UserControl
     private void SetContentMotion(bool hidden, bool animate)
     {
         SetMotionState(_footerArea, 0, 20, hidden, animate);
-        SetMotionState(_hotspotArea, 0, 20, hidden || _pageImmersive, animate);
-        SetMotionState(_mediaRailArea, 20, 0, hidden || _pageImmersive, animate);
+        SetMotionState(_hotspotArea, IsPageImmersed ? -20 : 0, IsPageImmersed ? 0 : 20,
+            hidden || IsPageImmersed, animate);
+        SetMotionState(_mediaRailArea, 20, 0, hidden || IsPageImmersed, animate);
     }
 
     private static void SetMotionState(
@@ -452,11 +465,5 @@ public partial class GameHomeView : UserControl
         var builder = TransformOperations.CreateBuilder(1);
         builder.AppendTranslate(x, y);
         return builder.Build();
-    }
-
-    private static double RequiredArtworkWidth(Rect bounds, double renderScaling)
-    {
-        var coverWidth = Math.Max(bounds.Width, bounds.Height * BackgroundAspectRatio);
-        return coverWidth * Math.Max(1, renderScaling) * BackgroundOverscan * DecodeQualityMargin;
     }
 }

@@ -36,7 +36,7 @@
 
         <Grid ColumnDefinitions="88,8,*">
 
-            <Panel Grid.Column="0" IsVisible="{Binding !IsImmersion}">
+            <Panel Grid.Column="0">
                 <controls:GameRail/>
             </Panel>
 
@@ -52,17 +52,16 @@
 
                 <Panel>
                     <pages:GameHomeView
-                        IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}"/>
-                    <pages:AllGamesView
-                        IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsAllGames}}"/>
+                        IsPageActive="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}"
+                        IsPageImmersed="{Binding IsImmersion}"/>
+                    <pages:AllGamesView/>
                 </Panel>
 
                 <StackPanel Orientation="Horizontal"
                             Spacing="8"
                             Margin="0,16,20,0"
                             HorizontalAlignment="Right"
-                            VerticalAlignment="Top"
-                            IsVisible="{Binding !IsImmersion}">
+                            VerticalAlignment="Top">
                     <Button Classes="caption"
                             Command="{Binding ShowAccount}"
                             IsVisible="{Binding ShowAccountEntry}"
@@ -142,10 +141,18 @@
                             Command="{Binding ShowSettings}"
                             ToolTip.Tip="{Binding Strings.Settings}"
                             Content="&#xE713;"/>
-                    <Button Classes="caption"
-                            Command="{Binding ToggleImmersion}"
-                            ToolTip.Tip="{Binding Strings.EnterImmersion}"
-                            Content="&#xE740;"/>
+                    <Panel IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}">
+                        <Button Classes="caption"
+                                Command="{Binding ToggleImmersion}"
+                                IsVisible="{Binding !IsImmersion}"
+                                ToolTip.Tip="{Binding Strings.EnterImmersion}"
+                                Content="&#xE740;"/>
+                        <Button Classes="caption"
+                                Command="{Binding ToggleImmersion}"
+                                IsVisible="{Binding IsImmersion}"
+                                ToolTip.Tip="{Binding Strings.ExitImmersion}"
+                                Content="&#xE73F;"/>
+                    </Panel>
                     <Button Classes="caption" Name="MinimizeButton"
                             ToolTip.Tip="{Binding Strings.Minimize}"
                             Content="&#xE921;"/>
@@ -153,16 +160,6 @@
                             ToolTip.Tip="{Binding Strings.Close}"
                             Content="&#xE8BB;"/>
                 </StackPanel>
-
-                <Button Classes="caption"
-                        Margin="0,16,20,0"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        Opacity="0.35"
-                        Command="{Binding ToggleImmersion}"
-                        ToolTip.Tip="{Binding Strings.ExitImmersion}"
-                        Content="&#xE73F;"
-                        IsVisible="{Binding IsImmersion}"/>
 
                 <dialogs:DialogHost/>
               </Panel>

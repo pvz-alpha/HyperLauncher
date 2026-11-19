@@ -40,6 +40,7 @@ public partial class AllGamesView : UserControl
     public AllGamesView()
     {
         InitializeComponent();
+        IsHitTestVisible = false;
 
         _viewModel = AppHost.Get<AllGamesViewModel>();
         Root.DataContext = _viewModel;
@@ -96,6 +97,7 @@ public partial class AllGamesView : UserControl
 
     private void OnPageChanged(AppPage page)
     {
+        IsHitTestVisible = page == AppPage.AllGames;
         if (page != AppPage.AllGames)
         {
             _isExiting = false;

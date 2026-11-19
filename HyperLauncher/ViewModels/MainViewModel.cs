@@ -88,23 +88,19 @@ public class MainViewModel : ViewModelBase
         ToggleAllGames = ReactiveCommand.Create(() => _navigation.NavigateTo(
             _navigation.CurrentPage == AppPage.AllGames ? AppPage.GameHome : AppPage.AllGames));
 
-        ToggleImmersion = ReactiveCommand.CreateFromTask(async () =>
-        {
-            var next = !IsImmersion;
-            if (next) IsMicrocodeNoticeOpen = false;
-            IsImmersion = next;
-            await _settings.UpdateLauncherAsync(s => s with { ImmersionMode = next })
-                .ConfigureAwait(false);
-        });
+        ToggleImmersion = ReactiveCommand.Create(() => { IsImmersion = !IsImmersion; });
 
         OpenLink = ReactiveCommand.Create<string?>(LaunchBrowser);
 
         this.WhenActivated(disposables =>
         {
 
-            _settings.LauncherChanged
-                .Select(s => s.ImmersionMode)
-                .DistinctUntilChanged()
+            // 本次主页的切换覆盖偏好，到另一游戏或页面时重新采用设置值。
+            Signal.Merge(
+                    _settings.LauncherChanged.Select(s => s.ImmersionMode).DistinctUntilChanged(),
+                    selection.Current.DistinctUntilChangedBy(game => game?.AppCode, StringComparer.Ordinal)
+                        .Select(_ => _settings.Launcher.ImmersionMode),
+                    navigation.Current.DistinctUntilChanged().Select(_ => _settings.Launcher.ImmersionMode))
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(v => IsImmersion = v)
                 .DisposeWith(disposables);
@@ -167,7 +163,7 @@ public class MainViewModel : ViewModelBase
     public bool IsImmersion
     {
         get => _isImmersion;
-        set => this.RaiseAndSetIfChanged(ref _isImmersion, value);
+        private set => this.RaiseAndSetIfChanged(ref _isImmersion, value);
     }
 
     public bool IsWindowMaximized
@@ -223,7 +219,7 @@ public class MainViewModel : ViewModelBase
         this.RaisePropertyChanged(nameof(HasMicrocodeNotice));
         this.RaisePropertyChanged(nameof(HardwareNoticeRows));
         if (info is null) IsMicrocodeNoticeOpen = false;
-        else if (info.FirstCheck && !_openedFirstMicrocodeNotice && !IsImmersion &&
+        else if (info.FirstCheck && !_openedFirstMicrocodeNotice &&
                  !_settings.Launcher.MicrocodeNoticeAcknowledged)
         {
             _openedFirstMicrocodeNotice = true;

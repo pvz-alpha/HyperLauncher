@@ -25,6 +25,7 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
     private const double CardGap = 16;
 
     private readonly INavigationService _navigation;
+    private readonly IGameSelectionService _selection;
     private readonly IContentService _content;
     private readonly MediaFileCache _mediaCache;
     private readonly ILocalizationService _localization;
@@ -48,6 +49,7 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
         : base(catalog, registry, selection, settings, localization, navigation, actions)
     {
         _navigation = navigation;
+        _selection = selection;
         _content = content;
         _mediaCache = mediaCache;
         _localization = localization;
@@ -91,14 +93,23 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Select(page =>
                 {
-                    if (page != AppPage.AllGames) return Signal.Empty<IImage?>();
+                    if (page != AppPage.AllGames)
+                    {
+                        IsBackdropVisible = false;
+                        return Signal.Empty<IImage?>();
+                    }
 
-                    SetPreview(Games.FirstOrDefault());
+                    PreviewSelectedGame();
                     return ObserveBackground(catalog, content, mediaCache, localization, artwork.OnNext);
                 })
                 .SwitchTo()
                 .Subscribe(
-                    image => Background = image,
+                    image =>
+                    {
+                        if (image is null || _navigation.CurrentPage != AppPage.AllGames) return;
+                        Background = image;
+                        IsBackdropVisible = true;
+                    },
                     static ex => Trace.WriteLine($"[all-games] artwork: {ex.GetType().Name}"))
                 .DisposeWith(disposables);
         });
@@ -118,6 +129,12 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public bool IsBackdropVisible
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     public bool IsMotionReduced
     {
         get;
@@ -128,6 +145,13 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
     {
         if (_navigation.CurrentPage == AppPage.AllGames && Games.Contains(tile))
             SetPreview(tile);
+    }
+
+    private void PreviewSelectedGame()
+    {
+        var appCode = _selection.CurrentGame?.AppCode;
+        SetPreview(Games.FirstOrDefault(tile => string.Equals(tile.AppCode, appCode, StringComparison.Ordinal))
+            ?? Games.FirstOrDefault());
     }
 
     private void SetPreview(GameTileViewModel? tile)
@@ -228,14 +252,13 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
         MediaFileCache mediaCache,
         CancellationToken cancellationToken)
     {
-        // 固定窗口包含 1312px 以内的画面，按现有背景解码档位向上取整。
-        var width = ArtworkCache.Bucket(1312);
-        if (await ArtworkCache.GetRemoteAsync(mediaCache, remote, width, cancellationToken).ConfigureAwait(false) is { } image)
+        if (await ArtworkCache.GetRemoteAsync(mediaCache, remote, ArtworkCache.OriginalWidth, cancellationToken)
+                .ConfigureAwait(false) is { } image)
             return image;
 
         cancellationToken.ThrowIfCancellationRequested();
         return await Task.Run(
-            () => ArtworkCache.GetEmbedded(GameArtwork.CatalogBackgroundUri(theme), width),
+            () => ArtworkCache.GetEmbedded(GameArtwork.CatalogBackgroundUri(theme), ArtworkCache.OriginalWidth),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -284,7 +307,7 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
     {
         if (_navigation.CurrentPage == AppPage.AllGames &&
             (_preview.Value is not { } tile || !Games.Contains(tile)))
-            SetPreview(Games.FirstOrDefault());
+            PreviewSelectedGame();
 
         ApplyCovers();
         Resolve();
