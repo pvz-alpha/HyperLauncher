@@ -11,6 +11,7 @@ namespace HyperSDK.Session;
 
 internal sealed class AccountApiClient
 {
+    private const int TokenExpiredStatus = 3;
     private static readonly Uri ChinaBaseAddress = new("https://as.hypergryph.com");
 
     private readonly HttpClient _http;
@@ -134,6 +135,27 @@ internal sealed class AccountApiClient
                 AccountJsonContext.Default.UserBasicResponse,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    internal async Task<bool> IsSessionExpiredAsync(string token, CancellationToken cancellationToken)
+    {
+        EnsureChinaRegion();
+
+        try
+        {
+            var basic = await GetBasicInfoAsync(token, cancellationToken).ConfigureAwait(false);
+            if (basic.Status == TokenExpiredStatus && !basic.HasSecurityVerification)
+                return true;
+
+            ThrowIfRejected(basic, basic.Captcha);
+            return false;
+        }
+        catch (AccountAuthenticationException ex) when (ex.HttpStatus == HttpStatusCode.Unauthorized
+                                                        && ex.Status == TokenExpiredStatus
+                                                        && !ex.RequiresSecurityVerification)
+        {
+            return true;
+        }
     }
 
     private async Task<UserInfo> ReadUserAsync(
@@ -273,7 +295,10 @@ internal sealed class AccountApiClient
                 envelope?.Status,
                 envelope?.CustomStatus,
                 envelope?.HasSecurityVerification == true,
-                statusCode: envelope?.StatusCode);
+                statusCode: envelope?.StatusCode)
+            {
+                HttpStatus = response.StatusCode,
+            };
         }
 
         return envelope

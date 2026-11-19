@@ -1,5 +1,6 @@
 using HyperSDK.Api;
 using HyperSDK.Models;
+using ReactiveUI.Primitives;
 
 namespace HyperSDK.Abstractions;
 
@@ -10,11 +11,17 @@ public interface IAccountService
     /// <summary>账号状态变化流。</summary>
     IObservable<UserInfo?> User { get; }
 
+    /// <summary>服务端确认当前会话过期并已退出登录。</summary>
+    IObservable<RxVoid> SessionExpired { get; }
+
     /// <summary>获取当前已登录账号；未登录时为 <see langword="null"/>。</summary>
     UserInfo? CurrentUser { get; }
 
     /// <summary>从安全存储恢复并验证上次会话。</summary>
     Task RestoreAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>验证当前会话，服务端确认过期时清除登录状态。</summary>
+    Task ValidateSessionAsync(CancellationToken cancellationToken = default);
 
     /// <summary>向指定手机号发送登录验证码。</summary>
     Task<PhoneCodeResult> SendPhoneCodeAsync(

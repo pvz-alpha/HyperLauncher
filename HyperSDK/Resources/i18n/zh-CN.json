@@ -485,6 +485,7 @@
   "login.qr.support_skland_arknights_rm42_app_scan_qr": "支持森空岛、明日方舟、RM42 App 扫码登录",
   "login.qr.unknown_error": "网络错误",
   "login.scan_qr_login": "二维码登录",
+  "login.session_expired": "登录已过期，请重新登录",
   "login.system_tip": "系统提示",
   "mainBtn.adddShortcut": "添加桌面快捷方式",
   "mainBtn.cancel": "取消",

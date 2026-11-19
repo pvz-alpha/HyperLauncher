@@ -290,8 +290,8 @@
         <Grid.Transitions>
           <Transitions>
             <ThicknessTransition Property="Margin"
-                                 Duration="0:0:0.3"
-                                 Easing="0.25,0.1,0.25,1" />
+                                 Duration="{Binding #Root.DataContext.DashboardSlideDuration}"
+                                 Easing="0.4,0,0.2,1" />
             <DoubleTransition Property="Opacity"
                               Duration="0:0:0.3"
                               Easing="0.25,0.1,0.25,1" />
@@ -557,11 +557,10 @@
       </Grid>
     </Grid>
 
-    <Grid Height="100"
-          VerticalAlignment="Bottom"
-          IsVisible="{Binding IsDashboardPanelVisible}">
-      <panels:DashboardPanel DataContext="{Binding Dashboard}" />
-    </Grid>
+    <panels:DashboardPanel VerticalAlignment="Bottom"
+                           DataContext="{Binding Dashboard}"
+                           IsOpen="{Binding #Root.DataContext.IsDashboardPanelVisible}"
+                           IsMotionReduced="{Binding #Root.DataContext.IsMotionReduced}" />
 
     <controls:HotspotPanel Name="HotspotArea"
                            Margin="0,188,0,0">

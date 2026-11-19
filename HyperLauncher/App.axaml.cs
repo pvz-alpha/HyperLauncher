@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using HyperLauncher.Composition;
@@ -41,15 +42,43 @@ namespace HyperLauncher
                 desktop.MainWindow = mainWindow;
                 _mainViewModelActivation = mainViewModel.Activator.Activate();
 
+                var localization = services.GetRequiredService<ILocalizationService>();
                 _trayLifecycle = new TrayLifecycleService(
                     desktop,
                     mainWindow,
                     settings,
-                    services.GetRequiredService<ILocalizationService>(),
+                    localization,
                     Program.Guard);
 
+                var account = services.GetRequiredService<IAccountService>();
+                var toasts = services.GetRequiredService<IToastService>();
+                var expiryNoticePending = false;
+
+                void ShowExpiryNotice()
+                {
+                    if (!expiryNoticePending || !mainWindow.IsVisible || !mainWindow.IsActive ||
+                        mainWindow.WindowState == WindowState.Minimized) return;
+
+                    expiryNoticePending = false;
+                    if (account.CurrentUser is null)
+                        toasts.Show(localization["login.session_expired"], ToastKind.Warning, TimeSpan.FromSeconds(6));
+                }
+
+                void OnActivated(object? sender, EventArgs args)
+                {
+                    ShowExpiryNotice();
+                    _ = account.ValidateSessionAsync();
+                }
+
+                mainWindow.Activated += OnActivated;
+                var expirySubscription = account.SessionExpired.ObserveOn(AvaloniaScheduler.Instance).Subscribe(_ =>
+                {
+                    expiryNoticePending = true;
+                    ShowExpiryNotice();
+                });
+
                 // 这些任务互不依赖，不能串行阻塞首帧；各服务自行发布可恢复的初始状态。
-                _ = services.GetRequiredService<IAccountService>().RestoreAsync();
+                _ = account.RestoreAsync();
 
                 _ = services.GetRequiredService<IGameRegistry>().RefreshAsync();
                 _ = services.GetRequiredService<IGameCatalogService>().RefreshAsync();
@@ -57,6 +86,8 @@ namespace HyperLauncher
 
                 desktop.ShutdownRequested += (_, _) =>
                 {
+                    mainWindow.Activated -= OnActivated;
+                    expirySubscription.Dispose();
                     _trayLifecycle?.Dispose();
                     _trayLifecycle = null;
                     _mainViewModelActivation?.Dispose();

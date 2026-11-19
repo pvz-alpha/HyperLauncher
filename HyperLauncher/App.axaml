@@ -12,6 +12,7 @@
                 <ResourceInclude Source="avares://HyperLauncher/Themes/Animations.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/Geometry.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/Icons.axaml"/>
+                <ResourceInclude Source="avares://HyperLauncher/Themes/DashboardArt.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/MediaIcons.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/Assets.axaml"/>
             </ResourceDictionary.MergedDictionaries>

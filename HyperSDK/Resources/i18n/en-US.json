@@ -485,6 +485,7 @@
   "login.qr.support_skland_arknights_rm42_app_scan_qr": "Scan with the Skland, Arknights or RM42 app",
   "login.qr.unknown_error": "未知错误",
   "login.scan_qr_login": "二维码登录",
+  "login.session_expired": "Your session has expired. Please sign in again.",
   "login.system_tip": "SYSTEM NOTIFICATION",
   "mainBtn.adddShortcut": "Create Desktop Shortcut",
   "mainBtn.cancel": "Cancel",

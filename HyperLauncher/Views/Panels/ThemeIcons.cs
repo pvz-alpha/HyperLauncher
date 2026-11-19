@@ -2,21 +2,11 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
-using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 
 namespace HyperLauncher.Views.Panels;
 
-public partial class DashboardStatTile : UserControl
-{
-    public DashboardStatTile()
-    {
-        InitializeComponent();
-    }
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-}
-
+/// <summary>按资源键在应用资源中查找几何、图片或画刷，供按游戏切换图标的模板使用。</summary>
 public static class ThemeIcons
 {
 

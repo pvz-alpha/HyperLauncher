@@ -99,6 +99,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private readonly StateSignal<int> _decodeWidth = new(ArtworkCache.Bucket(1440));
     private readonly MultipleDisposable _lifetime = new();
+    private readonly HashSet<string> _openDashboards = new(StringComparer.Ordinal);
 
     private string _appCode = string.Empty;
     private MainContent? _appliedContent;
@@ -164,7 +165,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         OpenHotspot = ReactiveCommand.Create(() => Open(ActiveHotspot.JumpUrl, "single_ent"));
         ToggleDashboard = ReactiveCommand.Create(() =>
         {
-            if (Dashboard.IsAvailable) IsDashboardOpen = !IsDashboardOpen;
+            if (!Dashboard.IsAvailable || _appCode.Length == 0) return;
+
+            var open = _openDashboards.Add(_appCode);
+            if (!open) _openDashboards.Remove(_appCode);
+            IsDashboardOpen = open;
         });
 
         Signal.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
@@ -175,12 +180,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             .StartWith(Dashboard.IsAvailable)
             .DistinctUntilChanged()
             .ObserveOn(AvaloniaScheduler.Instance)
-            .Subscribe(available =>
+            .Subscribe(_ =>
             {
-                if (!available) IsDashboardOpen = false;
                 this.RaisePropertyChanged(nameof(IsMediaRailVisible));
                 this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
                 this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
+                this.RaisePropertyChanged(nameof(FooterMargin));
             })
             .DisposeWith(_lifetime);
 
@@ -405,7 +410,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public string DashboardToggleLabel =>
         IsDashboardOpen ? Strings.CloseDashboard : Strings.OpenDashboard;
 
-    public Thickness FooterMargin => new(0, 0, 0, IsDashboardOpen ? 52 : 0);
+    public Thickness FooterMargin => new(0, 0, 0, IsDashboardPanelVisible ? 52 : 0);
+
+    public TimeSpan DashboardSlideDuration => IsMotionReduced ? TimeSpan.Zero : TimeSpan.FromMilliseconds(300);
 
     public DashboardViewModel Dashboard { get; } = null!;
 
@@ -443,7 +450,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public bool IsMotionReduced
     {
         get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
+        private set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(DashboardSlideDuration));
+        }
     }
 
     public bool HasBanners
@@ -616,6 +628,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         BeginVideoHandoff();
 
         _appCode = game?.AppCode ?? string.Empty;
+        IsDashboardOpen = _openDashboards.Contains(_appCode);
         _appliedContent = null;
         StaticHotspot = HotspotContent.Empty;
         VideoHotspot = HotspotContent.Empty;

@@ -87,9 +87,13 @@ public sealed class FakeAccountService : IAccountService
 
     public IObservable<UserInfo?> User => _user;
 
+    public IObservable<RxVoid> SessionExpired { get; } = new Signal<RxVoid>();
+
     public UserInfo? CurrentUser => _user.Value;
 
     public Task RestoreAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task ValidateSessionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,

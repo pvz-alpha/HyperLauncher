@@ -8,329 +8,257 @@
                           x:Class="HyperLauncher.Views.Panels.DashboardPanel"
                           x:DataType="vm:DashboardViewModel"
                           x:CompileBindings="True"
-                          IsVisible="{Binding IsAvailable}">
-
+                          Height="100"
+                          ClipToBounds="True">
   <Design.DataContext>
     <vm:DashboardViewModel />
   </Design.DataContext>
 
-  <Panel Name="StripRoot" MinHeight="100">
+  <rxui:ReactiveUserControl.Resources>
+    <DataTemplate x:Key="ReadoutIcon" x:DataType="vm:DashboardStatViewModel">
+      <Image IsHitTestVisible="False" Stretch="Uniform"
+             Source="{Binding IconKey, Converter={x:Static panels:ThemeIcons.Image}}" />
+    </DataTemplate>
 
-    <Panel.Resources>
+    <DataTemplate x:Key="PrimaryReadout" x:DataType="vm:DashboardStatViewModel">
+      <Grid ColumnDefinitions="44,6,*" VerticalAlignment="Center">
+        <ContentControl Classes="dash-glyph" Height="44" Content="{Binding .}" ContentTemplate="{StaticResource ReadoutIcon}" />
+        <StackPanel Grid.Column="2">
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <TextBlock Classes="dash-value" Text="{Binding Value}" FontSize="23" FontWeight="SemiBold" />
+            <TextBlock Classes="dash-label" Text="{Binding TotalText}" IsVisible="{Binding HasTotal}"
+                       VerticalAlignment="Bottom" Margin="0,0,0,3" />
+          </StackPanel>
+          <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="4">
+            <TextBlock Classes="dash-caption" Text="{Binding Label}" ToolTip.Tip="{Binding Label}" />
+            <TextBlock Grid.Column="1" Classes="dash-label" Text="{Binding Secondary}" IsVisible="{Binding HasSecondary}" />
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
 
-      <ControlTheme x:Key="DashboardPill" TargetType="Button">
-        <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
-        <Setter Property="Padding" Value="{StaticResource HlButtonPaddingCompact}" />
-        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
-        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
-        <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Template">
-          <ControlTemplate TargetType="Button">
-            <Border Background="{TemplateBinding Background}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}">
-              <ContentPresenter Content="{TemplateBinding Content}"
-                                Foreground="{TemplateBinding Foreground}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-            </Border>
-          </ControlTemplate>
-        </Setter>
-        <Style Selector="^:pointerover">
-          <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
-        </Style>
-        <Style Selector="^:pressed">
-          <Setter Property="Background" Value="{DynamicResource HlOverlay30Brush}" />
-        </Style>
-        <Style Selector="^:disabled">
-          <Setter Property="Background" Value="{DynamicResource HlControlBackgroundDisabledBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
-        </Style>
-      </ControlTheme>
-
-      <ControlTheme x:Key="DashboardAccentPill" TargetType="Button"
-                    BasedOn="{StaticResource DashboardPill}">
-        <Setter Property="MinWidth" Value="{StaticResource HlButtonMinWidth}" />
-        <Setter Property="Background" Value="{Binding AccentBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}" />
-        <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
-        <Style Selector="^:pointerover">
-          <Setter Property="Background" Value="{Binding AccentHoverBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}" />
-        </Style>
-        <Style Selector="^:pressed">
-          <Setter Property="Background" Value="{Binding AccentPressedBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}" />
-        </Style>
-      </ControlTheme>
-
-      <ControlTheme x:Key="DashboardGlyphButton" TargetType="Button">
-        <Setter Property="Width" Value="20" />
-        <Setter Property="Height" Value="20" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusSmall}" />
-        <Setter Property="Opacity" Value="0.6" />
-        <Setter Property="Template">
-          <ControlTemplate TargetType="Button">
-            <Border Background="{TemplateBinding Background}"
-                    CornerRadius="{TemplateBinding CornerRadius}">
-              <ContentPresenter Content="{TemplateBinding Content}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-            </Border>
-          </ControlTemplate>
-        </Setter>
-        <Style Selector="^:pointerover">
-          <Setter Property="Opacity" Value="1" />
-          <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
-        </Style>
-      </ControlTheme>
-
-    </Panel.Resources>
-
-    <Image Source="{StaticResource IconArtDashboardPanelBase}" Stretch="Fill" />
-    <Image Source="{StaticResource IconArtDashboardPanelLayer963}" Stretch="Fill" Margin="197,0,0,0" />
-    <Image Source="{StaticResource IconArtDashboardPanelLayer948}" Stretch="Fill" Margin="212,0,0,0" />
-    <Image Source="{StaticResource IconArtDashboardPanelLayer933}" Stretch="Fill" Margin="227,0,0,0" />
-
-    <Panel Margin="24,26,24,12">
-
-      <StackPanel Orientation="Horizontal"
-                  Spacing="{StaticResource HlSpacing12}"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  IsVisible="{Binding IsSignedOut}">
-        <Path Data="{StaticResource IconHeaderUserAccount}"
-              Width="{StaticResource HlIconSizeXLarge}"
-              Height="{StaticResource HlIconSizeXLarge}"
-              Stretch="Uniform"
-              VerticalAlignment="Center"
-              Fill="{DynamicResource HlTextTertiaryBrush}" />
-        <TextBlock Theme="{StaticResource HlTextBody}"
-                   VerticalAlignment="Center"
-                   Text="{Binding Strings.SignInInvitation}" />
-        <Button Theme="{StaticResource DashboardAccentPill}"
-                VerticalAlignment="Center"
-                Content="{Binding Strings.SignIn}"
-                Command="{Binding SignIn}" />
-      </StackPanel>
-
-      <TextBlock Theme="{StaticResource HlTextBody}"
-                 HorizontalAlignment="Center"
-                 VerticalAlignment="Center"
-                 Foreground="{DynamicResource HlTextTertiaryBrush}"
-                 Text="{Binding Strings.NoCharacter}"
-                 IsVisible="{Binding IsNoCharacter}" />
-
-      <TextBlock Theme="{StaticResource HlTextBody}"
-                 HorizontalAlignment="Center"
-                 VerticalAlignment="Center"
-                 Foreground="{DynamicResource HlTextTertiaryBrush}"
-                 Text="{Binding Strings.Loading}"
-                 IsVisible="{Binding IsLoading}" />
-
-      <StackPanel Orientation="Horizontal"
-                  Spacing="{StaticResource HlSpacing10}"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  IsVisible="{Binding IsFailed}">
-        <Path Data="{StaticResource IconStatusAlertExclamation}"
-              Width="{StaticResource HlIconSizeMedium}"
-              Height="{StaticResource HlIconSizeMedium}"
-              Stretch="Uniform"
-              VerticalAlignment="Center"
-              Fill="{DynamicResource HlErrorBrush}" />
-        <TextBlock Theme="{StaticResource HlTextBody}"
-                   VerticalAlignment="Center"
-                   Text="{Binding Strings.LoadFailed}" />
-        <Button Theme="{StaticResource DashboardPill}"
-                VerticalAlignment="Center"
-                Content="{Binding Strings.Retry}"
-                Command="{Binding Refresh}" />
-      </StackPanel>
-
-      <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*"
-            IsVisible="{Binding ShowsReadouts}">
-
-        <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="12" MinWidth="180">
-
-          <Border Grid.Column="0"
-                  Width="{StaticResource HlIconSizeAvatar}"
-                  Height="{StaticResource HlIconSizeAvatar}"
-                  CornerRadius="{StaticResource HlCornerRadiusTile}"
-                  Background="{DynamicResource HlOverlay08Brush}"
-                  VerticalAlignment="Center">
-            <Panel>
-              <Path Data="{StaticResource IconHeaderUserAccount}"
-                    Width="{StaticResource HlIconSizeXLarge}"
-                    Height="{StaticResource HlIconSizeXLarge}"
-                    Stretch="Uniform"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Fill="{DynamicResource HlTextTertiaryBrush}" />
-              <Image Source="{Binding GameIconKey, Converter={x:Static panels:ThemeIcons.Image}}"
-                     Width="{StaticResource HlIconSizeAvatar}"
-                     Height="{StaticResource HlIconSizeAvatar}"
-                     Stretch="Uniform"
-                     IsVisible="{Binding GameIconKey, Converter={x:Static panels:ThemeIcons.HasImage}}" />
-            </Panel>
-          </Border>
-
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Theme="{StaticResource HlTextBodyStrong}"
-                         MaxWidth="140"
-                         VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis"
-                         Text="{Binding NicknameText}"
-                         ToolTip.Tip="{Binding NicknameText}" />
-
-              <Border CornerRadius="{StaticResource HlCornerRadiusXSmall}"
-                      Padding="5,0"
-                      VerticalAlignment="Center"
-                      Background="{DynamicResource HlOverlay15Brush}"
-                      IsVisible="{Binding HasLevel}">
-                <TextBlock Theme="{StaticResource HlTextNumericSmall}"
-                           Foreground="{DynamicResource HlTextSecondaryBrush}"
-                           Text="{Binding LevelBadgeText}" />
-              </Border>
-
+    <DataTemplate x:Key="EndfieldTask" x:DataType="vm:DashboardStatViewModel">
+      <Grid ColumnDefinitions="25,*" ColumnSpacing="6" Height="25" VerticalAlignment="Center">
+        <Border Grid.ColumnSpan="2" Height="15" VerticalAlignment="Bottom"
+                CornerRadius="4" Background="{DynamicResource HlPanelSoftBrush}" />
+        <ContentControl Classes="dash-glyph" Height="25" Content="{Binding .}" ContentTemplate="{StaticResource ReadoutIcon}" />
+        <Grid Grid.Column="1" RowDefinitions="18,2" Margin="0,0,8,0" VerticalAlignment="Center">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBlock Classes="dash-label" Text="{Binding Label}" ToolTip.Tip="{Binding Label}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+              <TextBlock Classes="dash-value" Text="{Binding Value}" FontSize="13" FontWeight="SemiBold" />
+              <TextBlock Classes="dash-label" Text="{Binding TotalText}" IsVisible="{Binding HasTotal}" />
             </StackPanel>
+          </Grid>
+          <controls:DashboardTaskBar Grid.Row="1" Fill="White" Track="{DynamicResource HlOverlay10Brush}"
+                                     Ratio="{Binding Ratio}" Reveal="{Binding $parent[panels:DashboardPanel].ProgressReveal}"
+                                     IsVisible="{Binding HasProgress}" />
+        </Grid>
+      </Grid>
+    </DataTemplate>
 
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <TextBlock Theme="{StaticResource HlTextCaption}"
-                         VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis"
-                         Text="{Binding PlayerIdLine}" />
-              <Button Theme="{StaticResource DashboardGlyphButton}"
-                      Width="16" Height="16"
-                      VerticalAlignment="Center"
-                      Command="{Binding CopyUid}"
-                      ToolTip.Tip="{Binding Strings.CopyUid}">
+    <DataTemplate x:Key="ArknightsDetail" x:DataType="vm:DashboardStatViewModel">
+      <Border Background="{DynamicResource HlOverlay08Brush}" CornerRadius="4" Padding="8,2" ClipToBounds="True">
+        <Grid ColumnDefinitions="14,6,*,6,Auto">
+          <ContentControl Classes="dash-glyph" Height="14" Content="{Binding .}" ContentTemplate="{StaticResource ReadoutIcon}" />
+          <TextBlock Grid.Column="2" Classes="dash-label" Text="{Binding Label}" ToolTip.Tip="{Binding Label}" />
+          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
+                      ToolTip.Tip="{Binding Value}">
+            <TextBlock Classes="dash-value" Text="{Binding Value}" FontWeight="SemiBold"
+                       MaxWidth="64" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="dash-label" Text="{Binding TotalText}" IsVisible="{Binding HasTotal}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
 
-                <Path Data="{StaticResource IconCopyId}"
-                      Width="12" Height="12"
-                      Stretch="None"
-                      Stroke="{DynamicResource HlTextSecondaryBrush}"
-                      StrokeThickness="1.5" />
+    <LinearGradientBrush x:Key="DashboardSurface" StartPoint="0%,0%" EndPoint="100%,0%">
+      <GradientStop Offset="0" Color="#202126" />
+      <GradientStop Offset="0.24" Color="#272A30" />
+      <GradientStop Offset="1" Color="#202126" />
+    </LinearGradientBrush>
+  </rxui:ReactiveUserControl.Resources>
+
+  <rxui:ReactiveUserControl.Styles>
+    <Style Selector="ContentControl.dash-glyph">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.dash-label, TextBlock.dash-caption">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.dash-label">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSubtleBrush}" />
+    </Style>
+    <Style Selector="Button.dash-action">
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.dash-icon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSubtleBrush}" />
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Path.dash-help-glyph">
+      <Setter Property="Fill" Value="{DynamicResource HlTextSubtleBrush}" />
+    </Style>
+    <Style Selector="Button.dash-icon:pointerover Path.dash-help-glyph, Button.dash-icon:focus-visible Path.dash-help-glyph">
+      <Setter Property="Fill" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface TextBlock.dash-value">
+      <Setter Property="Foreground" Value="{DynamicResource HlAccentEndfieldBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface.arknights TextBlock.dash-value">
+      <Setter Property="Foreground" Value="{DynamicResource HlAccentArknightsBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface Button.dash-action">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface Button.dash-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface Button.dash-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldPressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface.arknights Button.dash-action">
+      <Setter Property="Background" Value="{DynamicResource HlAccentArknightsBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface.arknights Button.dash-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlAccentArknightsHoverBrush}" />
+    </Style>
+    <Style Selector="Panel#Surface.arknights Button.dash-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlAccentArknightsPressedBrush}" />
+    </Style>
+  </rxui:ReactiveUserControl.Styles>
+
+  <Panel Name="Surface" Classes.arknights="{Binding UsesArknightsTheme}">
+    <Border Height="80" VerticalAlignment="Bottom"
+            Background="{StaticResource DashboardSurface}" BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource HlDividerBrush}" IsVisible="{Binding !ShowsReadouts}">
+      <Panel>
+        <Button Classes="dash-action" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Content="{Binding Strings.SignInInvitation}" Command="{Binding SignIn}" IsVisible="{Binding IsSignedOut}" />
+        <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.Loading}" IsVisible="{Binding IsLoading}" />
+        <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.NoCharacter}" IsVisible="{Binding IsNoCharacter}" />
+        <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsVisible="{Binding IsFailed}">
+          <TextBlock Text="{Binding Strings.LoadFailed}" />
+          <Button Classes="dash-action" Content="{Binding Strings.Retry}" Command="{Binding Refresh}" />
+        </StackPanel>
+      </Panel>
+    </Border>
+
+    <Panel Name="Readouts" IsVisible="{Binding ShowsReadouts}">
+      <!-- 素材在 1160×100 的同一坐标系里叠放，缩放时凸起、斜层和右侧纹样共用比例。 -->
+      <Viewbox Stretch="Fill" IsHitTestVisible="False">
+        <Panel Width="1160" Height="100" ClipToBounds="True">
+          <Image Source="{StaticResource IconArtDashboardPanelBase}" Stretch="Fill" />
+          <Border Height="80" VerticalAlignment="Bottom" Background="{StaticResource DashboardSurface}" Opacity="0.34" />
+          <Image Name="RearLayer" Source="{StaticResource IconArtDashboardPanelLayer963}" Width="963" HorizontalAlignment="Right" />
+          <Image Name="MiddleLayer" Source="{StaticResource IconArtDashboardPanelLayer948}" Width="948" HorizontalAlignment="Right" />
+          <Image Name="FrontLayer" Source="{StaticResource IconArtDashboardPanelLayer933}" Width="933" HorizontalAlignment="Right" />
+
+          <Panel Height="80" VerticalAlignment="Bottom" ClipToBounds="True" IsVisible="{Binding IsEndfield}">
+            <controls:DashboardVector Name="EndfieldDots" Source="{StaticResource IconArtDashDots}"
+                                      Width="134" Height="62" Margin="297,7,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <controls:DashboardVector Name="EndfieldTicks" Source="{StaticResource IconArtDashEfTicks}"
+                                      Width="3" Height="62" Margin="447,7,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+          </Panel>
+          <controls:DashboardVector Name="EndfieldPattern" IsVisible="{Binding IsEndfield}" Source="{StaticResource IconArtDashEfPattern}"
+                                    Width="405" Height="100" HorizontalAlignment="Right" />
+          <Panel Height="80" VerticalAlignment="Bottom" ClipToBounds="True" IsVisible="{Binding IsArknights}">
+            <controls:DashboardVector Name="ArknightsDots" Source="{StaticResource IconArtDashDots}"
+                                      Width="134" Height="62" Margin="297,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <controls:DashboardVector Name="RhodesEmblem" Source="{StaticResource IconArtDashAkRhodes}"
+                                      Width="119" Height="79" Margin="522,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+          </Panel>
+          <Image Name="ArknightsPattern" IsVisible="{Binding IsArknights}" Source="avares://HyperLauncher/Assets/Dashboard/arknights-pattern.png"
+                 Width="405" Height="100" HorizontalAlignment="Right" />
+        </Panel>
+      </Viewbox>
+
+      <Grid Height="80" VerticalAlignment="Bottom" Margin="16,0" ColumnDefinitions="240,*,Auto" ColumnSpacing="16">
+        <Grid ColumnDefinitions="44,8,*" VerticalAlignment="Center">
+          <Border Name="GameBadge" Width="44" Height="44" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Center"
+                  Background="{DynamicResource HlOverlay08Brush}">
+            <Image Source="{Binding GameIconKey, Converter={x:Static panels:ThemeIcons.Image}}" Stretch="UniformToFill" />
+          </Border>
+          <StackPanel Name="CharacterReadout" Grid.Column="2" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="6">
+              <TextBlock Text="{Binding NicknameText}" ToolTip.Tip="{Binding NicknameText}" MaxWidth="128"
+                         FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1" Classes="dash-value" Text="{Binding LevelText}"
+                         FontSize="11" FontWeight="SemiBold" IsVisible="{Binding Snapshot.HasLevel}" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <TextBlock Classes="dash-label" Text="{Binding Snapshot.IdText}" MaxWidth="130" ToolTip.Tip="{Binding Snapshot.IdText}" />
+              <Button Classes="dash-icon" Command="{Binding CopyUid}" IsVisible="{Binding Snapshot.HasUid}"
+                      ToolTip.Tip="{Binding Strings.CopyUid}" AutomationProperties.Name="{Binding Strings.CopyUid}">
+                <Path Data="{StaticResource IconCopyId}" Stroke="{DynamicResource HlTextSubtleBrush}" StrokeThickness="1.5"
+                      Width="12" Height="12" Stretch="Uniform" />
               </Button>
             </StackPanel>
+            <TextBlock Classes="dash-label" Text="{Binding StaleText}" IsVisible="{Binding IsStale}" />
           </StackPanel>
         </Grid>
 
-        <Rectangle Grid.Column="1"
-                   Width="1"
-                   Margin="20,4"
-                   Fill="{DynamicResource HlDividerBrush}" />
-
-        <StackPanel Grid.Column="2"
-                    VerticalAlignment="Center"
-                    Width="196"
-                    Spacing="3"
-                    IsVisible="{Binding Sanity.IsPresent}">
-
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-            <Path Grid.Column="0"
-                  Data="{Binding SanityIconKey, Converter={x:Static panels:ThemeIcons.Geometry}}"
-                  Width="{StaticResource HlIconSizeLarge}"
-                  Height="{StaticResource HlIconSizeLarge}"
-                  Stretch="Uniform"
-                  VerticalAlignment="Bottom"
-                  Margin="0,0,0,2"
-                  Fill="{Binding AccentBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}" />
-
-            <TextBlock Grid.Column="1"
-                       Theme="{StaticResource HlTextCaption}"
-                       VerticalAlignment="Bottom"
-                       Margin="0,0,0,3"
-                       TextTrimming="CharacterEllipsis"
-                       Text="{Binding Strings.Sanity}" />
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
-              <TextBlock Theme="{StaticResource HlTextNumeric}"
-                         FontSize="{StaticResource HlFontSizeDisplay}"
-                         LineHeight="{StaticResource HlLineHeightPageTitle}"
-                         Foreground="{Binding AccentBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}"
-                         Text="{Binding Sanity.ValueText}" />
-              <TextBlock Theme="{StaticResource HlTextNumericSmall}"
-                         VerticalAlignment="Bottom"
-                         Margin="1,0,0,4"
-                         Text="{Binding Sanity.MaxText}" />
-            </StackPanel>
+        <!-- 终末地的理智独立展示，任务按日常、每周、通行证和权限排列成两行。 -->
+        <Grid Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,680" ColumnSpacing="16" IsVisible="{Binding IsEndfield}">
+          <ContentControl Name="EndfieldSanity" Content="{Binding SanityStat}" ContentTemplate="{StaticResource PrimaryReadout}" />
+          <Grid Grid.Column="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="6"
+                VerticalAlignment="Center">
+            <ContentControl Name="EndfieldDaily" Content="{Binding Snapshot.Daily}" ContentTemplate="{StaticResource EndfieldTask}" />
+            <ContentControl Name="EndfieldWeekly" Grid.Column="1" Content="{Binding Snapshot.Weekly}" ContentTemplate="{StaticResource EndfieldTask}" />
+            <ContentControl Name="EndfieldProtocol" Grid.Row="1" Content="{Binding Snapshot.Protocol}" ContentTemplate="{StaticResource EndfieldTask}" />
+            <ContentControl Name="EndfieldAuthority" Grid.Row="1" Grid.Column="1" Content="{Binding Snapshot.Authority}" ContentTemplate="{StaticResource EndfieldTask}" />
           </Grid>
+        </Grid>
 
-          <controls:StatGauge BarHeight="4"
-                              Value="{Binding Sanity.Value}"
-                              Maximum="{Binding Sanity.Maximum}"
-                              IsUnknown="{Binding !Sanity.HasRecovery}"
-                              Track="{DynamicResource HlProgressTrackBrush}"
-                              Fill="{Binding AccentBrushKey, Converter={x:Static panels:ThemeIcons.Brush}}" />
-
-          <StackPanel Orientation="Horizontal"
-                      Spacing="4"
-                      IsVisible="{Binding Sanity.HasRecovery}">
-            <Image Source="{StaticResource IconArtStatRemainingTimeClock}"
-                   Width="12" Height="12"
-                   Opacity="0.55"
-                   VerticalAlignment="Center" />
-            <TextBlock Theme="{StaticResource HlTextCaption}"
-                       VerticalAlignment="Center"
-                       Text="{Binding FullAtLine}" />
-            <TextBlock Theme="{StaticResource HlTextNumericSmall}"
-                       VerticalAlignment="Center"
-                       Text="{Binding Sanity.RemainingText}" />
-          </StackPanel>
-        </StackPanel>
-
-        <Rectangle Grid.Column="3"
-                   Width="1"
-                   Margin="20,4"
-                   Fill="{DynamicResource HlDividerBrush}"
-                   IsVisible="{Binding Sanity.IsPresent}" />
-
-        <ItemsControl Grid.Column="4"
-                      VerticalAlignment="Center"
-                      ItemsSource="{Binding Stats}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <UniformGrid Rows="2" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-
-            <DataTemplate x:DataType="vm:DashboardStatViewModel">
-              <panels:DashboardStatTile Margin="0,3,16,3" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <!-- 明日方舟的三个常用读数在中间，四项玩法进度独立成组。 -->
+        <Grid Grid.Column="1" ColumnDefinitions="1.35*,8,*,8,*" ColumnSpacing="8" IsVisible="{Binding IsArknights}">
+          <ContentControl Name="ArknightsSanity" Content="{Binding SanityStat}" ContentTemplate="{StaticResource PrimaryReadout}" />
+          <controls:DashboardVector Name="ArknightsSanityDivider" Grid.Column="1" Width="6" Height="19"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Source="{StaticResource IconArtDashAkSeparator}" />
+          <ContentControl Name="ArknightsDaily" Grid.Column="2" Content="{Binding Snapshot.Daily}" ContentTemplate="{StaticResource PrimaryReadout}" />
+          <controls:DashboardVector Name="ArknightsDailyDivider" Grid.Column="3" Width="6" Height="19"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Source="{StaticResource IconArtDashAkSeparator}" />
+          <ContentControl Name="ArknightsWeekly" Grid.Column="4" Content="{Binding Snapshot.Weekly}" ContentTemplate="{StaticResource PrimaryReadout}" />
+        </Grid>
+        <Grid Grid.Column="2" Width="428" RowDefinitions="22,22" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="6"
+              IsVisible="{Binding IsArknights}" VerticalAlignment="Center">
+          <ContentControl Name="ArknightsRecruit" Content="{Binding Snapshot.Recruit}" ContentTemplate="{StaticResource ArknightsDetail}" />
+          <ContentControl Name="ArknightsSecurity" Grid.Column="1" Content="{Binding Snapshot.Security}" ContentTemplate="{StaticResource ArknightsDetail}" />
+          <ContentControl Name="ArknightsAnnihilation" Grid.Row="1" Content="{Binding Snapshot.Annihilation}" ContentTemplate="{StaticResource ArknightsDetail}" />
+          <ContentControl Name="ArknightsThemeSong" Grid.Row="1" Grid.Column="1" Content="{Binding Snapshot.ThemeSong}" ContentTemplate="{StaticResource ArknightsDetail}" />
+        </Grid>
       </Grid>
 
+      <Button Name="DashboardHelp" Classes="dash-icon" Margin="0,0,14,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              Click="OnShowDisclaimer" ToolTip.Placement="Left" ToolTip.HorizontalOffset="-6"
+              AutomationProperties.Name="{Binding Strings.Disclaimer}">
+        <ToolTip.Tip>
+          <TextBlock Text="{Binding Strings.Disclaimer}" MaxWidth="280" TextWrapping="Wrap" FontSize="12" />
+        </ToolTip.Tip>
+        <Path Classes="dash-help-glyph" Width="14" Height="14" Data="{StaticResource IconHelpQuestionCircle}" Stretch="Uniform" />
+      </Button>
     </Panel>
-
-    <StackPanel Orientation="Horizontal"
-                Spacing="8"
-                Margin="0,4,20,0"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                IsVisible="{Binding ShowsReadouts}">
-
-      <TextBlock Theme="{StaticResource HlTextCaption}"
-                 VerticalAlignment="Center"
-                 Foreground="{DynamicResource HlTextDisabledBrush}"
-                 Text="{Binding AsOfLine}"
-                 IsVisible="{Binding IsStale}" />
-
-      <Path Data="{StaticResource IconHelpQuestionCircle}"
-            Width="{StaticResource HlIconSizeSmall}"
-            Height="{StaticResource HlIconSizeSmall}"
-            Stretch="Uniform"
-            VerticalAlignment="Center"
-            Opacity="0.45"
-            Fill="{DynamicResource HlTextPrimaryBrush}"
-            ToolTip.Tip="{Binding Strings.Disclaimer}"
-            ToolTip.Placement="Left" />
-    </StackPanel>
-
   </Panel>
 </rxui:ReactiveUserControl>

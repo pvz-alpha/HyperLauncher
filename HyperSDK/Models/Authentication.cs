@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace HyperSDK.Models;
 
 public sealed record PhoneCodeResult
@@ -31,4 +33,6 @@ public sealed class AccountAuthenticationException : Exception
     public int? StatusCode { get; }
 
     public bool RequiresSecurityVerification { get; }
+
+    internal HttpStatusCode? HttpStatus { get; init; }
 }

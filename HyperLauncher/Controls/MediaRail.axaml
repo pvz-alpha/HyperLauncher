@@ -56,13 +56,9 @@
                         HorizontalAlignment="Right"
                         Command="{Binding $parent[controls:MediaRail].((vm:GameHomeViewModel)DataContext).OpenLink}"
                         CommandParameter="{Binding JumpUrl}">
-                  <Grid Width="30" Height="30">
-                    <Path Width="{StaticResource HlIconSizeRail}"
-                          Height="{StaticResource HlIconSizeRail}"
-                          Stretch="Uniform"
-                          Fill="{DynamicResource HlTextPrimaryBrush}"
-                          Data="{Binding IconKey, Converter={x:Static panels:ThemeIcons.Geometry}}"
-                          IsVisible="{Binding HasIcon}" />
+                  <Grid Width="{StaticResource HlIconSizeRail}" Height="{StaticResource HlIconSizeRail}">
+                    <Image Source="{Binding IconKey, Converter={x:Static panels:ThemeIcons.Image}}"
+                           IsVisible="{Binding HasIcon}" />
                     <TextBlock HorizontalAlignment="Center"
                                VerticalAlignment="Center"
                                FontSize="10"
@@ -106,11 +102,9 @@
                 ToolTip.Tip="{Binding DashboardToggleLabel}"
                 ToolTip.Placement="Left"
                 IsVisible="{Binding Dashboard.IsAvailable}">
-          <Path Width="{StaticResource HlIconSizeRail}"
-                Height="{StaticResource HlIconSizeRail}"
-                Stretch="Uniform"
-                Fill="{DynamicResource HlTextPrimaryBrush}"
-                Data="{StaticResource IconDashboardToggle}" />
+          <Image Width="{StaticResource HlIconSizeRail}"
+                 Height="{StaticResource HlIconSizeRail}"
+                 Source="{StaticResource IconDashboardToggle}" />
         </Button>
     </StackPanel>
   </Border>

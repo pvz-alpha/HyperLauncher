@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Windows.Input;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -47,18 +48,12 @@ public sealed class DashboardStrings
         NoCharacter = loc["dashboard.no_character_found_notice"];
         Copied = loc["copied"];
 
-        SignIn = loc["header.login"];
+        CopyUid = loc["dashboard.copy_uid"];
         Retry = loc["download.retry"];
 
-        SignInInvitation = loc["dashboard.sign_in_to_view_character_data"];  
-        FullAt = loc["dashboard.sanity_full_at"];                           
-        AsOf = loc["dashboard.data_as_of"];                                 
-        LoadFailed = loc["dashboard.load_failed"];                          
-        Refresh = loc["dashboard.refresh_now"];                             
-        CopyUid = loc["dashboard.copy_uid"];                                
-        PlayerId = loc["dashboard.player_id"];                              
-        LevelPrefix = loc["dashboard.level_prefix"];                        
-        Loading = loc["dashboard.loading_character_data"];                  
+        SignInInvitation = loc["dashboard.sign_in_to_view_character_data"];
+        LoadFailed = loc["dashboard.load_failed"];
+        Loading = loc["dashboard.loading_character_data"];
     }
 
     public string Sanity { get; }
@@ -77,17 +72,11 @@ public sealed class DashboardStrings
     public string NoCharacter { get; }
     public string Copied { get; }
 
-    public string SignIn { get; }
+    public string CopyUid { get; }
     public string Retry { get; }
 
     public string SignInInvitation { get; }
-    public string FullAt { get; }
-    public string AsOf { get; }
     public string LoadFailed { get; }
-    public string Refresh { get; }
-    public string CopyUid { get; }
-    public string PlayerId { get; }
-    public string LevelPrefix { get; }
     public string Loading { get; }
 }
 
@@ -95,48 +84,22 @@ internal static class Readout
 {
     public const string Dash = "—";
 
+    // 官方直接输出整数，不加千分位，也不随系统区域变化。
     public static string Number(int? value) =>
-        value?.ToString("N0", CultureInfo.CurrentCulture) ?? Dash;
-
-    public static string Over(int? max) =>
-        max is { } m ? "/" + m.ToString("N0", CultureInfo.CurrentCulture) : string.Empty;
+        value?.ToString(CultureInfo.InvariantCulture) ?? Dash;
 
     public static string TextOrDash(string? value) =>
         string.IsNullOrWhiteSpace(value) ? Dash : value;
 
-    public static string Compose(string? template, string value)
-    {
-        if (string.IsNullOrEmpty(template)) return value;
-        if (!template.Contains("{0}", StringComparison.Ordinal)) return template + " " + value;
+    public static double Ratio(int? current, int? max) =>
+        current is { } c && max is { } m && m > 0 ? Math.Clamp((double)c / m, 0, 1) : 0;
 
-        try
-        {
-            return string.Format(CultureInfo.CurrentCulture, template, value);
-        }
-        catch (FormatException)
-        {
-            return template + " " + value;
-        }
-    }
-
-    public static double? Ratio(int? current, int? max) =>
-        current is { } c && max is { } m && m > 0 ? Math.Clamp((double)c / m, 0, 1) : null;
-
-    public static string Clock(DateTimeOffset? moment)
-    {
-        if (moment is not { } m) return Dash;
-        var local = m.ToLocalTime();
-        return local.Date == DateTimeOffset.Now.Date
-            ? local.ToString("t", CultureInfo.CurrentCulture)
-            : local.ToString("g", CultureInfo.CurrentCulture);
-    }
-
-    public static string Countdown(TimeSpan remaining)
+    public static string Recovery(TimeSpan remaining)
     {
         if (remaining <= TimeSpan.Zero) return string.Empty;
 
-        var minutes = (int)Math.Ceiling(remaining.TotalMinutes);
-        return string.Create(CultureInfo.InvariantCulture, $"{minutes / 60}:{minutes % 60:00}");
+        var minutes = (long)Math.Ceiling(remaining.TotalMinutes);
+        return string.Create(CultureInfo.InvariantCulture, $"{minutes / 60}h {minutes % 60}min");
     }
 }
 
@@ -144,100 +107,59 @@ public sealed record SanityReadout
 {
     public static readonly SanityReadout Empty = new();
 
-    public bool IsPresent { get; init; }
-
     public string ValueText { get; init; } = Readout.Dash;
 
-    public string MaxText { get; init; } = string.Empty;
+    public string MaxText { get; init; } = Readout.Dash;
 
-    public double Value { get; init; }
+    public string RecoveryText { get; init; } = string.Empty;
 
-    public double Maximum { get; init; }
-
-    public bool IsFull { get; init; }
-
-    public bool HasRecovery { get; init; }
-
-    public string FullAtText { get; init; } = Readout.Dash;
-
-    public string RemainingText { get; init; } = string.Empty;
+    public double? Ratio { get; init; }
 
     public static SanityReadout Compute(ApGauge? ap, DateTimeOffset fetchedAt, DateTimeOffset now)
     {
         var current = ap?.Current;
         var max = ap?.Max;
-        var fullAt = ap?.CompleteRecoveryAt;
+        var fullAt = ap is { CompleteRecoveryTime: > 0 } &&
+                     ap.CompleteRecoveryTime <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+            ? ap.CompleteRecoveryAt
+            : null;
 
-        var readout = new SanityReadout
+        var live = current;
+        var remaining = TimeSpan.Zero;
+        if (current is >= 0 && max is > 0 && current < max && fullAt is { } target && target > fetchedAt)
         {
-            IsPresent = true,
-            MaxText = Readout.Over(max),
-            Maximum = max is > 0 ? max.Value : 0,
-        };
-
-        if (current is null)
-        {
-
-            return readout with { HasRecovery = false };
+            // 接口只提供回满时刻，按快照中的缺口推算两次拉取之间的恢复速度。
+            var secondsPerPoint = (target - fetchedAt).TotalSeconds / (max.Value - current.Value);
+            remaining = target - now;
+            live = (int)Math.Floor(Math.Clamp(
+                max.Value - remaining.TotalSeconds / secondsPerPoint, current.Value, max.Value));
         }
 
-        if (max is not > 0 || fullAt is not { } target || target <= fetchedAt || current >= max)
+        return new SanityReadout
         {
-            var settled = Math.Min(current.Value, max ?? current.Value);
-            return readout with
-            {
-                ValueText = Readout.Number(settled),
-                Value = settled,
-                IsFull = max is > 0 && settled >= max.Value,
-            };
-        }
-
-        var missingAtFetch = max.Value - current.Value;
-        var secondsPerPoint = (target - fetchedAt).TotalSeconds / missingAtFetch;
-        var remaining = target - now;
-
-        double live;
-        if (remaining <= TimeSpan.Zero || secondsPerPoint <= 0)
-        {
-            live = max.Value;
-        }
-        else
-        {
-            var missingNow = remaining.TotalSeconds / secondsPerPoint;
-            live = Math.Clamp(max.Value - missingNow, current.Value, max.Value);
-        }
-
-        var whole = (int)Math.Floor(live);
-        var isFull = whole >= max.Value;
-
-        return readout with
-        {
-            ValueText = Readout.Number(whole),
-            Value = live,
-            IsFull = isFull,
-            HasRecovery = true,
-            FullAtText = Readout.Clock(target),
-            RemainingText = isFull ? string.Empty : "(" + Readout.Countdown(remaining) + ")",
+            ValueText = Readout.Number(live),
+            MaxText = Readout.Number(max),
+            RecoveryText = Readout.Recovery(remaining),
+            Ratio = live is not null && max is > 0 ? Readout.Ratio(live, max) : null,
         };
     }
 }
 
+/// <summary>看板单项读数和可用的进度信息。</summary>
 public sealed class DashboardStatViewModel
 {
-    public DashboardStatViewModel(
-        string iconKey,
-        string label,
-        string value,
-        string maxText = "",
-        double? ratio = null,
-        string accentBrushKey = "HlAccentBrush")
+    public static readonly DashboardStatViewModel Empty = new(string.Empty, string.Empty, Readout.Dash, null, null);
+
+    private DashboardStatViewModel(
+        string iconKey, string label, string value, string? total, double? ratio, string secondary = "")
     {
         IconKey = iconKey;
         Label = label;
         Value = value;
-        MaxText = maxText;
-        Ratio = ratio;
-        AccentBrushKey = accentBrushKey;
+        TotalText = total is null ? string.Empty : "/ " + total;
+        Ratio = ratio ?? 0;
+        HasProgress = ratio.HasValue;
+        Secondary = secondary;
     }
 
     public string IconKey { get; }
@@ -246,44 +168,36 @@ public sealed class DashboardStatViewModel
 
     public string Value { get; }
 
-    public string MaxText { get; }
+    public string TotalText { get; }
 
-    public double? Ratio { get; }
+    public bool HasTotal => TotalText.Length > 0;
 
-    public string AccentBrushKey { get; }
+    public double Ratio { get; }
 
-    public bool HasBar => Ratio is not null;
+    public bool HasProgress { get; }
 
-    public double BarValue => Ratio ?? 0;
+    /// <summary>理智恢复剩余时长。</summary>
+    public string Secondary { get; }
 
-    public static DashboardStatViewModel Pair(
-        string iconKey,
-        string label,
-        int? current,
-        int? max,
-        string accentBrushKey = "HlAccentBrush") =>
-        new(iconKey, label, Readout.Number(current), Readout.Over(max), Readout.Ratio(current, max), accentBrushKey);
+    public bool HasSecondary => Secondary.Length > 0;
 
-    public static DashboardStatViewModel Pair(
-        string iconKey,
-        string label,
-        CurMax? pair,
-        string accentBrushKey = "HlAccentBrush") =>
-        Pair(iconKey, label, pair?.Current, pair?.Max, accentBrushKey);
+    public static DashboardStatViewModel Sanity(string iconKey, string label, SanityReadout readout) =>
+        new(iconKey, label, readout.ValueText, readout.MaxText, readout.Ratio,
+            readout.RecoveryText.Length == 0 ? string.Empty : $"({readout.RecoveryText})");
 
-    public static DashboardStatViewModel Pair(
-        string iconKey,
-        string label,
-        LevelPair? pair,
-        string accentBrushKey = "HlAccentBrush") =>
-        Pair(iconKey, label, pair?.Current, pair?.MaxLevel, accentBrushKey);
+    public static DashboardStatViewModel Pair(string iconKey, string label, int? current, int? max) =>
+        new(iconKey, label, Readout.Number(current), Readout.Number(max),
+            current is not null && max is > 0 ? Readout.Ratio(current, max) : null);
 
-    public static DashboardStatViewModel Text(
-        string iconKey,
-        string label,
-        string? value,
-        string accentBrushKey = "HlAccentBrush") =>
-        new(iconKey, label, Readout.TextOrDash(value), accentBrushKey: accentBrushKey);
+    public static DashboardStatViewModel Pair(string iconKey, string label, CurMax? pair) =>
+        Pair(iconKey, label, pair?.Current, pair?.Max);
+
+    public static DashboardStatViewModel Pair(string iconKey, string label, LevelPair? pair) =>
+        Pair(iconKey, label, pair?.Current, pair?.MaxLevel);
+
+    /// <summary>主题曲进度是服务端预格式化文本，官方不显示分母。</summary>
+    public static DashboardStatViewModel Text(string iconKey, string label, string? value) =>
+        new(iconKey, label, Readout.TextOrDash(value), null, null);
 }
 
 public sealed record DashboardSnapshot
@@ -300,17 +214,44 @@ public sealed record DashboardSnapshot
 
     public ApGauge? Ap { get; init; }
 
-    public IReadOnlyList<DashboardStatViewModel> Stats { get; init; } = [];
-
     public required DateTimeOffset FetchedAt { get; init; }
+
+    // 终末地：日常活跃度、每周事务、通行证等级、权限等级；明日方舟：日常/周常任务。
+    public DashboardStatViewModel Daily { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel Weekly { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel Protocol { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel Authority { get; init; } = DashboardStatViewModel.Empty;
+
+    // 明日方舟 2x2 胶囊：公开招募、保全派驻、剿灭作战、主题曲进度。
+    public DashboardStatViewModel Recruit { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel Security { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel Annihilation { get; init; } = DashboardStatViewModel.Empty;
+
+    public DashboardStatViewModel ThemeSong { get; init; } = DashboardStatViewModel.Empty;
+
+    public string IdText => "ID " + Readout.TextOrDash(Uid);
+
+    public bool HasUid => !string.IsNullOrWhiteSpace(Uid);
+
+    public bool HasLevel => Level.HasValue;
 
     public bool IsArknights => string.Equals(BizCode, KanbanBizCodes.Arknights, StringComparison.Ordinal);
 
     public bool IsEndfield => string.Equals(BizCode, KanbanBizCodes.Beyond, StringComparison.Ordinal);
+
+    /// <summary>区分两款游戏和同一账号下的角色，避免正常轮询重复播放入场动画。</summary>
+    public string Identity => BizCode + "|" + Uid + "|" + RoleId;
 }
 
 public sealed record DashboardLoadResult
 {
+    public required long ContextVersion { get; init; }
+
     public GetKanbanResponse? Response { get; init; }
 
     public Exception? Error { get; init; }
@@ -362,28 +303,20 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private readonly ObservableAsPropertyHelper<bool> _isLoading;
     private readonly ObservableAsPropertyHelper<bool> _isNoCharacter;
     private readonly ObservableAsPropertyHelper<bool> _isFailed;
-    private readonly ObservableAsPropertyHelper<bool> _isStale;
     private readonly ObservableAsPropertyHelper<bool> _showsReadouts;
     private readonly ObservableAsPropertyHelper<bool> _isBusy;
     private readonly ObservableAsPropertyHelper<bool> _isArknights;
     private readonly ObservableAsPropertyHelper<bool> _isEndfield;
     private readonly ObservableAsPropertyHelper<SanityReadout> _sanity;
-    private readonly ObservableAsPropertyHelper<IReadOnlyList<DashboardStatViewModel>> _stats;
+    private readonly ObservableAsPropertyHelper<DashboardStatViewModel> _sanityStat;
     private readonly ObservableAsPropertyHelper<string> _nicknameText;
-    private readonly ObservableAsPropertyHelper<string> _uidText;
-    private readonly ObservableAsPropertyHelper<string> _levelText;
-    private readonly ObservableAsPropertyHelper<bool> _hasLevel;
-    private readonly ObservableAsPropertyHelper<string> _asOfText;
-    private readonly ObservableAsPropertyHelper<string> _playerIdLine;
-    private readonly ObservableAsPropertyHelper<string> _levelBadgeText;
-    private readonly ObservableAsPropertyHelper<string> _fullAtLine;
-    private readonly ObservableAsPropertyHelper<string> _asOfLine;
-    private readonly ObservableAsPropertyHelper<string> _sanityIconKey;
 
     private readonly bool _isSample;
 
     private string? _appCode;
-    private bool _hasSession;
+    private string? _userId;
+    private long _contextVersion;
+    private bool _loadPending;
     private DateTimeOffset? _nextPollAt;
     private GetKanbanResponse? _lastResponse;
     private DateTimeOffset _lastFetchedAt;
@@ -455,10 +388,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         Refresh.Subscribe(ApplyResult).DisposeWith(_cleanup);
 
-        CopyUid.Where(static uid => !string.IsNullOrEmpty(uid))
-            .Subscribe(_ => _toasts?.Show(Strings.Copied, ToastKind.Success))
-            .DisposeWith(_cleanup);
-
         var state = this.WhenAnyValue(x => x.State);
         _isSignedOut = state.Select(static s => s == DashboardPanelState.SignedOut)
             .ToProperty(this, x => x.IsSignedOut, initialValue: true);
@@ -468,8 +397,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .ToProperty(this, x => x.IsNoCharacter, initialValue: false);
         _isFailed = state.Select(static s => s == DashboardPanelState.Failed)
             .ToProperty(this, x => x.IsFailed, initialValue: false);
-        _isStale = state.Select(static s => s == DashboardPanelState.Stale)
-            .ToProperty(this, x => x.IsStale, initialValue: false);
         _showsReadouts = state
             .Select(static s => s is DashboardPanelState.Loaded or DashboardPanelState.Stale)
             .ToProperty(this, x => x.ShowsReadouts, initialValue: false);
@@ -481,36 +408,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .ToProperty(this, x => x.IsArknights, initialValue: false);
         _isEndfield = snapshot.Select(static s => s?.IsEndfield == true)
             .ToProperty(this, x => x.IsEndfield, initialValue: false);
-        _stats = snapshot.Select(static s => s?.Stats ?? Array.Empty<DashboardStatViewModel>())
-            .ToProperty(this, x => x.Stats, initialValue: Array.Empty<DashboardStatViewModel>());
         _nicknameText = snapshot.Select(static s => Readout.TextOrDash(s?.Nickname))
             .ToProperty(this, x => x.NicknameText, initialValue: Readout.Dash);
-        _uidText = snapshot.Select(static s => Readout.TextOrDash(s?.Uid))
-            .ToProperty(this, x => x.UidText, initialValue: Readout.Dash);
-        _levelText = snapshot.Select(static s => Readout.Number(s?.Level))
-            .ToProperty(this, x => x.LevelText, initialValue: Readout.Dash);
-        _hasLevel = snapshot.Select(static s => s?.Level is not null)
-            .ToProperty(this, x => x.HasLevel, initialValue: false);
-        _asOfText = snapshot.Select(static s => Readout.Clock(s?.FetchedAt))
-            .ToProperty(this, x => x.AsOfText, initialValue: Readout.Dash);
-
-        _sanityIconKey = snapshot
-            .Select(static s => s?.IsEndfield == true
-                ? "IconEndfieldDashboardEmblem"
-                : "IconArknightsStatSanity")
-            .ToProperty(this, x => x.SanityIconKey, initialValue: "IconArknightsStatSanity");
-
-        var strings = this.WhenAnyValue(x => x.Strings);
-
-        _playerIdLine = snapshot
-            .CombineLatest(strings, static (s, t) => Readout.Compose(t.PlayerId, Readout.TextOrDash(s?.Uid)))
-            .ToProperty(this, x => x.PlayerIdLine, initialValue: string.Empty);
-        _levelBadgeText = snapshot
-            .CombineLatest(strings, static (s, t) => Readout.Compose(t.LevelPrefix, Readout.Number(s?.Level)))
-            .ToProperty(this, x => x.LevelBadgeText, initialValue: string.Empty);
-        _asOfLine = snapshot
-            .CombineLatest(strings, static (s, t) => Readout.Compose(t.AsOf, Readout.Clock(s?.FetchedAt)))
-            .ToProperty(this, x => x.AsOfLine, initialValue: string.Empty);
 
         _sanity = this
             .WhenAnyValue(x => x.Snapshot, x => x.Now, static (s, now) =>
@@ -518,11 +417,12 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .DistinctUntilChanged()
             .ToProperty(this, x => x.Sanity, initialValue: SanityReadout.Empty);
 
-        _fullAtLine = this
-            .WhenAnyValue(x => x.Sanity)
-            .CombineLatest(strings, static (s, t) => Readout.Compose(t.FullAt, s.FullAtText))
-            .DistinctUntilChanged(StringComparer.Ordinal)
-            .ToProperty(this, x => x.FullAtLine, initialValue: string.Empty);
+        _sanityStat = this
+            .WhenAnyValue(x => x.Sanity, x => x.Strings, x => x.CurrentTheme, static (readout, t, theme) =>
+                DashboardStatViewModel.Sanity(
+                    theme == GameTheme.Arknights ? "IconArtDashAkSanity" : "IconArtDashEfSanity",
+                    t.Sanity, readout))
+            .ToProperty(this, x => x.SanityStat, initialValue: DashboardStatViewModel.Empty);
 
         this.WhenActivated(OnActivated);
     }
@@ -532,13 +432,23 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public DashboardStrings Strings
     {
         get => _strings;
-        private set => this.RaiseAndSetIfChanged(ref _strings, value);
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _strings, value);
+            this.RaisePropertyChanged(nameof(StaleText));
+            this.RaisePropertyChanged(nameof(LevelText));
+        }
     }
 
     public DashboardPanelState State
     {
         get => _state;
-        private set => this.RaiseAndSetIfChanged(ref _state, value);
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _state, value);
+            this.RaisePropertyChanged(nameof(IsStale));
+            this.RaisePropertyChanged(nameof(StaleText));
+        }
     }
 
     public GameTheme? CurrentTheme
@@ -550,36 +460,12 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
             _currentTheme = value;
             this.RaisePropertyChanged(nameof(CurrentTheme));
-            this.RaisePropertyChanged(nameof(AccentBrushKey));
-            this.RaisePropertyChanged(nameof(AccentHoverBrushKey));
-            this.RaisePropertyChanged(nameof(AccentPressedBrushKey));
+            this.RaisePropertyChanged(nameof(UsesArknightsTheme));
             this.RaisePropertyChanged(nameof(GameIconKey));
         }
     }
 
-    public string AccentBrushKey => CurrentTheme switch
-    {
-        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldBrush",
-        GameTheme.Arknights => "HlAccentArknightsBrush",
-        GameTheme.Popucom => "HlAccentPopucomBrush",
-        _ => "HlAccentBrush",
-    };
-
-    public string AccentHoverBrushKey => CurrentTheme switch
-    {
-        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldHoverBrush",
-        GameTheme.Arknights => "HlAccentArknightsHoverBrush",
-        GameTheme.Popucom => "HlAccentPopucomHoverBrush",
-        _ => "HlAccentHoverBrush",
-    };
-
-    public string AccentPressedBrushKey => CurrentTheme switch
-    {
-        GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldPressedBrush",
-        GameTheme.Arknights => "HlAccentArknightsPressedBrush",
-        GameTheme.Popucom => "HlAccentPopucomPressedBrush",
-        _ => "HlAccentPressedBrush",
-    };
+    public bool UsesArknightsTheme => CurrentTheme == GameTheme.Arknights;
 
     public string? GameIconKey => CurrentTheme switch
     {
@@ -598,8 +484,23 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public DashboardSnapshot? Snapshot
     {
         get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(StaleText));
+            this.RaisePropertyChanged(nameof(LevelText));
+        }
     }
+
+    public string StaleText => IsStale && Snapshot is { } snapshot
+        ? _localization.Format("dashboard.data_as_of", snapshot.FetchedAt.ToLocalTime().ToString("t"))
+        : string.Empty;
+
+    public bool IsStale => State == DashboardPanelState.Stale;
+
+    public string LevelText => Snapshot?.Level is { } level
+        ? _localization["dashboard.level_prefix"] + Readout.Number(level)
+        : string.Empty;
 
     public DateTimeOffset Now
     {
@@ -611,28 +512,16 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public bool IsLoading => _isLoading.Value;
     public bool IsNoCharacter => _isNoCharacter.Value;
     public bool IsFailed => _isFailed.Value;
-    public bool IsStale => _isStale.Value;
     public bool ShowsReadouts => _showsReadouts.Value;
     public bool IsBusy => _isBusy.Value;
     public bool IsArknights => _isArknights.Value;
     public bool IsEndfield => _isEndfield.Value;
     public SanityReadout Sanity => _sanity.Value;
-    public IReadOnlyList<DashboardStatViewModel> Stats => _stats.Value;
+
+    /// <summary>理智随时钟投影，因此和任务快照分开更新。</summary>
+    public DashboardStatViewModel SanityStat => _sanityStat.Value;
+
     public string NicknameText => _nicknameText.Value;
-    public string UidText => _uidText.Value;
-    public string LevelText => _levelText.Value;
-    public bool HasLevel => _hasLevel.Value;
-    public string AsOfText => _asOfText.Value;
-
-    public string SanityIconKey => _sanityIconKey.Value;
-
-    public string PlayerIdLine => _playerIdLine.Value;
-
-    public string LevelBadgeText => _levelBadgeText.Value;
-
-    public string FullAtLine => _fullAtLine.Value;
-
-    public string AsOfLine => _asOfLine.Value;
 
     public ReactiveCommand<RxVoid, DashboardLoadResult> Refresh { get; }
     public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
@@ -666,23 +555,13 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _isLoading.Dispose();
         _isNoCharacter.Dispose();
         _isFailed.Dispose();
-        _isStale.Dispose();
         _showsReadouts.Dispose();
         _isBusy.Dispose();
         _isArknights.Dispose();
         _isEndfield.Dispose();
         _sanity.Dispose();
-        _stats.Dispose();
+        _sanityStat.Dispose();
         _nicknameText.Dispose();
-        _uidText.Dispose();
-        _levelText.Dispose();
-        _hasLevel.Dispose();
-        _asOfText.Dispose();
-        _playerIdLine.Dispose();
-        _levelBadgeText.Dispose();
-        _fullAtLine.Dispose();
-        _asOfLine.Dispose();
-        _sanityIconKey.Dispose();
 
         Refresh.Dispose();
         SignIn.Dispose();
@@ -704,6 +583,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         if (_isSample) return;
 
         _loadTrigger.InvokeCommand(Refresh).DisposeWith(disposables);
+        Refresh.CanExecute
+            .Where(static canExecute => canExecute)
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(_ => TryLoadPending())
+            .DisposeWith(disposables);
 
         _account.User
             .CombineLatest(_selection.Current, static (user, game) => (user, game))
@@ -718,37 +602,40 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private void OnContextChanged(UserInfo? user, Game? game)
     {
         var appCode = game?.AppCode;
-        var hasSession = user?.IsSignedIn == true;
-        var theme = game?.Theme ?? ThemeForAppCode(appCode);
+        var userId = user?.IsSignedIn == true ? user.UserId : null;
+        var theme = ThemeForAppCode(appCode) ?? game?.Theme;
         // 看板是按业务游戏开放的能力，不能依赖远程目录是否带有 theme 字段。
         // 目录缓存或旧版本目录缺少主题时，仍应让明日方舟和终末地显示看板入口。
         var supported = SupportsDashboard(appCode, theme);
         var themeChanged = CurrentTheme != theme;
 
         var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) &&
-                          hasSession == _hasSession &&
+                          string.Equals(userId, _userId, StringComparison.Ordinal) &&
                           !themeChanged;
         if (sameContext && IsAvailable == supported) return;
 
         _appCode = appCode;
-        _hasSession = hasSession;
+        _userId = userId;
+        _contextVersion++;
+        _loadPending = false;
         CurrentTheme = theme;
         _nextPollAt = null;
         _lastResponse = null;
-        _canLoad.OnNext(hasSession && supported && !string.IsNullOrEmpty(appCode));
+        var canLoad = userId is not null && supported && !string.IsNullOrEmpty(appCode);
+        _canLoad.OnNext(canLoad);
 
         Snapshot = null;
 
         IsAvailable = supported;
 
-        if (!supported || !hasSession || string.IsNullOrEmpty(appCode))
+        if (!canLoad)
         {
             State = DashboardPanelState.SignedOut;
             return;
         }
 
         State = DashboardPanelState.Loading;
-        _loadTrigger.OnNext(RxVoid.Default);
+        RequestLoad();
     }
 
     private static bool SupportsDashboard(string? appCode, GameTheme? theme) =>
@@ -770,6 +657,20 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         if (_isSample || _nextPollAt is not { } due || now < due) return;
 
         _nextPollAt = null;
+        RequestLoad();
+    }
+
+    private void RequestLoad()
+    {
+        _loadPending = true;
+        TryLoadPending();
+    }
+
+    private void TryLoadPending()
+    {
+        if (!_loadPending || !((ICommand)Refresh).CanExecute(null)) return;
+
+        _loadPending = false;
         _loadTrigger.OnNext(RxVoid.Default);
     }
 
@@ -785,10 +686,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     private async Task<DashboardLoadResult> FetchAsync(CancellationToken cancellationToken)
     {
+        var version = _contextVersion;
         var appCode = _appCode;
-        if (!_hasSession || string.IsNullOrEmpty(appCode))
+        if (_userId is null || string.IsNullOrEmpty(appCode))
         {
-            return new DashboardLoadResult { Skipped = true };
+            return new DashboardLoadResult { ContextVersion = version, Skipped = true };
         }
 
         try
@@ -797,37 +699,34 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
                 .LoadDashboardAsync(appCode, null, cancellationToken)
                 .ConfigureAwait(false);
 
-            return new DashboardLoadResult { Response = response };
+            cancellationToken.ThrowIfCancellationRequested();
+            return new DashboardLoadResult { ContextVersion = version, Response = response };
         }
         catch (OperationCanceledException)
         {
-            return new DashboardLoadResult { Skipped = true };
+            return new DashboardLoadResult { ContextVersion = version, Skipped = true };
         }
         catch (Exception ex)
         {
-            return new DashboardLoadResult { Error = ex };
+            return new DashboardLoadResult { ContextVersion = version, Error = ex };
         }
     }
 
     private void ApplyResult(DashboardLoadResult result)
     {
-        if (result.Skipped)
-        {
-            if (!_hasSession) State = DashboardPanelState.SignedOut;
-            return;
-        }
+        // 切换游戏或账号后，旧请求即使晚到也不能覆盖当前角色。
+        if (result.ContextVersion != _contextVersion || result.Skipped) return;
 
         _nextPollAt = result.At + result.PollInterval;
 
-        if (result.Error is not null)
+        // 内容服务用 null 表示请求失败，只有成功返回的空看板才表示没有角色。
+        if (result.Error is not null || result.Response is not { } response)
         {
-
             State = Snapshot is null ? DashboardPanelState.Failed : DashboardPanelState.Stale;
             return;
         }
 
-        var response = result.Response;
-        if (response is null || !response.HasDashboard)
+        if (!response.HasDashboard)
         {
             _lastResponse = null;
             Snapshot = null;
@@ -845,7 +744,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     {
         if (response.BeyondKanban is { } beyond)
         {
-            var snapshot = new DashboardSnapshot
+            return new DashboardSnapshot
             {
                 BizCode = KanbanBizCodes.Beyond,
                 Nickname = beyond.Nickname,
@@ -853,13 +752,22 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
                 RoleId = beyond.RoleId,
                 Ap = beyond.Ap,
                 FetchedAt = at,
+                Daily = DashboardStatViewModel.Pair(
+                    "IconArtDashEfDaily", Strings.DailyActivity,
+                    beyond.DailyTask?.Activity, beyond.DailyTask?.CompleteCount),
+                Weekly = DashboardStatViewModel.Pair(
+                    "IconArtDashEfWeekly", Strings.WeeklyAffairs,
+                    beyond.WeeklyTask?.Current, beyond.WeeklyTask?.Max),
+                Protocol = DashboardStatViewModel.Pair(
+                    "IconArtDashEfProtocol", Strings.BattlePassLevel, beyond.BattlePassLevel),
+                Authority = DashboardStatViewModel.Pair(
+                    "IconArtDashEfAuthority", Strings.PermissionLevel, beyond.Level),
             };
-
-            return snapshot with { Stats = BuildEndfieldStats(beyond) };
         }
 
         var ark = response.ArkKanban;
-        var arkSnapshot = new DashboardSnapshot
+        var play = ark?.ExtendGamePlayInfo;
+        return new DashboardSnapshot
         {
             BizCode = KanbanBizCodes.Arknights,
             Nickname = ark?.Nickname,
@@ -868,76 +776,24 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             Level = ark?.Level,
             Ap = ark?.Ap,
             FetchedAt = at,
+            Daily = DashboardStatViewModel.Pair("IconArtDashAkDaily", Strings.DailyMission, ark?.TaskInfo?.Daily),
+            Weekly = DashboardStatViewModel.Pair("IconArtDashAkWeekly", Strings.WeeklyMission, ark?.TaskInfo?.Weekly),
+            Recruit = DashboardStatViewModel.Pair("IconArtDashAkRecruit", Strings.PublicRecruitment, play?.Recruit),
+            Security = DashboardStatViewModel.Pair("IconArtDashAkSecurity", Strings.SecurityStation, play?.Tower),
+            Annihilation = DashboardStatViewModel.Pair(
+                "IconArtDashAkAnnihilation", Strings.AnnihilationOperation, play?.Campaign),
+            ThemeSong = DashboardStatViewModel.Text(
+                "IconArtDashAkThemeSong", Strings.MainThemeProgress, play?.MainStageProgress),
         };
-
-        return arkSnapshot with { Stats = BuildArknightsStats(ark) };
     }
-
-    private IReadOnlyList<DashboardStatViewModel> BuildEndfieldStats(BeyondKanban kanban) =>
-    [
-        DashboardStatViewModel.Pair(
-            "IconEndfieldTaskDaily",
-            Strings.DailyActivity,
-            kanban.DailyTask?.Activity,
-            kanban.DailyTask?.CompleteCount,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconEndfieldTaskProtocol",
-            Strings.BattlePassLevel,
-            kanban.BattlePassLevel,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconEndfieldTaskWeekly",
-            Strings.WeeklyAffairs,
-            kanban.WeeklyTask?.Current,
-            kanban.WeeklyTask?.Max,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconEndfieldTaskAuthority",
-            Strings.PermissionLevel,
-            kanban.Level,
-            AccentBrushKey),
-    ];
-
-    private IReadOnlyList<DashboardStatViewModel> BuildArknightsStats(ArkKanban? kanban) =>
-    [
-        DashboardStatViewModel.Pair(
-            "IconArknightsStatDailyMission",
-            Strings.DailyMission,
-            kanban?.TaskInfo?.Daily,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconArknightsStatRecruitment",
-            Strings.PublicRecruitment,
-            kanban?.ExtendGamePlayInfo?.Recruit,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconArknightsStatSecurityStation",
-            Strings.SecurityStation,
-            kanban?.ExtendGamePlayInfo?.Tower,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconArtArknightsStatWeeklyMission",
-            Strings.WeeklyMission,
-            kanban?.TaskInfo?.Weekly,
-            AccentBrushKey),
-        DashboardStatViewModel.Pair(
-            "IconArknightsStatAnnihilation",
-            Strings.AnnihilationOperation,
-            kanban?.ExtendGamePlayInfo?.Campaign,
-            AccentBrushKey),
-        DashboardStatViewModel.Text(
-            "IconArknightsStatThemeSong",
-            Strings.MainThemeProgress,
-            kanban?.ExtendGamePlayInfo?.MainStageProgress,
-            AccentBrushKey),
-    ];
 
     private RxVoid RequestSignIn()
     {
         _dialogs?.Show(AppDialog.Login);
         return RxVoid.Default;
     }
+
+    internal void NotifyUidCopied() => _toasts?.Show(Strings.Copied, ToastKind.Success);
 
     private void OnUnexpected(Exception error) =>
         System.Diagnostics.Trace.WriteLine($"[dashboard] {error}");
@@ -948,17 +804,13 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     {
         var now = DateTimeOffset.Now;
         IsAvailable = true;
-        _hasSession = sample != DashboardSample.SignedOut;
-        _appCode = "endfield";
         CurrentTheme = sample is DashboardSample.Arknights or DashboardSample.Stale
             ? GameTheme.Arknights
             : GameTheme.Endfield;
-        _canLoad.OnNext(_hasSession);
 
         switch (sample)
         {
             case DashboardSample.SignedOut:
-                _hasSession = false;
                 State = DashboardPanelState.SignedOut;
                 break;
 
@@ -1056,7 +908,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             {
                 Recruit = new CurMax { Current = 2, Max = 4 },
                 Campaign = new CurMax { Current = 1, Max = 1 },
-
+                Tower = new CurMax { Current = 1, Max = 4 },
+                MainStageProgress = "15-8",
             },
         },
     };
