@@ -93,6 +93,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
         _subscriptions.Add(selection.Current.Subscribe(OnSelectionChanged));
         _subscriptions.Add(_registry.Installed.Subscribe(OnRegistryChanged));
+        if (_localization is not null) _subscriptions.Add(_localization.LanguageChanged.Subscribe(_ => PublishPresentation()));
         if (_catalog is not null) _subscriptions.Add(_catalog.Games.Subscribe(_ => PublishPresentation()));
         if (_account is not null) _subscriptions.Add(_account.User.Subscribe(_ => PublishPresentation()));
 
