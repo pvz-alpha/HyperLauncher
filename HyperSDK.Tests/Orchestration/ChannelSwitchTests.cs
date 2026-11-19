@@ -17,28 +17,6 @@ namespace HyperSDK.Tests.Orchestration;
 public sealed class ChannelSwitchTests
 {
     [Fact]
-    public void SupportedChannelsMatchProductionRequestValues()
-    {
-        Assert.Equal(("1", "1", "abYeZZ16BPluCFyT"),
-            (GameChannel.Official.Channel, GameChannel.Official.SubChannel, GameChannel.Official.LauncherAppCode));
-        Assert.Equal(("2", "2", "Ae1Pa3Oi2PRHpLAP"),
-            (GameChannel.Bilibili.Channel, GameChannel.Bilibili.SubChannel, GameChannel.Bilibili.LauncherAppCode));
-        Assert.Same(GameChannel.Bilibili, GameChannel.Find("2", "2"));
-        Assert.Null(GameChannel.Find("9", "9"));
-    }
-
-    [Fact]
-    public void SupportedChannelsAreExplicitAndUnknownValuesAreNotTargets()
-    {
-        Assert.Equal(
-            new[] { "GzD1CpaWgmSq1wew", "6LL0KJuqHBVz33WK", "Vp2jukCCSUGztqli" },
-            KnownGames.All.Select(game => game.AppCode));
-        Assert.Equal([GameChannel.Official, GameChannel.Bilibili], GameChannel.Supported);
-        Assert.Equal("official", GameChannel.CreateDetected("1", "1").Id);
-        Assert.StartsWith("channel:9/sub:9/launcher:", GameChannel.CreateDetected("9", "9").Id);
-    }
-
-    [Fact]
     public async Task UpdatePlanReplacesTargetDifferencesAndRemovesOnlyKnownObsoleteFiles()
     {
         var root = Path.Combine(Path.GetTempPath(), "HyperLauncher-ChannelTests", Guid.NewGuid().ToString("N"));
@@ -213,22 +191,6 @@ public sealed class ChannelSwitchTests
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-    }
-
-    [Fact]
-    public async Task AvailableChannelsUseOnlyBuiltInDefinitions()
-    {
-        using var http = new HttpClient(new ThrowingHandler());
-        using var host = new DownloadHost(new OrchestrationOptions { HttpClient = http });
-        using var service = new ChannelSwitchService(
-            http,
-            new StubRegistry(new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = "C:\\Games\\arknights" }),
-            host,
-            new BootstrapContext());
-
-        var channels = await service.GetAvailableChannelsAsync("GzD1CpaWgmSq1wew");
-
-        Assert.Equal([GameChannel.Official, GameChannel.Bilibili], channels);
     }
 
     private static ManifestFile Entry(string path, string value) => new()

@@ -259,7 +259,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
     {
         lock (_liveGate)
         {
-            if (_closed) throw new ObjectDisposedException(nameof(EngineFileDownloader));
+            ObjectDisposedException.ThrowIf(_closed, this);
             _live.Add(engine);
         }
     }

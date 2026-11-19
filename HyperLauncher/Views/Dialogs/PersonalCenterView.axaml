@@ -39,6 +39,15 @@
           <TextBlock Classes="dialog-hint" MinHeight="64" Text="{Binding NoCharacterText}" />
         </Border>
 
+        <Border Classes="dialog-row" IsVisible="{Binding ShowCharacterLoadError}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinHeight="64">
+            <TextBlock Classes="dialog-hint" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="{Binding CharacterLoadErrorText}" />
+            <Button Grid.Column="1" Classes="dialog-secondary" VerticalAlignment="Center"
+                    Command="{Binding RetryCharacterLoad}" Content="{Binding RetryLabel}" />
+          </Grid>
+        </Border>
+
         <Border Classes="dialog-row" IsVisible="{Binding HasDefaultCharacter}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
             <Border Grid.Column="0" Classes="dialog-avatar">

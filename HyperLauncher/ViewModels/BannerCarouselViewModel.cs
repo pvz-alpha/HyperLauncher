@@ -238,7 +238,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
 
         foreach (var slide in Slides)
         {
-            _ = slide.LoadImageAsync(cts.Token, OnSlideImageLoaded);
+            _ = slide.LoadImageAsync(OnSlideImageLoaded, cts.Token);
         }
     }
 
@@ -410,8 +410,8 @@ public sealed class BannerSlide : ReactiveObject
     }
 
     internal async Task LoadImageAsync(
-        CancellationToken cancellationToken,
-        Action<BannerSlide> onLoaded)
+        Action<BannerSlide> onLoaded,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onLoaded);
 

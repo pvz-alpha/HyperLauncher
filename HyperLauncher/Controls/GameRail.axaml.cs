@@ -28,7 +28,7 @@ public partial class GameRail : UserControl
         InitializeComponent();
 
         _viewModel = AppHost.Get<GameRailViewModel>();
-        Root.DataContext = _viewModel;
+        DataContext = _viewModel;
 
         _reorder = new ReorderGesture(
             surface: TileSurface,
@@ -39,7 +39,8 @@ public partial class GameRail : UserControl
             move: _viewModel.Move,
             commit: () => _viewModel.PersistOrder.Execute().Subscribe(),
             click: OpenGameAt,
-            scroll: () => TileScroll);
+            scroll: () => TileScroll,
+            useMouseDistance: true);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -89,6 +90,7 @@ internal sealed class ReorderGesture
 {
 
     private const double DragSlop = 10;
+    private const double RailMouseDragDistance = 8;
 
     private static readonly TimeSpan HoldDelay = TimeSpan.FromMilliseconds(200);
 
@@ -104,6 +106,7 @@ internal sealed class ReorderGesture
     private readonly Action _commit;
     private readonly Action<int> _click;
     private readonly Func<ScrollViewer?> _scroll;
+    private readonly bool _useMouseDistance;
 
     private readonly DispatcherTimer _hold;
     private readonly DispatcherTimer _autoScroll;
@@ -129,7 +132,8 @@ internal sealed class ReorderGesture
         Action<int, int> move,
         Action commit,
         Action<int> click,
-        Func<ScrollViewer?> scroll)
+        Func<ScrollViewer?> scroll,
+        bool useMouseDistance = false)
     {
         _surface = surface;
         _orientation = orientation;
@@ -140,6 +144,7 @@ internal sealed class ReorderGesture
         _commit = commit;
         _click = click;
         _scroll = scroll;
+        _useMouseDistance = useMouseDistance;
 
         _hold = new DispatcherTimer { Interval = HoldDelay };
         _hold.Tick += (_, _) => Arm();
@@ -191,7 +196,8 @@ internal sealed class ReorderGesture
         _fromIndex = index;
         _origin = e.GetPosition(_surface);
         _current = _origin;
-        _hold.Start();
+        if (!_useMouseDistance || e.Pointer.Type != PointerType.Mouse)
+            _hold.Start();
 
         e.Handled = true;
     }
@@ -205,7 +211,10 @@ internal sealed class ReorderGesture
         if (!_armed)
         {
             var travel = _current - _origin;
-            if (Math.Abs(travel.X) + Math.Abs(travel.Y) < DragSlop) return;
+            var withinSlop = _useMouseDistance && e.Pointer.Type == PointerType.Mouse
+                ? (travel.X * travel.X) + (travel.Y * travel.Y) < RailMouseDragDistance * RailMouseDragDistance
+                : Math.Abs(travel.X) + Math.Abs(travel.Y) < DragSlop;
+            if (withinSlop) return;
             Arm();
         }
 
@@ -271,7 +280,7 @@ internal sealed class ReorderGesture
     {
         if (_dragged is null) return;
 
-        var travel = _current - _origin;
+        var travel = DragOffset(_dragged);
         _dragged.RenderTransform = Lift(travel.X, travel.Y);
 
         _insertIndex = InsertionIndexAt(_current);
@@ -291,7 +300,7 @@ internal sealed class ReorderGesture
         var insert = _insertIndex < 0 ? from : _insertIndex;
         var to = insert > from ? insert - 1 : insert;
 
-        var landedFrom = OriginIn(dragged, _surface) + (_current - _origin);
+        var landedFrom = OriginIn(dragged, _surface) + DragOffset(dragged);
 
         ClearLift(dragged);
         _indicator(null);
@@ -321,6 +330,17 @@ internal sealed class ReorderGesture
         _indicator(null);
 
         ResetState();
+    }
+
+    private Vector DragOffset(Control container)
+    {
+        var dx = _current.X - _origin.X;
+        var dy = _current.Y - _origin.Y;
+        if (_orientation == Orientation.Horizontal) return new Vector(dx, dy);
+
+        var top = OriginIn(container, _surface).Y;
+        var limit = Math.Max(0, _surface.Bounds.Height - container.Bounds.Height);
+        return new Vector(0, Math.Clamp(top + dy, 0, limit) - top);
     }
 
     private void ResetState()
@@ -476,7 +496,7 @@ internal sealed class ReorderGesture
         ITransform? RenderTransform,
         int ZIndex);
 
-    private static ITransform Lift(double dx, double dy)
+    private static TransformOperations Lift(double dx, double dy)
     {
         var builder = TransformOperations.CreateBuilder(2);
         builder.AppendTranslate(dx, dy);

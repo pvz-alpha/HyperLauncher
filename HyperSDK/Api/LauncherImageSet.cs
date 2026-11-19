@@ -92,7 +92,7 @@ public sealed record LauncherImageSet
         return uri.Scheme is "http" or "https" ? uri : null;
     }
 
-    private static IReadOnlyList<Uri> Collect<T>(IReadOnlyList<T> items, Func<T, string?> selector)
+    private static List<Uri> Collect<T>(IReadOnlyList<T> items, Func<T, string?> selector)
     {
         if (items.Count == 0) return [];
 
@@ -105,7 +105,7 @@ public sealed record LauncherImageSet
         return uris;
     }
 
-    private static IReadOnlyList<Uri> CollectSidebar(IReadOnlyList<SidebarItem> items)
+    private static List<Uri> CollectSidebar(IReadOnlyList<SidebarItem> items)
     {
         if (items.Count == 0) return [];
 

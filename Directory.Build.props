@@ -2,9 +2,7 @@
 
   <PropertyGroup Label="Platform">
     <TargetFramework>net11.0</TargetFramework>
-	<LangVersion>preview</LangVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-	<EnablePreviewFeatures>true</EnablePreviewFeatures>
     <Platforms>x64</Platforms>
 
     <!-- 始终按指定 RID 还原，确保 AOT 构建拥有运行时图。 -->
@@ -12,7 +10,6 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Language">
-    <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AnalysisLevel>latest</AnalysisLevel>

@@ -80,7 +80,8 @@ public static class ArchiveExtractor
         DurableFile.EnsureDirectory(root);
 
         await using var stream = new MultiVolumeReadStream(volumePaths);
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true, DurableFile.Utf8NoBom);
+        using var archive = await ZipArchive.CreateAsync(
+            stream, ZipArchiveMode.Read, leaveOpen: true, DurableFile.Utf8NoBom, ct).ConfigureAwait(false);
         var rejected = new List<RejectedEntry>();
         var ancestorCache = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var totalBytes = archive.Entries.Sum(static entry => entry.Length);
@@ -116,11 +117,9 @@ public static class ArchiveExtractor
                 var temporary = target + ".extracting-" + Guid.NewGuid().ToString("N");
                 try
                 {
-                    Stream source;
-                    if (password is null)
-                        source = entry.Open();
-                    else
-                        source = await entry.OpenAsync(password.AsSpan(), ct).ConfigureAwait(false);
+                    var source = password is null
+                        ? await entry.OpenAsync(ct).ConfigureAwait(false)
+                        : await entry.OpenAsync(password.AsSpan(), ct).ConfigureAwait(false);
 
                     await using (source)
                     await using (var output = DurableFile.CreateWrite(temporary))

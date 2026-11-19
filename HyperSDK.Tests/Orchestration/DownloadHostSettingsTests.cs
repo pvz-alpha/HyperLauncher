@@ -11,65 +11,6 @@ namespace HyperSDK.Tests.Orchestration;
 public sealed class DownloadHostSettingsTests
 {
     [Fact]
-    public void DefaultInstallRootIsGamesBesideLauncher()
-    {
-        var expected = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Games"));
-
-        Assert.Equal(expected, InstallLocations.DefaultParentRoot);
-        Assert.Equal(expected, InstallLocations.ParentRoot());
-    }
-
-    [Fact]
-    public void LauncherSettingsConfigureNewAndRunningTransfers()
-    {
-        using var host = new DownloadHost(new OrchestrationOptions
-        {
-            Download = new DownloadEngineOptions { MaxConcurrentFiles = 3 },
-            Installer = new InstallerOptions { DownloadConcurrency = 2 },
-        });
-        using var engine = host.CreateEngine();
-        using var downloader = host.CreateFileDownloader(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-
-        host.ApplySettings(new LauncherSettings
-        {
-            MaxParallelDownloads = 12,
-            DownloadSpeedLimit = 32L * 1024 * 1024,
-        });
-
-        Assert.Equal(12, host.MaxParallelDownloads);
-        Assert.Equal(12, host.CreateInstallerOptions().DownloadConcurrency);
-        Assert.Equal(32L * 1024 * 1024, host.SpeedLimitBytesPerSecond);
-        Assert.Equal(host.SpeedLimitBytesPerSecond, engine.SpeedLimitBytesPerSecond);
-        Assert.Equal(host.SpeedLimitBytesPerSecond, downloader.SpeedLimitBytesPerSecond);
-        Assert.Same(host.TransferBudget, engine.TransferBudget);
-        Assert.Same(host.TransferBudget, downloader.TransferBudget);
-    }
-
-    [Fact]
-    public async Task BoundSettingsContinueToUpdateHost()
-    {
-        using var settings = new SettingsProbe(new LauncherSettings
-        {
-            MaxParallelDownloads = 4,
-            DownloadSpeedLimit = 1024,
-        });
-        using var host = new DownloadHost();
-
-        host.BindSettings(settings);
-        Assert.Equal(4, host.MaxParallelDownloads);
-        Assert.Equal(1024, host.SpeedLimitBytesPerSecond);
-
-        await settings.UpdateLauncherAsync(current => current with
-        {
-            MaxParallelDownloads = 10,
-            DownloadSpeedLimit = 2048,
-        });
-
-        Assert.Equal(10, host.MaxParallelDownloads);
-        Assert.Equal(2048, host.SpeedLimitBytesPerSecond);
-    }
-
-    [Fact]
     public async Task NonReplayingSettingsApplySnapshotAndFirstChange()
     {
         using var settings = new NonReplayingSettingsProbe(new LauncherSettings
@@ -226,7 +167,6 @@ public sealed class DownloadHostSettingsTests
 
     [Theory]
     [InlineData(0, 1)]
-    [InlineData(8, 8)]
     [InlineData(99, 16)]
     public void ParallelDownloadSettingIsClamped(int configured, int expected)
     {

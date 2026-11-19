@@ -88,13 +88,17 @@ public static class PatchFormats
 
     public static PatchFormat Detect(ReadOnlySpan<byte> head)
     {
-        foreach (var (magic, format) in Signatures)
+        signature: foreach (var (magic, format) in Signatures)
         {
             if (head.Length < magic.Length) continue;
 
-            var match = true;
-            for (var i = 0; i < magic.Length && match; i++) match = head[i] == (byte)magic[i];
-            if (match) return format;
+            for (var i = 0; i < magic.Length; i++)
+            {
+                if (head[i] != (byte)magic[i])
+                    continue signature;
+            }
+
+            return format;
         }
 
         return PatchFormat.Unknown;

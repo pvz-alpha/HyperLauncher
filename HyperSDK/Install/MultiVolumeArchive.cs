@@ -127,13 +127,4 @@ internal sealed class MultiVolumeReadStream : Stream
         base.Dispose(disposing);
     }
 
-    public override async ValueTask DisposeAsync()
-    {
-        foreach (var part in _parts)
-        {
-            if (part is not null) await part.DisposeAsync().ConfigureAwait(false);
-        }
-
-        GC.SuppressFinalize(this);
-    }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Text.Json.Serialization;
 
@@ -35,9 +36,6 @@ public sealed class LauncherApiException : Exception
 
     public const int TransportFailureCode = 10001;
 
-    private static readonly IReadOnlyDictionary<string, string> NoMetadata =
-        new Dictionary<string, string>(0);
-
     private LauncherApiException(
         int code,
         string reason,
@@ -51,7 +49,7 @@ public sealed class LauncherApiException : Exception
         Code = code;
         Reason = reason;
         StatusCode = statusCode;
-        Metadata = metadata ?? NoMetadata;
+        Metadata = metadata ?? FrozenDictionary<string, string>.Empty;
         IsTransient = isTransient;
     }
 
@@ -88,10 +86,10 @@ public sealed class LauncherApiException : Exception
             inner: null);
     }
 
-    public static LauncherApiException Transport(string endpoint, Exception inner) =>
+    public static LauncherApiException Transport(string endpoint, Exception? inner) =>
         new(TransportFailureCode,
             ApiErrorReasons.Transport,
-            $"{endpoint} could not be reached: {inner.Message}",
+            inner is null ? $"{endpoint} could not be reached." : $"{endpoint} could not be reached: {inner.Message}",
             statusCode: null,
             metadata: null,
             isTransient: true,

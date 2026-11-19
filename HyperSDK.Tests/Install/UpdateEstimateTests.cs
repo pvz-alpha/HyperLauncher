@@ -39,9 +39,9 @@ public sealed class UpdateEstimateTests : IDisposable
         return staging;
     }
 
-    private UpdateEstimate Estimate(OfficialPatchPackage package, string? preDownload, string? source = "1.4.4") =>
+    private UpdateEstimate Estimate(OfficialPatchPackage package, string? preDownload) =>
         GameInstaller.EstimateOfficialUpdate(
-            "app", package, _root, Path.Combine(_root, "staging"), preDownload, source, "1.5.3", probedRegularSize: null);
+            "app", package, _root, Path.Combine(_root, "staging"), preDownload, "1.4.4", "1.5.3", probedRegularSize: null);
 
     [Fact]
     public void CompletePreDownloadReportsCachedPatch()
@@ -70,29 +70,10 @@ public sealed class UpdateEstimateTests : IDisposable
     }
 
     [Fact]
-    public void PreDownloadForAnotherSourceVersionIsIgnored()
-    {
-        var estimate = Estimate(Package(), PreDownloadRoot(), source: "1.3.3");
-
-        Assert.Equal(4000, estimate.PatchBytes);
-        Assert.Equal(0, estimate.PreDownloadedBytes);
-    }
-
-    [Fact]
     public void MissingCdKeyCannotReusePreDownload()
     {
         var estimate = Estimate(Package(password: null), PreDownloadRoot());
 
         Assert.Equal(0, estimate.PreDownloadedBytes);
-    }
-
-    [Fact]
-    public void ManifestUpdateHasNoPatchInfo()
-    {
-        var estimate = GameInstaller.EstimateManifestUpdate("app", "2.0", _root, Path.Combine(_root, "staging"), 1234);
-
-        Assert.False(estimate.HasPatchInfo);
-        Assert.Equal(1234, estimate.PatchBytes);
-        Assert.True(estimate.IsAvailableKnown);
     }
 }

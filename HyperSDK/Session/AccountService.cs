@@ -132,7 +132,8 @@ public sealed class AccountService : IAccountService, IDisposable
 
         var expired = await CheckExpirationAsync(session, cancellationToken).ConfigureAwait(false);
 
-        await _gate.WaitAsync().ConfigureAwait(false);
+        // 即使请求方已取消，也要释放校验占位并处理服务端已确认的过期结果。
+        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (ReferenceEquals(_validatingSession, session))

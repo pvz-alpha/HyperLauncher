@@ -77,7 +77,7 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
             (desired is { Length: > 0 }
                 ? games.FirstOrDefault(g => string.Equals(g.AppCode, desired, StringComparison.Ordinal))
                 : null)
-            ?? games.FirstOrDefault();
+            ?? (games.Count > 0 ? games[0] : null);
 
         if (resolved?.AppCode == _current.Value?.AppCode && resolved is not null) return;
 

@@ -271,7 +271,8 @@ public static class ArtworkCache
             var path = await mediaCache
                 .GetAsync(source.AbsoluteUri, MediaCacheKind.Image, cancellationToken)
                 .ConfigureAwait(false);
-            if (path is null) return Reject(key, null);
+            // 网络失败或清理缓存后的未命中仍允许下次请求重试。
+            if (path is null) return null;
 
             await using var stream = new FileStream(
                 path,

@@ -30,7 +30,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
         AvaloniaProperty.RegisterDirect<DashboardPanel, double>(nameof(ProgressReveal), panel => panel.ProgressReveal);
 
     private static readonly IEasing EaseOut = new SplineEasing { X1 = 0, Y1 = 0, X2 = 0.58, Y2 = 1 };
-    private static readonly IEasing EaseInOut = new SplineEasing { X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 };
+    private static readonly SplineEasing EaseInOut = new() { X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 };
     private static readonly TransformOperations ClosedTransform = TransformOperations.Parse("translateY(102px)");
 
     private readonly Transitions _slideTransitions = new()

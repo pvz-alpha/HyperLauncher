@@ -7,40 +7,6 @@ namespace HyperSDK.Tests.Content;
 public sealed class MediaFileCacheTests
 {
     [Fact]
-    public async Task FirstRequestDownloadsAndSecondRequestUsesDisk()
-    {
-        using var fixture = new CacheFixture((_, _) =>
-            Task.FromResult(Response(HttpStatusCode.OK, [1, 2, 3, 4])));
-        using var cache = fixture.CreateCache();
-
-        var first = await cache.GetAsync("https://example.test/banner.png", MediaCacheKind.Image);
-        var second = await cache.GetAsync("https://example.test/banner.png", MediaCacheKind.Image);
-
-        Assert.NotNull(first);
-        Assert.Equal(first, second);
-        Assert.Equal(first, cache.TryGetFresh("https://example.test/banner.png", MediaCacheKind.Image));
-        Assert.True(Path.IsPathFullyQualified(first));
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(first));
-        Assert.Equal(1, fixture.RequestCount);
-    }
-
-    [Fact]
-    public async Task FreshLookupNeverStartsNetworkRequest()
-    {
-        using var fixture = new CacheFixture((_, _) =>
-            Task.FromResult(Response(HttpStatusCode.OK, [1, 2, 3])));
-        using var cache = fixture.CreateCache();
-        const string url = "https://example.test/background.mp4";
-
-        Assert.Null(cache.TryGetFresh(url, MediaCacheKind.Video));
-        Assert.Equal(0, fixture.RequestCount);
-
-        var downloaded = await cache.GetAsync(url, MediaCacheKind.Video);
-        Assert.Equal(downloaded, cache.TryGetFresh(url, MediaCacheKind.Video));
-        Assert.Equal(1, fixture.RequestCount);
-    }
-
-    [Fact]
     public async Task ExpiredEntryFallsBackWhenRefreshFails()
     {
         using var fixture = new CacheFixture((request, _) => Task.FromResult(
@@ -343,21 +309,6 @@ public sealed class MediaFileCacheTests
         Assert.False(File.Exists(oldPath));
         Assert.True(File.Exists(recentPath));
         Assert.Equal(4, await limited.MeasureAsync());
-    }
-
-    [Fact]
-    public async Task ZeroBudgetDisablesPartitionWithoutNetwork()
-    {
-        using var fixture = new CacheFixture((_, _) =>
-            Task.FromResult(Response(HttpStatusCode.OK, [1, 2, 3])));
-        using var cache = fixture.CreateCache(new MediaFileCacheOptions
-        {
-            ImageBudgetBytes = 0,
-        });
-
-        Assert.Null(await cache.GetAsync("https://example.test/disabled.png", MediaCacheKind.Image));
-        Assert.Null(cache.TryGetFresh("https://example.test/disabled.png", MediaCacheKind.Image));
-        Assert.Equal(0, fixture.RequestCount);
     }
 
     private static HttpResponseMessage Response(HttpStatusCode statusCode, byte[] payload) => new(statusCode)

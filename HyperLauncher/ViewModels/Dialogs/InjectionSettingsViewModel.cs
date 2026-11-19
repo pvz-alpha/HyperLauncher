@@ -243,7 +243,7 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
         new(InjectionMethod.ThreadContext, S["gamesetting.injection.method.thread_context"]),
     ];
 
-    private IReadOnlyList<InjectionDllItem> CreateItems(IEnumerable<string>? paths) =>
+    private static InjectionDllItem[] CreateItems(IEnumerable<string>? paths) =>
         (paths ?? [])
             .Select(NormalizeDllPath)
             .Where(path => path is not null)

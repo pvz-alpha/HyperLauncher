@@ -55,7 +55,7 @@ public interface ITokenStore
     Task ClearAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>加载启动器主页内容和账号关联的游戏数据。</summary>
+/// <summary>加载启动器页面内容和账号关联的游戏数据。</summary>
 public interface IContentService
 {
 
@@ -74,14 +74,21 @@ public interface IContentService
     /// <summary>加载指定 AppCode 的主页内容。</summary>
     Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default);
 
+    /// <summary>批量加载全部游戏页专用背景和封面，结果带有游戏身份。</summary>
+    Task<IReadOnlyList<GameImageEntry>> LoadGameImagesAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default);
+
     /// <summary>加载指定游戏和角色的角色看板。</summary>
     Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,
         GameAccount? account = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>加载指定游戏下的账号角色列表。</summary>
-    Task<IReadOnlyList<GameAccount>> LoadGameAccountsAsync(
+    /// <summary>加载指定游戏下的账号角色列表；请求失败时返回 <see langword="null"/>。</summary>
+    Task<IReadOnlyList<GameAccount>?> LoadGameAccountsAsync(
         string appCode,
         CancellationToken cancellationToken = default);
 }

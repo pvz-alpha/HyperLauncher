@@ -111,7 +111,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
         this.RaisePropertyChanged(nameof(ShowTabStrip));
     }
 
-    private List<NoticeItem> BuildRows(AnnouncementTab tab)
+    private static List<NoticeItem> BuildRows(AnnouncementTab tab)
     {
         var culture = CultureInfo.CurrentCulture;
         var rows = new List<NoticeItem>(tab.AnnouncementsOrEmpty.Count);

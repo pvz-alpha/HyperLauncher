@@ -241,7 +241,7 @@ public static class ResumeStore
 
     internal static string Describe(PartialFileState state) =>
         new StringBuilder()
-            .Append("v").Append(state.Version)
+            .Append('v').Append(state.Version)
             .Append(" size=").Append(state.Size)
             .Append(" clean=").Append(state.CleanStop)
             .Append(" validator=").Append(state.Validator ?? "(none)")

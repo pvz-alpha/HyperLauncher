@@ -71,6 +71,24 @@ public sealed class ContentService : IContentService, IDisposable
         return await FetchAsync(appCode, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<GameImageEntry>> LoadGameImagesAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _api.GetGameImagesAsync(appCodes, language, cacheMode, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (LauncherApiException ex)
+        {
+            Trace.WriteLine($"[content] all-games artwork unavailable ({Describe(ex)}).");
+            return [];
+        }
+    }
+
     public async Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,
         GameAccount? account = null,
@@ -102,7 +120,7 @@ public sealed class ContentService : IContentService, IDisposable
         }
     }
 
-    public async Task<IReadOnlyList<GameAccount>> LoadGameAccountsAsync(
+    public async Task<IReadOnlyList<GameAccount>?> LoadGameAccountsAsync(
         string appCode,
         CancellationToken cancellationToken = default)
     {
@@ -112,15 +130,15 @@ public sealed class ContentService : IContentService, IDisposable
         {
             return await _api.GetGameAccountListAsync(appCode, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return [];
+            throw;
         }
         catch (Exception ex)
         {
 
             Trace.WriteLine($"[content] role list unavailable for {appCode} ({Describe(ex)}).");
-            return [];
+            return null;
         }
     }
 

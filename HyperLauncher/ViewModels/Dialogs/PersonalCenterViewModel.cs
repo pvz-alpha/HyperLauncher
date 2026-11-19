@@ -25,8 +25,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     private readonly IDialogPlatform _platform;
 
     private UserInfo? _user;
-    private BoundCharacter? _defaultCharacter;
-    private bool _isLoadingCharacter;
+    private CharacterLoadState _characterState = new CharacterLoadState.Idle();
     private CancellationTokenSource? _characterLoad;
     private int _characterGeneration;
     private string? _requestedAppCode;
@@ -53,6 +52,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         SignOut = ReactiveCommand.CreateFromTask(SignOutAsync);
         SignIn = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.Login));
         OpenAccountCentre = ReactiveCommand.Create(() => _platform.OpenUrl(AccountCentreUri));
+        RetryCharacterLoad = ReactiveCommand.Create(() => BeginCharacterLoad(_selection.CurrentGame, force: true));
     }
 
     public PersonalCenterViewModel()
@@ -93,30 +93,23 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public string NoCharacterText => S["dashboard.no_character_found_notice"];
 
-    public BoundCharacter? DefaultCharacter
+    public string CharacterLoadErrorText => S["dashboard.load_failed"];
+
+    public string RetryLabel => S["common.retry"];
+
+    public BoundCharacter? DefaultCharacter => _characterState switch
     {
-        get => _defaultCharacter;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _defaultCharacter, value);
-            this.RaisePropertyChanged(nameof(HasDefaultCharacter));
-            this.RaisePropertyChanged(nameof(ShowNoCharacter));
-        }
-    }
+        CharacterLoadState.Loaded(var character) => character,
+        CharacterLoadState.Idle or CharacterLoadState.Loading or CharacterLoadState.Empty or CharacterLoadState.Failed => null,
+    };
 
-    public bool HasDefaultCharacter => DefaultCharacter is not null;
+    public bool HasDefaultCharacter => _characterState is CharacterLoadState.Loaded;
 
-    public bool IsLoadingCharacter
-    {
-        get => _isLoadingCharacter;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isLoadingCharacter, value);
-            this.RaisePropertyChanged(nameof(ShowNoCharacter));
-        }
-    }
+    public bool IsLoadingCharacter => _characterState is CharacterLoadState.Loading;
 
-    public bool ShowNoCharacter => IsSignedIn && !IsLoadingCharacter && !HasDefaultCharacter;
+    public bool ShowNoCharacter => _characterState is CharacterLoadState.Empty;
+
+    public bool ShowCharacterLoadError => _characterState is CharacterLoadState.Failed;
 
     public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");
 
@@ -128,17 +121,25 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> RetryCharacterLoad { get; }
+
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
         CopyCharacterUid.ThrownExceptions,
         SignOut.ThrownExceptions,
         SignIn.ThrownExceptions,
         OpenAccountCentre.ThrownExceptions,
+        RetryCharacterLoad.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
     {
-        new ActionDisposable(CancelCharacterLoad).DisposeWith(disposables);
+        new ActionDisposable(() =>
+        {
+            CancelCharacterLoad();
+            _requestedAppCode = null;
+            _requestedUserId = null;
+        }).DisposeWith(disposables);
 
         _account.User
             .ObserveOn(AvaloniaScheduler.Instance)
@@ -180,20 +181,17 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         _requestedAppCode = appCode;
         _requestedUserId = userId;
         CancelCharacterLoad();
-        DefaultCharacter = null;
-        IsLoadingCharacter = false;
 
         if (!IsSignedIn || string.IsNullOrWhiteSpace(appCode))
         {
-            this.RaisePropertyChanged(string.Empty);
+            SetCharacterState(new CharacterLoadState.Idle());
             return;
         }
 
         var generation = Interlocked.Increment(ref _characterGeneration);
         var load = new CancellationTokenSource();
         _characterLoad = load;
-        IsLoadingCharacter = true;
-        this.RaisePropertyChanged(string.Empty);
+        SetCharacterState(new CharacterLoadState.Loading());
         _ = LoadCharacterAsync(game!, appCode, generation, load.Token);
     }
 
@@ -203,6 +201,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         int generation,
         CancellationToken cancellationToken)
     {
+        CharacterLoadState state;
         try
         {
             var dashboardTask = _content.LoadDashboardAsync(
@@ -212,36 +211,39 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
             var accountsTask = _content.LoadGameAccountsAsync(appCode, cancellationToken);
             await Task.WhenAll(dashboardTask, accountsTask).ConfigureAwait(false);
 
-            var character = BuildDefaultCharacter(game, dashboardTask.Result, accountsTask.Result);
-            if (!IsCharacterRequestCurrent(generation, cancellationToken)) return;
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!IsCharacterRequestCurrent(generation, cancellationToken)) return;
-
-                DefaultCharacter = character;
-                IsLoadingCharacter = false;
-                this.RaisePropertyChanged(string.Empty);
-            });
+            var dashboard = await dashboardTask.ConfigureAwait(false);
+            var accounts = await accountsTask.ConfigureAwait(false);
+            var character = BuildDefaultCharacter(game, dashboard, accounts ?? []);
+            state = character is not null
+                ? new CharacterLoadState.Loaded(character)
+                : dashboard is null || accounts is null
+                    ? new CharacterLoadState.Failed()
+                    : new CharacterLoadState.Empty();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            return;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Trace.WriteLine($"[personal-center] character load failed ({ex.GetType().Name}).");
 
-            if (!IsCharacterRequestCurrent(generation, cancellationToken)) return;
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!IsCharacterRequestCurrent(generation, cancellationToken)) return;
-
-                DefaultCharacter = null;
-                IsLoadingCharacter = false;
-                this.RaisePropertyChanged(string.Empty);
-            });
+            state = new CharacterLoadState.Failed();
         }
+
+        if (!IsCharacterRequestCurrent(generation, cancellationToken)) return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (IsCharacterRequestCurrent(generation, cancellationToken))
+                SetCharacterState(state);
+        });
+    }
+
+    private void SetCharacterState(CharacterLoadState state)
+    {
+        _characterState = state;
+        this.RaisePropertyChanged(string.Empty);
     }
 
     private bool IsCharacterRequestCurrent(int generation, CancellationToken cancellationToken) =>
@@ -282,8 +284,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         }
 
         var account = FindAccount(accounts, uid, roleId);
-        if (account is null && string.IsNullOrWhiteSpace(uid))
-            account = accounts.FirstOrDefault();
+        if (account is null && string.IsNullOrWhiteSpace(uid) && accounts.Count > 0)
+            account = accounts[0];
         uid = FirstNonEmpty(uid, account?.Uid);
         nickname = FirstNonEmpty(nickname, account?.Nickname, uid);
         if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(nickname)) return null;
@@ -331,5 +333,14 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     {
         await _account.SignOutAsync().ConfigureAwait(true);
         RequestClose();
+    }
+
+    private closed record CharacterLoadState
+    {
+        public sealed record Idle : CharacterLoadState;
+        public sealed record Loading : CharacterLoadState;
+        public sealed record Loaded(BoundCharacter Character) : CharacterLoadState;
+        public sealed record Empty : CharacterLoadState;
+        public sealed record Failed : CharacterLoadState;
     }
 }

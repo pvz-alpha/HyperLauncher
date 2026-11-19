@@ -324,9 +324,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                 source,
                 preserveFrame,
                 generation,
-                cancellation.Token,
                 predecessor,
-                predecessorCancellation))
+                predecessorCancellation,
+                cancellation.Token))
             {
                 IsBackground = true,
                 Name = "FfmpegVideoSurfaceDecode",
@@ -342,9 +342,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         string? source,
         bool preserveFrame,
         int generation,
-        CancellationToken cancellationToken,
         Thread? predecessor,
-        CancellationTokenSource? predecessorCancellation)
+        CancellationTokenSource? predecessorCancellation,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -576,7 +576,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
                         var waitDeadline = Environment.TickCount64 + 2000;
                         while (generation == Volatile.Read(ref _mediaGeneration) &&
                                !cancellationToken.IsCancellationRequested &&
-                               !_loopGate.Wait(50) &&
+                               !_loopGate.Wait(50, CancellationToken.None) &&
                                Environment.TickCount64 < waitDeadline)
                         {
                         }

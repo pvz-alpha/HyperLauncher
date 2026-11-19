@@ -458,13 +458,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
 
     private static Process? TryOpenRecorded(RunningGameRecord record)
     {
-        Process process;
-        try
-        {
-            process = Process.GetProcessById(record.ProcessId);
-        }
-        catch (ArgumentException) { return null; }
-        catch (InvalidOperationException) { return null; }
+        if (record.ProcessId <= 0 || !Process.TryGetProcessById(record.ProcessId, out var process))
+            return null;
 
         var startedAt = StartTimeOf(process);
         if ((startedAt - record.StartedAt).Duration() > TimeSpan.FromSeconds(2))

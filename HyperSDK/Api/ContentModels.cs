@@ -169,7 +169,7 @@ public sealed record GetUrlConfigResponse
 
 public sealed record GetGameImageResponse
 {
-
+    [JsonPropertyName("appcode")] public string? AppCode { get; init; }
     [JsonPropertyName("bg")] public string? Background { get; init; }
 
     public string? Cover { get; init; }

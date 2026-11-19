@@ -244,7 +244,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                     await LoadArtworkAsync(context.Game, context.Content, context.width, token);
                     return RxVoid.Default;
                 }))
-                .Switch()
+                .SwitchTo()
                 .Subscribe(static _ => { }, static ex => Trace.WriteLine($"[home] artwork: {ex}"))
                 .DisposeWith(disposables);
 
@@ -300,7 +300,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                         return RxVoid.Default;
                     });
                 })
-                .Switch()
+                .SwitchTo()
                 .Subscribe(
                     static _ => { },
                     static ex => Trace.WriteLine($"[home] content: {ex}"))

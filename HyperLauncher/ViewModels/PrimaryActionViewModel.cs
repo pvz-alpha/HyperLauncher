@@ -578,7 +578,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             : localized;
     }
 
-    private IReadOnlyList<ActionMenuEntry> BuildChannelMenu(
+    private List<ActionMenuEntry> BuildChannelMenu(
         MainButtonState state, ChannelSwitchProgress progress)
     {
         var entries = new List<ActionMenuEntry>(2);
@@ -609,7 +609,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(appCode, Report: report));
     }
 
-    private IReadOnlyList<ActionMenuEntry> BuildMenu(MainButtonState state)
+    private List<ActionMenuEntry> BuildMenu(MainButtonState state)
     {
         if (!ActionPolicy.HasMenu(state)) return [];
 

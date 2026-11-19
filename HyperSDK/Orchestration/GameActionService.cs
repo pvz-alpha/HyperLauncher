@@ -867,7 +867,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         PublishPresentation();
     }
 
-    private IProgress<T> ProgressFor<T>(Job job) => new JobProgress<T>(this, job);
+    private JobProgress<T> ProgressFor<T>(Job job) => new(this, job);
 
     private void OnProgress(Job job, DownloadState state)
     {

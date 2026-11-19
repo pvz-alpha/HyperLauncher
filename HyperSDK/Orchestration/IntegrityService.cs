@@ -159,7 +159,7 @@ public sealed class IntegrityService : IIntegrityService
         RepairSize = report.Damaged.Sum(f => f.Size),
     };
 
-    private static IProgress<InstallProgress>? Adapt(IProgress<DownloadState>? progress) =>
+    private static InstallProgressAdapter? Adapt(IProgress<DownloadState>? progress) =>
         progress is null ? null : new InstallProgressAdapter(progress);
 
     private string? ResolveRoot(string appCode)

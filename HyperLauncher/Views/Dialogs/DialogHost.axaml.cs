@@ -67,7 +67,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _localization = Resolve<ILocalizationService>();
     }
 
-    private bool SuppressMotion =>
+    private static bool SuppressMotion =>
         ReducedMotion.IsRequestedByOs || Resolve<ISettingsService>().Launcher.ReduceMotion;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

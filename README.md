@@ -1,6 +1,6 @@
 # HyperLauncher
 
-HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官方 Windows 鹰角游戏启动器项目。项目目标是复现官方启动器的主要交互和业务能力，同时保持原生桌面应用架构，不嵌入网页作为主界面。
+HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windows 鹰角游戏启动器项目。项目目标是复现官方启动器的主要交互和业务能力，同时保持原生桌面应用架构，不嵌入网页作为主界面。
 
 界面与业务行为以对应版本的官方启动器为准。接手还原任务先读 [官方还原工作流](AGENTS.md#0-官方还原工作流)，从官方 Web、原生程序或运行结果找依据，再在实际窗口验证。
 
@@ -52,6 +52,7 @@ HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官�
   本地登录凭据，账号入口和角色看板回到未登录状态，并提示重新登录。网络异常时保留会话。官方 1.6.0 的校验依据
   见 `Temp/findings/R26-account-session-expiry.md`。
 - 设置、消息中心、个人中心、游戏设置、完整性检查、提示消息和单实例运行；个人中心按当前游戏查询默认角色，不展示账号资料；下载并发、限速、沉浸模式、开机启动和关闭到托盘均已接入实际消费者。
+- 个人中心区分成功返回空列表与角色数据加载失败。加载失败可重试，任一接口已提供可用角色时仍显示角色。角色接口的异常诊断只带请求路径和错误码，保护查询凭据。
 - 中文等多语言资源、按游戏切换主题色、接口响应与远程媒体的分层磁盘缓存和离线回退。
 - 终末地与明日方舟角色看板使用当前游戏图标和主题强调色。两款面板按官方 1.6.0 的字段分组展示默认角色、理智、任务和玩法进度，支持复制 UID。刷新失败时保留已有读数并显示数据时间。
 - 密码输入框获得焦点时停用输入法候选，避免中文输入法干扰密码录入。
@@ -84,7 +85,8 @@ HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官�
 
 仓库同时包含 `HyperLauncher.Cli`，它只引用 `HyperSDK`，不启动 Avalonia。命令行入口为 `hyperlauncher`，当前提供
 `list`、`launch`、`install`、`update`、`predownload`、`verify`、`repair` 和 `channel list/select/convert`。
-最终结果可用 `--json` 输出，进度和诊断写入 stderr；退出码遵循 `Temp/handoff/CLI-DESIGN.md` 的 0-8 约定。
+最终结果可用 `--json` 输出，进度和诊断写入 stderr。CLI 使用 System.CommandLine 3.0，退出码遵循
+`Temp/handoff/CLI-DESIGN.md` 的 0-8 约定。成功结果用 C# 15 `union` 限定类型，再单独使用各结果的源生成 JSON 元数据序列化。
 校验、修复、预下载和渠道转换直接复用 SDK 服务；安装与更新通过现有主操作编排器执行并等待后台任务完成。
 当前安装/更新编排器不接受命令行临时安装路径或渠道覆盖，`--path`/`--channel` 会明确报参数错误；请先在启动器中登记或用
 `channel select` 选择已有安装。CLI 的 AOT 发布已在本机执行，真实大文件下载、UAC、跨进程锁竞争和 DLL 注入仍未端到端验证。
@@ -100,21 +102,24 @@ HyperLauncher 是一个使用 C#、.NET 11 Preview 和 Avalonia 实现的非官�
 
 ## 技术栈
 
-- .NET SDK `11.0.100-preview.7.26381.103`，目标框架 `net11.0`
+- 目标框架 `net11.0`，使用目标框架默认的 C# 15。本机已验证 .NET SDK `11.0.100`
 - Windows x64，自包含发布
-- Avalonia `12.1.1`
-- ReactiveUI.Avalonia `12.1.1`（lean 发行线）
-- ReactiveUI `24.1.0`、ReactiveUI.Primitives `7.1.0`
-- FFmpegVideoPlayer.Avalonia `3.0.2`
-- AngleSharp `1.5.0`
-- Microsoft.Extensions.DependencyInjection `10.0.0`
+- Avalonia `12.1.6`
+- ReactiveUI.Avalonia `12.1.7`（lean 发行线）
+- ReactiveUI.Primitives `10.0.0`
+- FFmpeg.AutoGen `9.0.1.1`
+- Microsoft.Extensions.DependencyInjection 和 System.Security.Cryptography.ProtectedData `11.0.0`
+- System.CommandLine `3.0.0`、Microsoft.Windows.CsWin32 `0.3.371` 和 Iced `1.22.0`
+
+个人中心用 C# 15 封闭层次表示加载状态，角色数据由成功状态携带。补丁格式探测用带标签的 `continue` 跳到下一条
+签名。媒体缓存用 .NET 9 的 Span 查找规范扩展名，避免额外字符串。安装器通过 .NET 10 的异步 ZIP API 打开归档和条目。
 
 响应式代码已迁移到 `ReactiveUI.Primitives` 的 lean 类型体系，使用 `RxVoid`、`ISequencer`、`Signal<T>` 和
 `StateSignal<T>`。项目不再直接或间接依赖 `System.Reactive`，也不混用带 `.Reactive` 后缀的兼容发行线。
 
 ## 构建与运行
 
-要求 Windows 10/11 x64 和 `global.json` 指定的 .NET 11 Preview 7 SDK。
+要求 Windows 10/11 x64 和支持 `net11.0` 的 .NET SDK。
 
 ```powershell
 dotnet restore HyperLauncher.slnx
@@ -178,6 +183,9 @@ HyperLauncher\bin\Release\net11.0\win-x64\publish\
 - 游戏设置按钮跟随菜单真实开关状态，在两个连续的 `100ms` 阶段中由三横线变为 X，点击外部或按 Escape 关闭菜单后反向复位。
 - 轮播图和公告共用一个裁剪、圆角与边框容器，中间不再绘制单独分隔线；只有公告或只有轮播时也分别按实际内容显示。
 - 全部游戏页的 `200ms` 入场、`100ms` 退场只作用于内容层，底层深色背景保持不透明；导航重复点击不会反复延长退场计时。
+- 左栏游戏图标垂直居中，打开全部游戏页时高亮目录入口，返回主页恢复游戏高亮。横向游戏网格保留快捷操作和拖动排序。
+- 全部游戏页的卡片按行居中，使用官方 `474 × 474` 国服封面。封面区随卡宽保持 `1:1` 并等比完整显示，游戏名称、行内状态、进度和快捷操作位于封面下方。
+- 全部游戏页按当前语言批量请求官方 `get_game_image`，使用 `get_game_image_rsp.bg`。进入时先读接口缓存再刷新，初始预览首张卡片，悬停后保留最后预览的游戏。专用背景使用共享媒体缓存和 `400ms` 交叉淡化，接口为空或图片加载失败时使用随程序提供的对应游戏目录页背景。
 - 内容服务通过带 `AppCode` 的更新流通知主页，缓存命中后的后台刷新会同步更新背景、热点、轮播和公告，旧游戏内容不会串入当前页面。
 
 ## 远程媒体缓存

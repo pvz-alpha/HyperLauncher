@@ -175,8 +175,15 @@ public sealed class FakeContentService : IContentService
         CancellationToken cancellationToken = default) =>
         Task.FromResult<GetKanbanResponse?>(null);
 
-    public Task<IReadOnlyList<GameAccount>> LoadGameAccountsAsync(string appCode, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<GameAccount>>([]);
+    public Task<IReadOnlyList<GameImageEntry>> LoadGameImagesAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<GameImageEntry>>([]);
+
+    public Task<IReadOnlyList<GameAccount>?> LoadGameAccountsAsync(string appCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<GameAccount>?>([]);
 }
 
 public sealed class FakeGameProcessLauncher : IGameProcessLauncher

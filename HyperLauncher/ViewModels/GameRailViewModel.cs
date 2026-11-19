@@ -66,8 +66,16 @@ public sealed class GameTileViewModel : ReactiveObject
     public GameBadgeKind Badge
     {
         get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
+        private set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(HasTransferState));
+        }
     }
+
+    public bool HasTransferState => Badge is GameBadgeKind.Downloading or GameBadgeKind.Paused or
+        GameBadgeKind.Queued or GameBadgeKind.Error;
 
     public string BadgeLabel
     {
@@ -254,6 +262,13 @@ internal static class GameArtwork
             ? Resolve("HlGameCover" + Suffix(theme) + "ZhCn", $"{folder}/cover-zh-cn.webp", CoverDecodeWidth)
             : null;
 
+    public static Uri? CatalogBackgroundUri(GameTheme? theme) => theme switch
+    {
+        GameTheme.Arknights => new Uri("avares://HyperLauncher/Assets/Games/arknights/catalog-background.webp"),
+        _ when Folder(theme) is { } folder => new Uri($"avares://HyperLauncher/Assets/Games/{folder}/background.webp"),
+        _ => null,
+    };
+
     public static IBrush Accent(GameTheme? theme) => Brush(theme switch
     {
         GameTheme.Endfield => "HlAccentEndfieldBrush",
@@ -302,7 +317,7 @@ internal static class GameArtwork
             ? found as IImage
             : null;
 
-    private static IImage? FromAsset(string relativePath, int decodeWidth)
+    private static Bitmap? FromAsset(string relativePath, int decodeWidth)
     {
         var uri = new Uri("avares://HyperLauncher/Assets/Games/" + relativePath);
 
@@ -700,6 +715,7 @@ public sealed class GameRailViewModel : GameListViewModel
 {
     private readonly INavigationService _navigation;
     private readonly ObservableAsPropertyHelper<bool> _isAllGamesOpen;
+    private readonly ObservableAsPropertyHelper<bool> _useMotion;
 
     public GameRailViewModel(
         IGameCatalogService catalog,
@@ -718,6 +734,12 @@ public sealed class GameRailViewModel : GameListViewModel
             .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(IsAllGamesOpen), initialValue: navigation.CurrentPage == AppPage.AllGames);
 
+        _useMotion = settings.LauncherChanged
+            .Select(static launcher => !Motion.IsReduced(launcher.ReduceMotion))
+            .DistinctUntilChanged()
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .ToProperty(this, nameof(UseMotion), initialValue: !Motion.IsReduced(settings.Launcher.ReduceMotion));
+
         ToggleAllGames = ReactiveCommand.Create(() => _navigation.NavigateTo(
             _navigation.CurrentPage == AppPage.AllGames ? AppPage.GameHome : AppPage.AllGames));
 
@@ -728,6 +750,8 @@ public sealed class GameRailViewModel : GameListViewModel
     }
 
     public bool IsAllGamesOpen => _isAllGamesOpen.Value;
+
+    public bool UseMotion => _useMotion.Value;
 
     public ReactiveCommand<RxVoid, RxVoid> ToggleAllGames { get; }
 }

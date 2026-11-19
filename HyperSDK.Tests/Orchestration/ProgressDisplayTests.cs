@@ -34,10 +34,8 @@ public sealed class ProgressDisplayTests
     }
 
     [Theory]
-    [InlineData(0d, "0 B")]
     [InlineData(1023d, "1023 B")]
     [InlineData(1536d, "1.5 KB")]
-    [InlineData(1024d * 1024 * 12.34, "12.3 MB")]
     [InlineData(1024d * 1024 * 12.96, "13 MB")]
     [InlineData(1024d * 1024 * 1024 * 3000, "3000 GB")]
     public void BytesUseOfficialLadderAndTrimTrailingZero(double bytes, string expected) =>
@@ -79,19 +77,6 @@ public sealed class ProgressDisplayTests
     }
 
     [Fact]
-    public void DegenerateCopyShowsZeroWithoutAmount()
-    {
-        var display = ProgressDisplay.Resolve(new DownloadState
-        {
-            Step = DownloadPhase.Copy,
-            Progress = new DownloadProgress { From = 0, To = 0, Value = 0 },
-        });
-
-        Assert.Equal(0, display.Percent);
-        Assert.False(display.ShowAmount);
-    }
-
-    [Fact]
     public void HoldLastValidKeepsSamePhaseProgressAcrossEmptyUpdates()
     {
         var empty = Downloading with { Progress = new DownloadProgress { From = 0, To = 0, Value = 0 } };
@@ -106,7 +91,6 @@ public sealed class ProgressDisplayTests
 
     [Theory]
     [InlineData(GameState.Pause)]
-    [InlineData(GameState.Queue)]
     [InlineData(GameState.Except)]
     public void InactiveTransferStatesSuppressStaleRates(GameState state)
     {

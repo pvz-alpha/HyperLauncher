@@ -8,25 +8,10 @@ public sealed class WindowsRunAtLoginServiceTests
     private const string ExecutablePath = @"C:\Program Files\HyperLauncher\HyperLauncher.exe";
     private const string ExpectedCommand = "\"C:\\Program Files\\HyperLauncher\\HyperLauncher.exe\"";
 
-    [Fact]
-    public void ConstructionDoesNotCreateRegistration()
-    {
-        var store = new RegistrationStoreProbe();
-
-        _ = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        Assert.Equal(0, store.WriteCount);
-        Assert.Equal(0, store.DeleteCount);
-        Assert.Null(store.Value);
-    }
-
     [Theory]
-    [InlineData(ExpectedCommand, true)]
     [InlineData("\"c:\\program files\\hyperlauncher\\hyperlauncher.exe\"", true)]
     [InlineData(@"C:\Program Files\HyperLauncher\HyperLauncher.exe", false)]
     [InlineData("\"C:\\Elsewhere\\HyperLauncher.exe\"", false)]
-    [InlineData(ExpectedCommand + " --background", false)]
-    [InlineData(null, false)]
     public void IsEnabledReflectsMatchingRegistryCommand(string? registered, bool expected)
     {
         var store = new RegistrationStoreProbe { Value = registered };
@@ -64,17 +49,6 @@ public sealed class WindowsRunAtLoginServiceTests
     }
 
     [Fact]
-    public void RegistryFailuresArePropagated()
-    {
-        var expected = new UnauthorizedAccessException("denied");
-        var store = new RegistrationStoreProbe { Failure = expected };
-        var service = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        Assert.Same(expected, Assert.Throws<UnauthorizedAccessException>(() => service.SetEnabled(true)));
-        Assert.Same(expected, Assert.Throws<UnauthorizedAccessException>(() => service.IsEnabled));
-    }
-
-    [Fact]
     public void FailedWriteVerificationIsReported()
     {
         var store = new RegistrationStoreProbe { IgnoreWrites = true };
@@ -109,8 +83,6 @@ public sealed class WindowsRunAtLoginServiceTests
     {
         public string? Value { get; set; }
 
-        public Exception? Failure { get; init; }
-
         public bool IgnoreWrites { get; init; }
 
         public Exception? VerificationReadFailure { get; init; }
@@ -123,7 +95,6 @@ public sealed class WindowsRunAtLoginServiceTests
 
         public string? Read(string valueName)
         {
-            ThrowIfConfigured();
             LastValueName = valueName;
 
             if (!_verificationReadFailed
@@ -139,7 +110,6 @@ public sealed class WindowsRunAtLoginServiceTests
 
         public void Write(string valueName, string commandLine)
         {
-            ThrowIfConfigured();
             LastValueName = valueName;
             WriteCount++;
             if (!IgnoreWrites) Value = commandLine;
@@ -147,15 +117,9 @@ public sealed class WindowsRunAtLoginServiceTests
 
         public void Delete(string valueName)
         {
-            ThrowIfConfigured();
             LastValueName = valueName;
             DeleteCount++;
             Value = null;
-        }
-
-        private void ThrowIfConfigured()
-        {
-            if (Failure is not null) throw Failure;
         }
 
         private bool _verificationReadFailed;

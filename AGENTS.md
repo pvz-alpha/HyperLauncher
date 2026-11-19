@@ -15,6 +15,7 @@
 
 - **明日方舟和终末地角色看板**查 `Temp/scratch/dashboard-160-source/` 的 1.6.0 官方 JS、CSS、图案和定位记录。弧形凸起、进度条、分隔线、游戏标志和图案要核对原始坐标和裁剪；开关状态要验证 A 游戏展开 → B 游戏收起或保持它自己上次的状态 → A 游戏保持展开，并检查入场、退场和进度条动效。
 - **右侧媒体栏**从官方 SVG 查画布和图形本身的尺寸。官方 `30×30` 画布常含留白，按裁紧的图形边界缩放会让部分图标忽大忽小。
+- **左栏与全部游戏页**查 `Temp/findings/R27-catalogue-artwork.md`。全部游戏页保留本项目的横向网格、快捷操作和排序，专用背景按官方 `get_game_image` 批量接口获取。
 - **账号凭据**查 `Temp/findings/R20-account-login.md` 和 `Temp/findings/R26-account-session-expiry.md`。后者记录了 IDA 中的恢复、激活、定时校验和退出通知链路，以及用合成凭据核对的接口状态。
 
 ## 1. 信息优先级
@@ -26,7 +27,7 @@
 3. `Temp/findings/` 中有明确证据的研究报告。
 4. `Temp` 下旧的架构、UI、实施计划和交接文档。
 
-`Temp` 是研究归档，不是当前规范。具体过时清单见 `Temp/README.md`。
+`Temp` 是本机研究归档，由 Git 忽略。新克隆缺少归档时按第 0 节从对应官方版本重建证据。具体过时清单见 `Temp/README.md`。
 
 ## 2. 接手后的第一轮检查
 
@@ -46,8 +47,8 @@ dotnet test HyperLauncher.slnx -c Debug --no-build
 dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
-当前单元测试覆盖游戏能力、启动命令行、媒体缓存、默认安装目录、下载设置、开机注册，以及官方更新的 AES 分卷、
-`HDIFFSF20` 和小型隔离事务链，仍不能替代 UI 和真实大文件下载流程。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+保留的回归测试覆盖启动参数、安装发现、媒体缓存、下载并发、开机注册回滚、会话失效，以及官方更新的 AES 分卷、
+`HDIFFSF20` 和隔离事务。UI 和真实大文件下载须另行实测。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -136,15 +137,20 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - 公告页签使用一条随选中项平移并改变宽度的指示线，过渡时间 `300ms`。轮播与公告共享外层裁剪和边框，中间不得另加分隔条。
 - 游戏设置按钮以实际 `MenuFlyout.IsOpen` 为准：打开时先在 `100ms` 内汇聚三条线并隐藏中线，再用 `100ms` 旋转成 X；关闭时反向执行。`ReduceMotion` 或系统减少动画时直接切换最终状态。
 - 全部游戏页的 `200ms` 入场和 `100ms` 退场只作用于 `MotionContent`，根 `Border` 的深色背景必须始终不透明，避免退场时透出窗口后方；重复点击同一导航目标不得重启待定计时器。
+- 左栏游戏列表垂直居中，打开全部游戏页时只高亮全部游戏入口，返回主页恢复原游戏高亮。鼠标移过 `8px` 开始左栏拖动排序，磁贴沿纵轴移动并限制在滚动视口内。
+- 全部游戏卡片使用官方 `474 × 474` 国服封面，卡宽上限为 `256px`，图像区与卡片等宽等高。等比显示完整画面，状态、进度和快捷操作置于封面下方。卡片的状态图标按图形边界与文字垂直居中。保留横向排序。
+- 全部游戏页从 `batch_proxy` 批量读取 `get_game_image_rsp.bg`，按 `appcode` 与卡片关联。请求带当前语言，进入时读取七天有效期的接口缓存并刷新。进入时预览首张卡片，悬停后保留最后一次预览。缺少远程图或加载失败时回退本地同页背景。使用共享媒体缓存和 `400ms` 交叉淡化。较早的预览请求不得覆盖新目标。
 - `IContentService.Updates` 必须携带 `AppCode` 与内容，主页用它接收缓存命中后的后台刷新；不得重新用可变游戏变量和无身份的 `Content` 事件异步配对。
 
 UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 用于查实现线索，涉及 1.6.0 看板时优先使用该版本的 Web 副本。
 
 ## 5. 工程硬约束
 
-- 目标平台只有 Windows x64，目标框架为 `net11.0`（SDK 版本由 `global.json` 锁定到 Preview 7）。
+- 目标平台只有 Windows x64，目标框架为 `net11.0`，C# 使用目标框架的默认版本。当前仓库未固定 SDK 版本。
+- 新写和修改代码时持续优先采用当前 .NET/C# 提供的合适特性，已有逻辑遇到改善类型约束、取消语义、分配或可读性的机会时也一并迁移。有限状态和异构结果优先考虑 `closed`/`union`，嵌套循环需要跨层跳转时考虑标签循环，属性和集合优先考虑 `field`、集合表达式及适用的 BCL API。每次按代码场景取舍并验证 Native AOT。
 - `Directory.Build.props` 开启 AOT、裁剪和单文件分析，项目自身的 `IL2xxx`/`IL3xxx` 诊断在普通构建中视为错误。
 - JSON 必须使用 `JsonSerializerContext` 源生成元数据，不能依赖反射序列化。
+- CLI 的成功结果用 C# 15 `union` 穷尽分支，每个分支继续按具体结果类型走源生成 JSON。个人中心的 `closed` 状态由成功分支携带角色数据。
 - XAML 使用编译绑定。新增绑定时设置正确的 `x:DataType`，避免运行时反射路径。
 - DI 中服务按需使用泛型 `AddSingleton<T>()`（AOT 下由源生成器生成构造代码）或显式工厂；ViewModel 统一注册到 `AddViewModels`，不再各自持有静态 `Resolve<T>()`。
 - 原生互操作优先使用源生成方案，并保持 Native AOT 可用。
@@ -208,6 +214,7 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   迟到的过期响应只能清理发出请求时的会话。证据见 `Temp/findings/R26-account-session-expiry.md`。
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
 - 设置、消息、个人中心、角色看板及多种操作对话框；个人中心按当前游戏查询默认角色，不展示账号资料；下载并发、限速、沉浸模式、动态效果、动态壁纸、开机启动和关闭到托盘均已有实际消费者。
+- 个人中心仅在角色请求成功且结果为空时显示无角色。请求失败提供重试，任一接口已提供可用角色时仍显示角色。看板与角色列表通过查询参数提交凭据，SDK 异常和日志只保留安全诊断字段。
 - 三款游戏均已接入渠道切换：业务游戏键使用官方 `appcode`，注册表按 appcode 聚合多个安装实例并保留绝对路径及渠道信息；先读取活动安装的加密 `config.ini`，目标只使用代码内置的官方服（`1/1`）与哔哩哔哩服（`2/2`）请求上下文。目标渠道已有独立目录时只切换启动路径，未安装目标才执行清单差异规划和文件替换；设置页显示清单规划完成后的全部差异文件，使用可滚动列表承载大量路径。其余主按钮进度、暂停恢复取消和差异校验规则保持不变。
 - 终末地专属渲染模式，以及三款游戏通用的自定义启动命令行。
 - 每个游戏独立保存 DLL 注入配置；启动时可按顺序使用 `RemoteThread` 或 `ThreadContext` 加载绝对 `.dll` 路径。两种方式均由 CsWin32 生成 Windows API，ThreadContext 的 x64 远程调用桩使用 Iced 生成；注入失败时不登记运行进程并终止刚创建的进程。已在管理员启动器下对明日方舟 `EndfieldToolkit.Runtime.dll` 分别完成两种方式的真实注入测试；其他游戏、其他用户 DLL、反向权限场景仍未完整验证。启动器清单要求 `requireAdministrator`，游戏由普通 `CreateProcess` 继承启动器管理员令牌，避免每次启动游戏单独 `runas`。

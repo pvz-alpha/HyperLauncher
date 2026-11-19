@@ -64,25 +64,31 @@ public sealed class LauncherApiClient
         return MainContent.From(Deserialize(body.Value.Json, BatchProxyPath), body.Value.FromCache);
     }
 
-    public async Task<IReadOnlyList<GameImageEntry>> GetGameImagesAsync(
+    public Task<IReadOnlyList<GameImageEntry>> GetGameImagesAsync(
         IReadOnlyList<string> appCodes,
         CacheMode cacheMode = CacheMode.Default,
+        CancellationToken cancellationToken = default) =>
+        GetGameImagesAsync(appCodes, Options.Language, cacheMode, cancellationToken);
+
+    public async Task<IReadOnlyList<GameImageEntry>> GetGameImagesAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(appCodes);
         if (appCodes.Count == 0) return [];
 
-        var common = Options.CommonRequest(appCodes[0]);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var common = Options.CommonRequest(appCodes[0]) with { Language = language };
         var key = ResponseCacheKeys.GameImageList(appCodes, common);
 
-        var reqs = new List<ProxyRequest>(appCodes.Count);
-        foreach (var appCode in appCodes)
-        {
-            reqs.Add(ProxyRequest.For(Options.CommonRequest(appCode), ProxyKind.GameImage));
-        }
-
         var body = await SendBatchBodyAsync(
-            new BatchProxyRequest { ProxyRequests = reqs },
+            new BatchProxyRequest
+            {
+                ProxyRequests = [.. appCodes.Select(
+                    appCode => ProxyRequest.For(common with { AppCode = appCode }, ProxyKind.GameImage))],
+            },
             key,
             cacheMode,
             cancellationToken).ConfigureAwait(false);
@@ -90,13 +96,29 @@ public sealed class LauncherApiClient
         if (body is null) return [];
 
         var responses = Deserialize(body.Value.Json, BatchProxyPath).ProxyResponsesOrEmpty;
+        var named = new Dictionary<string, GetGameImageResponse>(responses.Count, StringComparer.Ordinal);
+        foreach (var response in responses)
+        {
+            if (response is { Kind: ProxyKindNames.GameImage, GameImage: { AppCode.Length: > 0 } image })
+                named.TryAdd(image.AppCode, image);
+        }
+
         var entries = new List<GameImageEntry>(appCodes.Count);
         for (var i = 0; i < appCodes.Count; i++)
         {
+            var appCode = appCodes[i];
+            var image = named.GetValueOrDefault(appCode);
+            // 官方按序返回，缺失项目可能保留空 appcode 的占位。
+            if (image is null && responses.Count == appCodes.Count &&
+                responses[i] is { Kind: ProxyKindNames.GameImage, GameImage: { AppCode: null or "" } positional })
+            {
+                image = positional;
+            }
+
             entries.Add(new GameImageEntry
             {
-                AppCode = appCodes[i],
-                Image = i < responses.Count ? responses[i].GameImage : null,
+                AppCode = appCode,
+                Image = image,
             });
         }
 
@@ -226,7 +248,9 @@ public sealed class LauncherApiClient
         CancellationToken cancellationToken)
     {
         var uri = new Uri(Options.BaseAddress, pathAndQuery);
-        var endpoint = $"{method.Method} {pathAndQuery}";
+        var endpoint = $"{method.Method} {uri.AbsolutePath}";
+        // 角色接口通过查询参数传递令牌，错误响应和底层异常可能回显完整请求。
+        var redactDetails = uri.AbsolutePath is GetKanbanPath or GetGameAccountListPath;
 
         for (var attempt = 0; ; attempt++)
         {
@@ -245,18 +269,15 @@ public sealed class LauncherApiClient
 
                     var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
 
-                    if (response.IsSuccessStatusCode)
-                    {
+                    var envelope = !response.IsSuccessStatusCode || MightBeErrorEnvelope(body)
+                        ? TryReadEnvelope(body)
+                        : null;
+                    if (response.IsSuccessStatusCode && envelope is not { IsError: true }) return body;
 
-                        if (!MightBeErrorEnvelope(body)) return body;
+                    if (redactDetails && envelope is not null)
+                        envelope = new ApiErrorEnvelope { Code = envelope.Code };
 
-                        var maybeError = TryReadEnvelope(body);
-                        if (maybeError is not { IsError: true }) return body;
-
-                        throw LauncherApiException.FromEnvelope(maybeError, response.StatusCode, endpoint);
-                    }
-
-                    failure = LauncherApiException.FromEnvelope(TryReadEnvelope(body), response.StatusCode, endpoint);
+                    failure = LauncherApiException.FromEnvelope(envelope, response.StatusCode, endpoint);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -264,11 +285,11 @@ public sealed class LauncherApiClient
                 }
                 catch (HttpRequestException ex)
                 {
-                    failure = LauncherApiException.Transport(endpoint, ex);
+                    failure = LauncherApiException.Transport(endpoint, redactDetails ? null : ex);
                 }
                 catch (IOException ex)
                 {
-                    failure = LauncherApiException.Transport(endpoint, ex);
+                    failure = LauncherApiException.Transport(endpoint, redactDetails ? null : ex);
                 }
             }
 

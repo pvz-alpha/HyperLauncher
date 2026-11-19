@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -219,10 +220,10 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     public string ChannelDifferencesSummary => _pendingChannelPlan is { } plan
         ? Fill(
             "gamesetting.channel.differences.summary",
-            plan.Differences.Count.ToString("N0"),
-            plan.Update.DownloadCount.ToString("N0"),
+            plan.Differences.Count.ToString("N0", CultureInfo.CurrentCulture),
+            plan.Update.DownloadCount.ToString("N0", CultureInfo.CurrentCulture),
             Humanise.Bytes(plan.Update.BytesToTransfer),
-            plan.Update.RemoveCount.ToString("N0"))
+            plan.Update.RemoveCount.ToString("N0", CultureInfo.CurrentCulture))
         : string.Empty;
 
     public string ApplyChannelSwitchLabel => S["gamesetting.channel.differences.apply"];
@@ -502,9 +503,9 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
                 "gamesetting.channel.confirm",
                 ChannelName(plan.Current),
                 ChannelName(plan.Target),
-                plan.Update.DownloadCount.ToString("N0"),
+                plan.Update.DownloadCount.ToString("N0", CultureInfo.CurrentCulture),
                 Humanise.Bytes(plan.Update.BytesToTransfer),
-                plan.Update.RemoveCount.ToString("N0")),
+                plan.Update.RemoveCount.ToString("N0", CultureInfo.CurrentCulture)),
             ChannelSwitchLabel,
             Tr("gameresource.cancel"),
             destructive: true).ConfigureAwait(true);

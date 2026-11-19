@@ -27,10 +27,24 @@
   <Border Name="Root"
           x:DataType="vm:AllGamesViewModel"
           x:CompileBindings="True"
-          Background="{DynamicResource HlSurfaceBrush}"
-          Padding="40,28,40,24">
+          Background="{DynamicResource HlSurfaceBrush}">
 
-  <Grid Name="MotionContent" RowDefinitions="Auto,*">
+  <Panel>
+  <controls:BackgroundArt Source="{Binding Background}"
+                          FocalX="0.5" FocalY="0.5"
+                          IsMotionReduced="{Binding IsMotionReduced}"
+                          IsHitTestVisible="False" />
+  <Border IsHitTestVisible="False">
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,65%">
+        <GradientStop Offset="0" Color="#B818171A" />
+        <GradientStop Offset="0.42" Color="#5018171A" />
+        <GradientStop Offset="1" Color="#0818171A" />
+      </LinearGradientBrush>
+    </Border.Background>
+  </Border>
+
+  <Grid Name="MotionContent" RowDefinitions="Auto,*" Margin="40,28,40,24">
 
     <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*" Margin="0,0,0,20">
 
@@ -87,16 +101,17 @@
                ScrollViewer.HorizontalScrollBarVisibility="Disabled">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:GameGridRowViewModel">
-            <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,0,16">
+            <ItemsControl ItemsSource="{Binding Items}" Margin="0,4,0,16">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="16" />
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="16" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:GameTileViewModel">
 
                   <controls:GameCard
+                      PointerEntered="OnCardPointerEntered"
                       Width="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).CardWidth}"
                       QuickActionCommand="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).QuickAction}" />
                 </DataTemplate>
@@ -114,6 +129,7 @@
       </Canvas>
     </Panel>
   </Grid>
+  </Panel>
   </Border>
 
   <UserControl.Styles>

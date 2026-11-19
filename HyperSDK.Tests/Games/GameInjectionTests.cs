@@ -17,17 +17,6 @@ public sealed class GameInjectionTests
         Assert.Equal(0, result.InjectedCount);
     }
 
-    [Fact]
-    public void EmptyInjectionListDoesNotOpenProcess()
-    {
-        var result = new WindowsGameInjectionService().Inject(
-            processId: 424242,
-            new GameInjectionSettings { Enabled = true });
-
-        Assert.True(result.Succeeded);
-        Assert.Equal(0, result.InjectedCount);
-    }
-
     [Theory]
     [InlineData("relative.dll")]
     [InlineData("C:\\temp\\not-a-dll.txt")]

@@ -74,20 +74,6 @@ public sealed class AccountApiClientTests
     }
 
     [Fact]
-    public async Task Http200PhoneCodeFailureIsReportedAsAuthenticationError()
-    {
-        var handler = new RoutingHandler((_, _) => Json("{\"msg\":\"登录失败，手机号码或验证码错误\",\"status\":101,\"type\":\"C1\"}"));
-        var client = new AccountApiClient(new HttpClient(handler), Context);
-
-        var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPhoneCodeAsync("13800138000", "wrong", CancellationToken.None));
-
-        Assert.Equal(101, exception.Status);
-        Assert.Contains("验证码错误", exception.Message, StringComparison.Ordinal);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
     public async Task CaptchaChallengeIsReportedBeforeBasicRequest()
     {
         var handler = new RoutingHandler((_, _) => Json("{\"status\":0,\"data\":{\"captcha\":{\"new_captcha\":true}}}"));

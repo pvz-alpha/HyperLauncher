@@ -40,15 +40,17 @@ public sealed class MediaFileCache : IDisposable
     private const string ImagesDirectoryName = "Images";
     private const string VideosDirectoryName = "Videos";
 
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> ImageExtensions =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         ".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp",
-    };
+    ];
 
-    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> VideoExtensions =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         ".avi", ".m4v", ".mkv", ".mov", ".mp4", ".ts", ".webm",
-    };
+    ];
 
     private readonly HttpClient _http;
     private readonly bool _disposeHttpClient;
@@ -248,8 +250,8 @@ public sealed class MediaFileCache : IDisposable
                     key,
                     path,
                     generation,
-                    generationToken,
-                    candidate!),
+                    candidate!,
+                    generationToken),
                 LazyThreadSafetyMode.ExecutionAndPublication);
             return _downloads.GetOrAdd(key, candidate).Value;
         }
@@ -259,8 +261,8 @@ public sealed class MediaFileCache : IDisposable
         CacheKey key,
         string path,
         int generation,
-        CancellationToken generationToken,
-        Lazy<Task<string?>> owner)
+        Lazy<Task<string?>> owner,
+        CancellationToken generationToken)
     {
         try
         {
@@ -355,8 +357,8 @@ public sealed class MediaFileCache : IDisposable
                     EvictFiles(
                         key.Kind,
                         path,
-                        downloadToken,
-                        preserveRecent: true);
+                        preserveRecent: true,
+                        downloadToken);
                 }
                 finally
                 {
@@ -427,8 +429,8 @@ public sealed class MediaFileCache : IDisposable
     private void EvictFiles(
         MediaCacheKind kind,
         string? protectedPath,
-        CancellationToken cancellationToken,
-        bool preserveRecent)
+        bool preserveRecent,
+        CancellationToken cancellationToken)
     {
         var directory = DirectoryFor(kind);
         if (!Directory.Exists(directory)) return;
@@ -620,7 +622,7 @@ public sealed class MediaFileCache : IDisposable
         {
             try
             {
-                EvictFiles(kind, protectedPath: null, CancellationToken.None, preserveRecent: false);
+                EvictFiles(kind, protectedPath: null, preserveRecent: false, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -688,9 +690,11 @@ public sealed class MediaFileCache : IDisposable
 
     private static string SafeExtension(string url, MediaCacheKind kind)
     {
-        var extension = Path.GetExtension(new Uri(url).AbsolutePath);
+        var extension = Path.GetExtension(new Uri(url).AbsolutePath.AsSpan());
         var allowList = kind == MediaCacheKind.Image ? ImageExtensions : VideoExtensions;
-        return allowList.Contains(extension) ? extension.ToLowerInvariant() : string.Empty;
+        return allowList.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var canonical)
+            ? canonical
+            : string.Empty;
     }
 
     private static void ValidateOptions(MediaFileCacheOptions options)

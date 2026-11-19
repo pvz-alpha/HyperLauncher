@@ -37,34 +37,31 @@
       </Panel>
     </Border>
 
-    <Border IsVisible="{Binding $parent[controls:GameStateBadge].Expanded}"
-            Height="24"
-            Padding="8,0,10,0"
-            CornerRadius="{StaticResource HlCornerRadiusPillSmall}"
-            Background="{DynamicResource HlSurfaceStrongBrush}"
-            BorderThickness="{StaticResource HlBorderThicknessThin}"
-            BorderBrush="{DynamicResource HlBorderBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <Viewbox Width="11" Height="11" Stretch="Uniform" VerticalAlignment="Center">
+    <StackPanel IsVisible="{Binding $parent[controls:GameStateBadge].Expanded}"
+                Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+      <Panel Width="14" Height="16" VerticalAlignment="Center">
+        <Viewbox MaxWidth="12" MaxHeight="12" Stretch="Uniform"
+                 HorizontalAlignment="Center" VerticalAlignment="Center">
+          <!-- 保留原路径坐标，以图形包围盒居中，避免把画布偏移算入缩放。 -->
           <Path Data="{Binding BadgeIcon}"
                 Fill="{Binding BadgeFill}"
                 Stroke="{Binding BadgeStroke}"
                 StrokeThickness="{Binding BadgeStrokeThickness}"
                 StrokeLineCap="Round"
                 StrokeJoin="Round"
-                Stretch="None" />
+                Stretch="Uniform" />
         </Viewbox>
-        <TextBlock Theme="{StaticResource HlTextMicro}"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource HlTextSecondaryBrush}"
-                   Text="{Binding BadgeLabel}"
-                   IsVisible="{Binding HasBadgeLabel}" />
-        <TextBlock Theme="{StaticResource HlTextMicro}"
-                   VerticalAlignment="Center"
-                   Foreground="{Binding Accent}"
-                   Text="{Binding ProgressText}"
-                   IsVisible="{Binding HasProgress}" />
-      </StackPanel>
-    </Border>
+      </Panel>
+      <TextBlock Theme="{StaticResource HlTextCaption}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource HlTextSubtleBrush}"
+                 Text="{Binding BadgeLabel}"
+                 IsVisible="{Binding HasBadgeLabel}" />
+      <TextBlock Theme="{StaticResource HlTextCaption}"
+                 VerticalAlignment="Center"
+                 Foreground="{Binding Accent}"
+                 Text="{Binding ProgressText}"
+                 IsVisible="{Binding HasProgress}" />
+    </StackPanel>
   </Panel>
 </UserControl>

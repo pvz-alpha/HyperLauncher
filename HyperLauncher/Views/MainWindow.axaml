@@ -36,8 +36,9 @@
 
         <Grid ColumnDefinitions="88,8,*">
 
-            <controls:GameRail Grid.Column="0"
-                               IsVisible="{Binding !IsImmersion}"/>
+            <Panel Grid.Column="0" IsVisible="{Binding !IsImmersion}">
+                <controls:GameRail/>
+            </Panel>
 
             <Border Grid.Column="2"
                     CornerRadius="{StaticResource HlCornerRadiusPane}"

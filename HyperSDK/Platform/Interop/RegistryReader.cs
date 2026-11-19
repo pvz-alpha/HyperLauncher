@@ -142,6 +142,10 @@ internal sealed class RegKey : IDisposable
     public void Dispose()
     {
         var h = Interlocked.Exchange(ref _handle, 0);
-        if (h != 0) Advapi32.RegCloseKey(h);
+        if (h == 0) return;
+
+        var status = Advapi32.RegCloseKey(h);
+        if (status != Advapi32.ErrorSuccess)
+            System.Diagnostics.Trace.WriteLine($"[registry] closing a key failed with Win32 error {status}.");
     }
 }

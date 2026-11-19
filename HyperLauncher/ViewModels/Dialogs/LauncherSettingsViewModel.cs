@@ -360,7 +360,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         {
             SelectedLanguage =
                 Languages.FirstOrDefault(l => string.Equals(l.Tag, settings.Language, StringComparison.OrdinalIgnoreCase))
-                ?? Languages.FirstOrDefault();
+                ?? (Languages.Count > 0 ? Languages[0] : null);
 
             InstallRoot = settings.InstallRoot;
             MaxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);

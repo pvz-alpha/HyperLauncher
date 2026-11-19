@@ -341,7 +341,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         Installations = [installation],
     };
 
-    private string? ResolveAppCode(DetectedInstall detected)
+    private static string? ResolveAppCode(DetectedInstall detected)
     {
         foreach (var candidate in (string?[])
                  [
@@ -359,7 +359,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         return null;
     }
 
-    private InstalledGame MergeInstallations(
+    private static InstalledGame MergeInstallations(
         string appCode,
         IEnumerable<GameInstallation> installations,
         GameInstallation preferred)
@@ -405,7 +405,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             .First().Installation;
     }
 
-    private string CanonicalAppCode(string value) =>
+    private static string CanonicalAppCode(string value) =>
         KnownGames.ByIdentifier(value)?.AppCode ?? value.Trim();
 
     private static DateTimeOffset? CreationTimeOf(string directory)

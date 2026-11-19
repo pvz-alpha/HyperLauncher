@@ -493,7 +493,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     }
 
     public string StaleText => IsStale && Snapshot is { } snapshot
-        ? _localization.Format("dashboard.data_as_of", snapshot.FetchedAt.ToLocalTime().ToString("t"))
+        ? _localization.Format("dashboard.data_as_of", snapshot.FetchedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
         : string.Empty;
 
     public bool IsStale => State == DashboardPanelState.Stale;

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace HyperLauncher.Controls;
 
@@ -12,7 +13,7 @@ internal sealed unsafe partial class HighResolutionWaiter : IDisposable
     private const uint TimerAllAccess = 0x001F0003;
     private const uint Infinite = 0xFFFFFFFF;
 
-    private nint _timer;
+    private readonly SafeWaitHandle _timer;
 
     public HighResolutionWaiter()
     {
@@ -23,7 +24,7 @@ internal sealed unsafe partial class HighResolutionWaiter : IDisposable
     {
         if (duration <= TimeSpan.Zero) return;
 
-        if (_timer == 0)
+        if (_timer.IsInvalid)
         {
             // 旧系统不支持高精度计时器时退回普通睡眠，宁可略晚也不空转。
             Thread.Sleep(Math.Max(1, (int)Math.Ceiling(duration.TotalMilliseconds)));
@@ -38,24 +39,18 @@ internal sealed unsafe partial class HighResolutionWaiter : IDisposable
             return;
         }
 
-        WaitForSingleObject(_timer, Infinite);
+        if (WaitForSingleObject(_timer, Infinite) != 0)
+            Thread.Sleep(1);
     }
 
-    public void Dispose()
-    {
-        var timer = Interlocked.Exchange(ref _timer, 0);
-        if (timer != 0) CloseHandle(timer);
-    }
+    public void Dispose() => _timer.Dispose();
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial nint CreateWaitableTimerExW(nint attributes, nint name, uint flags, uint access);
+    private static partial SafeWaitHandle CreateWaitableTimerExW(nint attributes, nint name, uint flags, uint access);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial int SetWaitableTimer(nint timer, long* dueTime, int period, nint completion, nint argument, int resume);
+    private static partial int SetWaitableTimer(SafeWaitHandle timer, long* dueTime, int period, nint completion, nint argument, int resume);
 
     [LibraryImport("kernel32.dll")]
-    private static partial uint WaitForSingleObject(nint handle, uint milliseconds);
-
-    [LibraryImport("kernel32.dll")]
-    private static partial int CloseHandle(nint handle);
+    private static partial uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
 }

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
@@ -170,6 +171,15 @@ public partial class AllGamesView : UserControl
 
     private void OnSurfaceSizeChanged(object? sender, SizeChangedEventArgs e) =>
         _viewModel.SetViewportWidth(e.NewSize.Width);
+
+    private void OnCardPointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer.Type == PointerType.Mouse && !_isExiting &&
+            sender is GameCard { DataContext: GameTileViewModel tile })
+        {
+            _viewModel.Preview(tile);
+        }
+    }
 
     private Control? CardAt(int index)
     {

@@ -726,7 +726,7 @@ public sealed partial class GameInstaller
         };
     }
 
-    private static IReadOnlyList<string> FindUnexpectedFiles(string root, GameManifest manifest)
+    private static List<string> FindUnexpectedFiles(string root, GameManifest manifest)
     {
         var io = LongPath.Io(root);
         if (!Directory.Exists(io)) return [];
@@ -1177,7 +1177,7 @@ public sealed partial class GameInstaller
         return extracted;
     }
 
-    private static IReadOnlyList<IReadOnlyList<StagedPackage>> GroupArchiveVolumes(
+    private static IReadOnlyList<StagedPackage>[] GroupArchiveVolumes(
         IReadOnlyList<StagedPackage> packages)
     {
         var groups = new Dictionary<string, List<StagedPackage>>(StringComparer.OrdinalIgnoreCase);
