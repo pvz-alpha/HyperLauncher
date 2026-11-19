@@ -8,7 +8,6 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
-using ReactiveUI;
 using CacheMode = HyperSDK.Api.CacheMode;
 
 namespace HyperLauncher.ViewModels;
@@ -16,7 +15,7 @@ namespace HyperLauncher.ViewModels;
 /// <summary>
 /// 全部游戏页的横向网格状态，继承统一的游戏选择和持久化排序逻辑。
 /// </summary>
-public sealed class AllGamesViewModel : GameListViewModel
+public sealed class AllGamesViewModel : GameListViewModel, IDisposable
 {
 
     private const double MinimumCardWidth = 208;
@@ -26,7 +25,11 @@ public sealed class AllGamesViewModel : GameListViewModel
     private const double CardGap = 16;
 
     private readonly INavigationService _navigation;
+    private readonly IContentService _content;
+    private readonly MediaFileCache _mediaCache;
+    private readonly ILocalizationService _localization;
     private readonly StateSignal<GameTileViewModel?> _preview = new(null);
+    private IReadOnlyDictionary<string, IImage?> _remoteCovers = new Dictionary<string, IImage?>();
 
     private int _columnCount = 1;
     private double _cardWidth = MinimumCardWidth;
@@ -45,6 +48,9 @@ public sealed class AllGamesViewModel : GameListViewModel
         : base(catalog, registry, selection, settings, localization, navigation, actions)
     {
         _navigation = navigation;
+        _content = content;
+        _mediaCache = mediaCache;
+        _localization = localization;
 
         GoBack = ReactiveCommand.Create(() => _navigation.NavigateTo(AppPage.GameHome));
 
@@ -64,6 +70,22 @@ public sealed class AllGamesViewModel : GameListViewModel
                 .Subscribe(reduced => IsMotionReduced = reduced)
                 .DisposeWith(disposables);
 
+            var artwork = new StateSignal<IReadOnlyList<GameImageEntry>>([]);
+            artwork.DisposeWith(disposables);
+
+            artwork
+                .DistinctUntilChangedBy(static entries => string.Join('\n',
+                    entries.Select(static entry => $"{entry.AppCode}:{entry.CoverUri}")))
+                .Select(entries => Signal.FromAsync(token => LoadCoversAsync(entries, mediaCache, token))
+                    .ObserveOn(AvaloniaScheduler.Instance))
+                .SwitchTo()
+                .Subscribe(covers =>
+                {
+                    _remoteCovers = covers;
+                    ApplyCovers();
+                }, static ex => Trace.WriteLine($"[all-games] covers: {ex.GetType().Name}"))
+                .DisposeWith(disposables);
+
             navigation.Current
                 .DistinctUntilChanged()
                 .ObserveOn(AvaloniaScheduler.Instance)
@@ -71,8 +93,8 @@ public sealed class AllGamesViewModel : GameListViewModel
                 {
                     if (page != AppPage.AllGames) return Signal.Empty<IImage?>();
 
-                    _preview.OnNext(Games.FirstOrDefault());
-                    return ObserveBackground(catalog, content, mediaCache, localization);
+                    SetPreview(Games.FirstOrDefault());
+                    return ObserveBackground(catalog, content, mediaCache, localization, artwork.OnNext);
                 })
                 .SwitchTo()
                 .Subscribe(
@@ -88,6 +110,8 @@ public sealed class AllGamesViewModel : GameListViewModel
 
     public ReactiveCommand<RxVoid, RxVoid> GoBack { get; }
 
+    public void Dispose() => _preview.Dispose();
+
     public IImage? Background
     {
         get;
@@ -102,15 +126,47 @@ public sealed class AllGamesViewModel : GameListViewModel
 
     public void Preview(GameTileViewModel tile)
     {
-        if (_navigation.CurrentPage == AppPage.AllGames)
-            _preview.OnNext(tile);
+        if (_navigation.CurrentPage == AppPage.AllGames && Games.Contains(tile))
+            SetPreview(tile);
+    }
+
+    private void SetPreview(GameTileViewModel? tile)
+    {
+        var previous = _preview.Value;
+        if (ReferenceEquals(previous, tile)) return;
+
+        previous?.IsPreviewed = false;
+        tile?.IsPreviewed = true;
+        _preview.OnNext(tile);
+    }
+
+    public async Task PreloadAsync(GameTileViewModel tile)
+    {
+        if (_navigation.CurrentPage != AppPage.AllGames || !Games.Contains(tile)) return;
+
+        try
+        {
+            var content = await _content.PreloadAsync(tile.AppCode, _localization.Language).ConfigureAwait(false);
+            if (content is null) return;
+
+            var images = content.Images;
+            var firstBanner = images.Banners is [var banner, ..] ? banner : null;
+            Uri?[] sources = [images.Background, firstBanner, images.HeroArt, images.HeroButton];
+            await Task.WhenAll(sources.OfType<Uri>().Distinct().Select(
+                uri => _mediaCache.GetAsync(uri.AbsoluteUri, MediaCacheKind.Image))).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[all-games] preload failed ({ex.GetType().Name}).");
+        }
     }
 
     private IObservable<IImage?> ObserveBackground(
         IGameCatalogService catalog,
         IContentService content,
         MediaFileCache mediaCache,
-        ILocalizationService localization)
+        ILocalizationService localization,
+        Action<IReadOnlyList<GameImageEntry>> publishArtwork)
     {
         var images = catalog.Games
             .Select(static games => games
@@ -121,17 +177,17 @@ public sealed class AllGamesViewModel : GameListViewModel
             .DistinctUntilChangedBy(static codes => string.Join(',', codes), StringComparer.Ordinal)
             .CombineLatest(localization.LanguageChanged, static (codes, language) => (codes, language))
             .Select(request => ObserveImageList(content, request.codes, request.language.ToLowerInvariant())
+                .StartWith((IReadOnlyList<GameImageEntry>)[])
                 .ObserveOn(AvaloniaScheduler.Instance))
             .SwitchTo()
-            .StartWith((IReadOnlyList<GameImageEntry>)[]);
+            .Do(publishArtwork);
 
         return _preview
-            .CombineLatest(images, (hovered, entries) =>
+            .CombineLatest(images, static (tile, entries) =>
             {
-                var tile = hovered is not null && Games.Contains(hovered) ? hovered : Games.FirstOrDefault();
                 var remote = entries.FirstOrDefault(entry =>
                     string.Equals(entry.AppCode, tile?.AppCode, StringComparison.Ordinal))?.BackgroundUri;
-                return (Theme: tile?.Theme, Remote: remote);
+                return (tile?.Theme, Remote: remote);
             })
             .DistinctUntilChanged()
             .Select(art => Signal.FromAsync(token => LoadBackgroundAsync(art.Theme, art.Remote, mediaCache, token))
@@ -145,6 +201,26 @@ public sealed class AllGamesViewModel : GameListViewModel
         string language) =>
         Signal.FromAsync(token => content.LoadGameImagesAsync(appCodes, language, CacheMode.CacheOnly, token))
             .Concat(Signal.FromAsync(token => content.LoadGameImagesAsync(appCodes, language, CacheMode.Refresh, token)));
+
+    private static async Task<IReadOnlyDictionary<string, IImage?>> LoadCoversAsync(
+        IReadOnlyList<GameImageEntry> entries, MediaFileCache mediaCache, CancellationToken cancellationToken)
+    {
+        var covers = await Task.WhenAll(entries.Where(static entry => entry.CoverUri is not null)
+            .Select(async entry => KeyValuePair.Create(entry.AppCode,
+                (IImage?)await ArtworkCache.GetRemoteAsync(mediaCache, entry.CoverUri, 360, cancellationToken)
+                    .ConfigureAwait(false)))).ConfigureAwait(false);
+        return new Dictionary<string, IImage?>(covers, StringComparer.Ordinal);
+    }
+
+    private void ApplyCovers()
+    {
+        var language = _localization.Language.ToLowerInvariant();
+        foreach (var tile in Games)
+        {
+            tile.CoverLanguage = language;
+            tile.RemoteCover = _remoteCovers.GetValueOrDefault(tile.AppCode);
+        }
+    }
 
     private static async Task<IImage?> LoadBackgroundAsync(
         GameTheme? theme,
@@ -206,7 +282,11 @@ public sealed class AllGamesViewModel : GameListViewModel
 
     private void OnGamesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (_navigation.CurrentPage == AppPage.AllGames &&
+            (_preview.Value is not { } tile || !Games.Contains(tile)))
+            SetPreview(Games.FirstOrDefault());
 
+        ApplyCovers();
         Resolve();
         RebuildRows();
     }

@@ -408,33 +408,22 @@ public sealed record InstallRecoveryReport
     public bool IsConsistent { get; init; }
 }
 
-public class InstallException : Exception
+public class InstallException(string message, Exception? inner = null) : Exception(message, inner)
 {
-    public InstallException(string message, Exception? inner = null) : base(message, inner) { }
 }
 
-public sealed class InsufficientDiskSpaceException : InstallException
+public sealed class InsufficientDiskSpaceException(DiskSpacePlan plan) : InstallException("Not enough free disk space: " + plan.Describe())
 {
-    public InsufficientDiskSpaceException(DiskSpacePlan plan)
-        : base("Not enough free disk space: " + plan.Describe()) => Plan = plan;
-
-    public DiskSpacePlan Plan { get; }
+    public DiskSpacePlan Plan { get; } = plan;
 }
 
-public sealed class InstallLockedException : InstallException
+public sealed class InstallLockedException(string installRoot) : InstallException($"Another process is installing to '{installRoot}'.")
 {
-    public InstallLockedException(string installRoot)
-        : base($"Another process is installing to '{installRoot}'.") => InstallRoot = installRoot;
-
-    public string InstallRoot { get; }
+    public string InstallRoot { get; } = installRoot;
 }
 
-public sealed class InstallRecoveryRequiredException : InstallException
-{
-    public InstallRecoveryRequiredException(InstallInspection inspection)
-        : base($"'{inspection.InstallRoot}' was left in state {inspection.Condition}; " +
+public sealed class InstallRecoveryRequiredException(InstallInspection inspection) : InstallException($"'{inspection.InstallRoot}' was left in state {inspection.Condition}; " +
                $"run RecoverAsync ({inspection.Recommended}) before starting a new operation.")
-        => Inspection = inspection;
-
-    public InstallInspection Inspection { get; }
+{
+    public InstallInspection Inspection { get; } = inspection;
 }

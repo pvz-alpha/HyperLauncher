@@ -14,16 +14,18 @@ public sealed class ContentService : IContentService, IDisposable
 {
 
     private static readonly TimeSpan RevalidateThrottle = TimeSpan.FromSeconds(30);
-
+    private static readonly TimeSpan PreloadFreshness = TimeSpan.FromMinutes(5);
     private readonly LauncherApiClient _api;
     private readonly StateSignal<MainContent?> _content = new(null);
-    private readonly StateSignal<ContentUpdate> _updates = new(new(string.Empty, null));
-    private readonly ConcurrentDictionary<string, Lazy<Task<MainContent>>> _inFlight = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRevalidated = new(StringComparer.Ordinal);
+    private readonly StateSignal<ContentUpdate> _updates = new(new("", "", null));
+    private readonly ConcurrentDictionary<ContentKey, Lazy<Task<MainContent?>>> _inFlight = new();
+    private readonly ConcurrentDictionary<ContentKey, DateTimeOffset> _lastRevalidated = new();
     private readonly Lock _publishLock = new();
 
-    private string _selectedAppCode = "";
-    private string _publishedAppCode = "";
+    private ContentKey _selected;
+    private bool _disposed;
+
+    private readonly record struct ContentKey(string AppCode, string Language);
 
     public ContentService(LauncherApiClient apiClient)
     {
@@ -39,36 +41,56 @@ public sealed class ContentService : IContentService, IDisposable
 
     public ContentUpdate CurrentUpdate => _updates.Value;
 
-    public async Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default)
+    public async Task<MainContent?> LoadAsync(
+        string appCode, string language, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(appCode)) return CurrentContent;
-
         cancellationToken.ThrowIfCancellationRequested();
-
-        var previous = Interlocked.Exchange(ref _selectedAppCode, appCode);
-        if (!string.Equals(previous, appCode, StringComparison.Ordinal))
+        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        lock (_publishLock)
         {
-            lock (_publishLock)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_disposed) return null;
+            if (_selected != key)
             {
-                if (string.Equals(Volatile.Read(ref _selectedAppCode), appCode, StringComparison.Ordinal) &&
-                    !string.Equals(_publishedAppCode, appCode, StringComparison.Ordinal))
-                {
-                    _publishedAppCode = "";
-                    _updates.OnNext(new ContentUpdate(appCode, null));
-                    _content.OnNext(null);
-                }
+                _selected = key;
+                _updates.OnNext(new(appCode, key.Language, null));
+                _content.OnNext(null);
             }
         }
 
-        var cached = await ReadCacheAsync(appCode, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(appCode)) return null;
+        var cached = await ReadCacheAsync(key, cancellationToken).ConfigureAwait(false);
         if (cached is not null)
         {
-            Publish(appCode, cached);
-            if (ShouldRevalidate(appCode)) _ = FetchAsync(appCode, CancellationToken.None);
+            Publish(key, cached);
+            if (ShouldRevalidate(key, RevalidateThrottle)) _ = Fetch(key);
             return cached;
         }
 
-        return await FetchAsync(appCode, cancellationToken).ConfigureAwait(false);
+        return await Fetch(key).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task RefreshAsync(string appCode, string language, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        lock (_publishLock)
+        {
+            if (_disposed || _selected != key || appCode.Length == 0 || !ShouldRevalidate(key, RevalidateThrottle))
+                return Task.CompletedTask;
+        }
+
+        return Fetch(key).WaitAsync(cancellationToken);
+    }
+
+    public async Task<MainContent?> PreloadAsync(
+        string appCode, string language, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(appCode)) return null;
+        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        var cached = await ReadCacheAsync(key, cancellationToken).ConfigureAwait(false);
+        if (cached is not null && !ShouldRevalidate(key, PreloadFreshness)) return cached;
+        return await Fetch(key, preload: true).WaitAsync(cancellationToken).ConfigureAwait(false) ?? cached;
     }
 
     public async Task<IReadOnlyList<GameImageEntry>> LoadGameImagesAsync(
@@ -142,120 +164,95 @@ public sealed class ContentService : IContentService, IDisposable
         }
     }
 
+    public async Task<GetSurveyPotResponse?> LoadSurveyAsync(
+        string appCode, long lastTime, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(appCode) || !_api.IsSignedIn) return null;
+
+        try
+        {
+            return await _api.GetSurveyPotAsync(appCode, lastTime, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LauncherApiException ex)
+        {
+            Trace.WriteLine($"[content] survey unavailable for {appCode} ({Describe(ex)}).");
+            return null;
+        }
+    }
+
     public void Dispose()
-    {
-        _updates.Dispose();
-        _content.Dispose();
-    }
-
-    private async Task<MainContent?> ReadCacheAsync(string appCode, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var cached = await _api
-                .GetMainContentAsync(appCode, CacheMode.CacheOnly, cancellationToken)
-                .ConfigureAwait(false);
-
-            return cached.FromCache ? cached : null;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[content] cache read failed for {appCode} ({Describe(ex)}).");
-            return null;
-        }
-    }
-
-    private async Task<MainContent?> FetchAsync(string appCode, CancellationToken cancellationToken)
-    {
-        var pending = _inFlight.GetOrAdd(
-            appCode,
-            static (code, self) => new Lazy<Task<MainContent>>(
-                () => self.RunFetchAsync(code),
-                LazyThreadSafetyMode.ExecutionAndPublication),
-            this);
-
-        try
-        {
-            return await pending.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-
-            return CurrentContent;
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[content] load failed for {appCode} ({Describe(ex)}).");
-            return CurrentContent ?? MainContent.Empty;
-        }
-    }
-
-    private async Task<MainContent> RunFetchAsync(string appCode)
-    {
-        _lastRevalidated[appCode] = DateTimeOffset.UtcNow;
-
-        try
-        {
-            MainContent content;
-            try
-            {
-                content = await _api
-                    .GetMainContentAsync(appCode, CacheMode.Refresh, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-
-                Trace.WriteLine($"[content] refresh failed for {appCode} ({Describe(ex)}); serving empty.");
-                content = MainContent.Empty;
-            }
-
-            Publish(appCode, content);
-            return content;
-        }
-        finally
-        {
-            _inFlight.TryRemove(appCode, out _);
-        }
-    }
-
-    private bool ShouldRevalidate(string appCode) =>
-        !_lastRevalidated.TryGetValue(appCode, out var last) ||
-        DateTimeOffset.UtcNow - last >= RevalidateThrottle;
-
-    private void Publish(string appCode, MainContent content)
     {
         lock (_publishLock)
         {
-
-            if (!string.Equals(Volatile.Read(ref _selectedAppCode), appCode, StringComparison.Ordinal)) return;
-
-            if (string.Equals(_publishedAppCode, appCode, StringComparison.Ordinal) &&
-                IsEmpty(content) &&
-                _content.Value is { } current &&
-                !IsEmpty(current))
-            {
-                return;
-            }
-
-            _publishedAppCode = appCode;
-            _updates.OnNext(new ContentUpdate(appCode, content));
-            _content.OnNext(content);
+            if (_disposed) return;
+            _disposed = true;
+            _updates.Dispose();
+            _content.Dispose();
         }
     }
 
-    private static bool IsEmpty(MainContent content) =>
-        content.Sidebar is null &&
-        content.SingleEnt is null &&
-        content.MainBackgroundImage is null &&
-        content.Banner is null &&
-        content.Announcement is null &&
-        content.UrlConfig is null &&
-        content.GameImage is null;
+    private async Task<MainContent?> ReadCacheAsync(ContentKey key, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var cached = await _api.GetMainContentAsync(key.AppCode, key.Language, CacheMode.CacheOnly, cancellationToken)
+                .ConfigureAwait(false);
+            return cached.FromCache ? cached : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.WriteLine($"[content] cache read failed for {key.AppCode} ({Describe(ex)}).");
+            return null;
+        }
+    }
+
+    // 页面和悬停共用请求。离开控件只取消等待，已发出的请求仍可填充响应缓存。
+    private Task<MainContent?> Fetch(ContentKey key, bool preload = false) =>
+        _inFlight.GetOrAdd(
+            key,
+            static (request, state) => new Lazy<Task<MainContent?>>(
+                () => state.Service.RunFetchAsync(request, state.Preload), LazyThreadSafetyMode.ExecutionAndPublication),
+            (Service: this, Preload: preload)).Value;
+
+    private async Task<MainContent?> RunFetchAsync(ContentKey key, bool preload)
+    {
+        _lastRevalidated[key] = DateTimeOffset.UtcNow;
+
+        try
+        {
+            var fetch = preload
+                ? _api.PreloadMainContentAsync(key.AppCode, key.Language)
+                : _api.GetMainContentAsync(key.AppCode, key.Language, CacheMode.Refresh);
+            var content = await fetch
+                .ConfigureAwait(false);
+            Publish(key, content);
+            return content;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[content] refresh failed for {key.AppCode} ({Describe(ex)}).");
+            return null;
+        }
+        finally
+        {
+            _inFlight.TryRemove(key, out _);
+        }
+    }
+
+    private bool ShouldRevalidate(ContentKey key, TimeSpan interval) =>
+        !_lastRevalidated.TryGetValue(key, out var last) || DateTimeOffset.UtcNow - last >= interval;
+
+    private void Publish(ContentKey key, MainContent content)
+    {
+        lock (_publishLock)
+        {
+            if (_disposed || _selected != key) return;
+            if (content.FromCache && _updates.Value.Content is not null) return;
+
+            _updates.OnNext(new(key.AppCode, key.Language, content));
+            _content.OnNext(content);
+        }
+    }
 
     private static string Describe(Exception ex) =>
         ex is LauncherApiException api ? $"{api.Reason} {api.Code}" : ex.GetType().Name;

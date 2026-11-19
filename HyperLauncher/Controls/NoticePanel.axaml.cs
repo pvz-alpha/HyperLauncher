@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -95,11 +94,8 @@ public partial class NoticePanel : UserControl
 
     private void Deactivate()
     {
-        if (_observedViewModel is not null)
-        {
-            _observedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            _observedViewModel = null;
-        }
+        _observedViewModel?.PropertyChanged -= OnViewModelPropertyChanged;
+        _observedViewModel = null;
 
         _activation?.Dispose();
         _activation = null;

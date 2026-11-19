@@ -5,10 +5,11 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using HyperLauncher.Composition;
+using HyperLauncher.Controls;
+using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -21,8 +22,6 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private readonly MediaFileCache _mediaCache;
     private readonly ISettingsService _settings;
     private readonly ILocalizationService _localization;
-
-    private readonly SwapDisposable _imageLoads = new();
 
     private DispatcherTimer? _autoplay;
     private TimeSpan _autoplayInterval = TimeSpan.FromSeconds(5);
@@ -39,7 +38,8 @@ public sealed class BannerCarouselViewModel : ViewModelBase
             Resolve<IContentService>(),
             Resolve<MediaFileCache>(),
             Resolve<ISettingsService>(),
-            Resolve<ILocalizationService>())
+            Resolve<ILocalizationService>(),
+            Resolve<ContentLinkService>())
     {
     }
 
@@ -47,7 +47,8 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         IContentService content,
         MediaFileCache mediaCache,
         ISettingsService settings,
-        ILocalizationService localization)
+        ILocalizationService localization,
+        ContentLinkService links)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(mediaCache);
@@ -74,17 +75,50 @@ public sealed class BannerCarouselViewModel : ViewModelBase
                     reverse: _selectedIndex >= 0 && index < _selectedIndex);
             }
         });
-        Open = ReactiveCommand.Create(() => { SafeLink.Open(CurrentFrame?.JumpUrl); });
+        Open = ReactiveCommand.CreateFromTask(() => CurrentFrame is { } frame
+            ? links.OpenAsync(frame.JumpUrl, frame.NeedsToken)
+            : Task.CompletedTask);
 
         this.WhenActivated(disposables =>
         {
 
-            new ActionDisposable(() => _imageLoads.Disposable = null).DisposeWith(disposables);
-
-            _content.Content
-                .DistinctUntilChanged()
+            (string AppCode, string Language) source = default;
+            IReadOnlyList<Banner> previous = [];
+            var imagesReady = true;
+            _content.Updates
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(c => Load(c?.Banners ?? []))
+                .Where(update => update == _content.CurrentUpdate)
+                .Select(update =>
+                {
+                    var identity = (update.AppCode, update.Language);
+                    var banners = update.Content?.Banners.Take(LauncherImageSet.MaxVisibleBanners).ToArray() ?? [];
+                    var gameChanged = identity != source;
+                    if (gameChanged)
+                    {
+                        source = identity;
+                        previous = [];
+                        imagesReady = true;
+                        ApplySlides([]);
+                    }
+
+                    var unchanged = !gameChanged && previous.SequenceEqual(banners) && imagesReady;
+                    if (!unchanged)
+                    {
+                        previous = banners;
+                        imagesReady = true;
+                    }
+
+                    return (banners, unchanged);
+                })
+                .Where(static request => !request.unchanged)
+                .Select(request => Signal.FromAsync(token => LoadSlidesAsync(request.banners, token))
+                    .ObserveOn(AvaloniaScheduler.Instance))
+                .SwitchTo()
+                .Subscribe(result =>
+                {
+                    imagesReady = result.AllLoaded;
+                    ApplySlides(result.Slides);
+                }, static ex => Trace.WriteLine($"[banner] image load failed ({ex.GetType().Name})."))
                 .DisposeWith(disposables);
 
             _settings.LauncherChanged
@@ -199,47 +233,44 @@ public sealed class BannerCarouselViewModel : ViewModelBase
 
     public bool AllowMotion => !_reduceMotion;
 
-    public void Load(IReadOnlyList<Banner> banners)
+    private async Task<(BannerSlide[] Slides, bool AllLoaded)> LoadSlidesAsync(
+        Banner[] banners, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(banners);
+        var images = await Task.WhenAll(banners.Select(banner =>
+            ArtworkCache.GetRemoteAsync(_mediaCache, LauncherImageSet.ToUri(banner.Url), 520, cancellationToken)))
+            .ConfigureAwait(false);
 
-        _imageLoads.Disposable = null;
-        _selectedIndex = -1;
-        ClearCurrentFrame();
-        Slides.Clear();
-
-        var index = 0;
-        foreach (var banner in banners)
+        cancellationToken.ThrowIfCancellationRequested();
+        var slides = new List<BannerSlide>(images.Length);
+        for (var i = 0; i < images.Length; i++)
         {
-
-            if (string.IsNullOrWhiteSpace(banner.Url) && !SafeLink.IsAllowed(banner.JumpUrl)) continue;
-            Slides.Add(new BannerSlide(banner, ++index, _mediaCache));
+            if (images[i] is { } bitmap)
+                slides.Add(new BannerSlide(banners[i], slides.Count + 1, bitmap));
         }
 
-        SelectIndex(Slides.Count > 0 ? 0 : -1, restartAutoplay: true, reverse: false);
+        return ([.. slides], slides.Count == banners.Length);
+    }
+
+    private void ApplySlides(BannerSlide[] slides)
+    {
+        if (Slides.Count == slides.Length && Slides.Zip(slides).All(static pair =>
+            pair.First.Id == pair.Second.Id && pair.First.ImageUrl == pair.Second.ImageUrl &&
+            pair.First.JumpUrl == pair.Second.JumpUrl && pair.First.NeedsToken == pair.Second.NeedsToken &&
+            ReferenceEquals(pair.First.Image, pair.Second.Image))) return;
+
+        var current = Current;
+        _selectedIndex = -1;
+        if (slides.Length == 0) ClearCurrentFrame();
+        Slides.Clear();
+        foreach (var slide in slides) Slides.Add(slide);
+
+        var previous = Array.FindIndex(slides, slide => current is not null &&
+            slide.Id == current.Id && slide.ImageUrl == current.ImageUrl);
+        SelectIndex(slides.Length == 0 ? -1 : Math.Max(0, previous), restartAutoplay: true, reverse: false);
 
         this.RaisePropertyChanged(nameof(HasSlides));
         this.RaisePropertyChanged(nameof(IsEmpty));
         this.RaisePropertyChanged(nameof(CanCycle));
-
-        StartImageLoads();
-    }
-
-    private void StartImageLoads()
-    {
-        if (Slides.Count == 0) return;
-
-        var cts = new CancellationTokenSource();
-        _imageLoads.Disposable = new ActionDisposable(() =>
-        {
-            cts.Cancel();
-            cts.Dispose();
-        });
-
-        foreach (var slide in Slides)
-        {
-            _ = slide.LoadImageAsync(OnSlideImageLoaded, cts.Token);
-        }
     }
 
     private void Step(int delta)
@@ -266,15 +297,10 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         if (restartAutoplay) RestartAutoplay();
     }
 
-    private void OnSlideImageLoaded(BannerSlide slide)
-    {
-        if (ReferenceEquals(Current, slide)) RefreshCurrentFrame();
-    }
-
     private void RefreshCurrentFrame()
     {
         if (Current is { Image: { } image } current)
-            CurrentFrame = new BannerFrame(image, current.JumpUrl);
+            CurrentFrame = new BannerFrame(image, current.JumpUrl, current.NeedsToken);
     }
 
     private void ClearCurrentFrame()
@@ -331,17 +357,12 @@ public sealed class BannerStrings
 }
 
 /// <summary>轮播控件当前与待切换图像的双帧状态。</summary>
-public sealed class BannerFrame : ReactiveObject
+public sealed class BannerFrame(Bitmap image, string? jumpUrl, bool needsToken) : ReactiveObject
 {
-    private Bitmap? _image;
+    private Bitmap? _image = image;
 
-    public BannerFrame(Bitmap image, string? jumpUrl)
-    {
-        _image = image;
-        JumpUrl = jumpUrl;
-    }
-
-    public string? JumpUrl { get; }
+    public string? JumpUrl { get; } = jumpUrl;
+    public bool NeedsToken { get; } = needsToken;
 
     public Bitmap? Image
     {
@@ -354,29 +375,14 @@ public sealed class BannerFrame : ReactiveObject
 
 public sealed class BannerSlide : ReactiveObject
 {
-    private readonly MediaFileCache _mediaCache;
-    private Bitmap? _image;
-    public BannerSlide(Banner banner, int number)
-        : this(banner, number, Resolve<MediaFileCache>())
+    internal BannerSlide(Banner banner, int number, Bitmap image)
     {
-    }
-
-    internal BannerSlide(Banner banner, int number, MediaFileCache mediaCache)
-    {
-        ArgumentNullException.ThrowIfNull(banner);
-        ArgumentNullException.ThrowIfNull(mediaCache);
-
-        _mediaCache = mediaCache;
         Id = banner.Id ?? "";
         ImageUrl = banner.Url;
         JumpUrl = banner.JumpUrl;
         NeedsToken = banner.NeedToken ?? false;
         Number = number;
-    }
-
-    public BannerSlide(string? imageUrl, string? jumpUrl, int number)
-        : this(new Banner { Url = imageUrl, JumpUrl = jumpUrl }, number)
-    {
+        Image = image;
     }
 
     public string Id { get; }
@@ -391,17 +397,7 @@ public sealed class BannerSlide : ReactiveObject
 
     public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
 
-    public Bitmap? Image
-    {
-        get => _image;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _image, value);
-            this.RaisePropertyChanged(nameof(HasImage));
-        }
-    }
-
-    public bool HasImage => _image is not null;
+    public Bitmap Image { get; }
 
     public bool IsCurrent
     {
@@ -409,28 +405,6 @@ public sealed class BannerSlide : ReactiveObject
         set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    internal async Task LoadImageAsync(
-        Action<BannerSlide> onLoaded,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(onLoaded);
-
-        var bitmap = await RemoteImage.LoadAsync(_mediaCache, ImageUrl, decodeWidth: 520, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (bitmap is null || cancellationToken.IsCancellationRequested) return;
-
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            if (cancellationToken.IsCancellationRequested) return;
-
-            Image = bitmap;
-            onLoaded(this);
-        });
-    }
-
-    private static T Resolve<T>() where T : notnull =>
-        AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
 }
 
 public static partial class Motion

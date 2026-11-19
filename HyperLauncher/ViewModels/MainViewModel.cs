@@ -1,11 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -19,6 +17,8 @@ public class MainViewModel : ViewModelBase
     private readonly ISettingsService _settings;
     private readonly IContentService _content;
     private readonly IGameSelectionService _selection;
+    private readonly IMicrocodeService _microcode;
+    private readonly ILocalizationService _localization;
 
     private readonly ObservableAsPropertyHelper<AppPage> _currentPage;
     private readonly ObservableAsPropertyHelper<Game?> _currentGame;
@@ -26,6 +26,7 @@ public class MainViewModel : ViewModelBase
     private readonly ObservableAsPropertyHelper<ChromeStrings> _strings;
 
     private bool _isImmersion;
+    private bool _openedFirstMicrocodeNotice;
     public MainViewModel(
         INavigationService navigation,
         IDialogService dialogs,
@@ -33,13 +34,18 @@ public class MainViewModel : ViewModelBase
         ILocalizationService localization,
         IGameSelectionService selection,
         IAccountService account,
-        IContentService content)
+        IContentService content,
+        IMicrocodeService microcode,
+        BootstrapContext bootstrap)
     {
         _navigation = navigation;
         _dialogs = dialogs;
         _settings = settings;
         _content = content;
         _selection = selection;
+        _microcode = microcode;
+        _localization = localization;
+        ShowAccountEntry = bootstrap.Channel == LauncherChannel.Official;
 
         _isImmersion = settings.Launcher.ImmersionMode;
 
@@ -70,7 +76,12 @@ public class MainViewModel : ViewModelBase
             SafeLink.Open(link);
         });
 
-        ShowMessageCenter = ReactiveCommand.Create(() => _dialogs.Show(AppDialog.MessageCenter));
+        ShowMessageCenter = ReactiveCommand.Create(() =>
+        {
+            if (HasMicrocodeNotice) IsMicrocodeNoticeOpen = !IsMicrocodeNoticeOpen;
+        });
+
+        OpenHardwareAdvisory = ReactiveCommand.Create(() => { SafeLink.Open(_microcode.AdvisoryUri); });
 
         ShowSettings = ReactiveCommand.Create(() => _dialogs.Show(AppDialog.LauncherSettings));
 
@@ -80,6 +91,7 @@ public class MainViewModel : ViewModelBase
         ToggleImmersion = ReactiveCommand.CreateFromTask(async () =>
         {
             var next = !IsImmersion;
+            if (next) IsMicrocodeNoticeOpen = false;
             IsImmersion = next;
             await _settings.UpdateLauncherAsync(s => s with { ImmersionMode = next })
                 .ConfigureAwait(false);
@@ -103,6 +115,23 @@ public class MainViewModel : ViewModelBase
                 .Subscribe(ReplaceMediaLinks)
                 .DisposeWith(disposables);
 
+            selection.Current
+                .CombineLatest(navigation.Current, static (game, page) =>
+                    page == AppPage.GameHome && game?.Theme == GameTheme.Endfield)
+                .DistinctUntilChanged()
+                .Select(visible => visible
+                    ? Signal.FromAsync(token => Task.Run(() => microcode.CheckAsync(token), token))
+                    : Signal.Emit<MicrocodeInfo?>(null))
+                .SwitchTo()
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(ApplyMicrocodeNotice, static ex => Trace.WriteLine($"[header] microcode: {ex.GetType().Name}"))
+                .DisposeWith(disposables);
+
+            localization.LanguageChanged
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(_ => this.RaisePropertyChanged(nameof(HardwareNoticeRows)))
+                .DisposeWith(disposables);
+
             Signal.Merge(
                     _content.Updates.Select(_ => RxVoid.Default),
                     selection.Current.Select(_ => RxVoid.Default),
@@ -115,6 +144,7 @@ public class MainViewModel : ViewModelBase
                     ShowAccount.ThrownExceptions,
                     OpenTopUp.ThrownExceptions,
                     ShowMessageCenter.ThrownExceptions,
+                    OpenHardwareAdvisory.ThrownExceptions,
                     ShowSettings.ThrownExceptions,
                     ToggleAllGames.ThrownExceptions,
                     ToggleImmersion.ThrownExceptions,
@@ -148,11 +178,58 @@ public class MainViewModel : ViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> ShowAccount { get; }
 
+    public bool ShowAccountEntry { get; }
+
     public ReactiveCommand<RxVoid, RxVoid> OpenTopUp { get; }
 
     public bool HasTopUp => TopUpDestination is not null;
 
     public ReactiveCommand<RxVoid, RxVoid> ShowMessageCenter { get; }
+
+    public ReactiveCommand<RxVoid, RxVoid> OpenHardwareAdvisory { get; }
+
+    public bool IsMicrocodeNoticeOpen
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool HasMicrocodeNotice => MicrocodeNotice is not null;
+
+    private MicrocodeInfo? MicrocodeNotice { get; set; }
+
+    public IEnumerable<HardwareNoticeRow> HardwareNoticeRows
+    {
+        get
+        {
+            if (MicrocodeNotice is not { } info) yield break;
+
+            if (!string.IsNullOrWhiteSpace(info.CpuName))
+                yield return new(_localization["microcode.cpu_name_label"], info.CpuName);
+            if (!string.IsNullOrWhiteSpace(info.BaseboardName))
+                yield return new(_localization["microcode.motherboard_name_label"], info.BaseboardName);
+            if (!string.IsNullOrWhiteSpace(info.MicrocodeVersion))
+                yield return new(_localization["microcode.current_microcode_version"], info.MicrocodeVersion);
+            if (!string.IsNullOrWhiteSpace(info.BiosReleaseDate))
+                yield return new(_localization["microcode.bios_release_date"], info.BiosReleaseDate);
+        }
+    }
+
+    private void ApplyMicrocodeNotice(MicrocodeInfo? info)
+    {
+        if (_navigation.CurrentPage != AppPage.GameHome || _selection.CurrentGame?.Theme != GameTheme.Endfield)
+            info = null;
+        MicrocodeNotice = info;
+        this.RaisePropertyChanged(nameof(HasMicrocodeNotice));
+        this.RaisePropertyChanged(nameof(HardwareNoticeRows));
+        if (info is null) IsMicrocodeNoticeOpen = false;
+        else if (info.FirstCheck && !_openedFirstMicrocodeNotice && !IsImmersion &&
+                 !_settings.Launcher.MicrocodeNoticeAcknowledged)
+        {
+            _openedFirstMicrocodeNotice = true;
+            IsMicrocodeNoticeOpen = true;
+        }
+    }
 
     public ReactiveCommand<RxVoid, RxVoid> ShowSettings { get; }
 
@@ -206,7 +283,13 @@ public sealed record ChromeStrings(
     string Minimize,
     string Maximize,
     string Restore,
-    string Close)
+    string Close,
+    string HardwareAlert,
+    string MicrocodeWarning,
+    string MicrocodeSuggestion,
+    string AdvisoryLeadIn,
+    string AdvisoryLink,
+    string AdvisoryTrailer)
 {
     public static ChromeStrings From(ILocalizationService l) => new(
         l["header.login"],
@@ -218,8 +301,16 @@ public sealed record ChromeStrings(
         l["header.minimize"],
         l["header.maximize"],
         l["header.restore"],
-        l["header.close"]);
+        l["header.close"],
+        l["microcode.device_upgrade_alert"],
+        l["microcode.intel_cpu_microcode_low_warn"],
+        l["microcode.suggest_update_bios_microcode"],
+        l["microcode.check_intel_doc_solution1"],
+        l["microcode.check_intel_doc_solution2"],
+        l["microcode.check_intel_doc_solution3"]);
 }
+
+public readonly record struct HardwareNoticeRow(string Label, string Value);
 
 /// <summary>右侧媒体栏的单个外部链接及其本地缓存缩略图状态。</summary>
 public sealed class MediaLink : ReactiveObject

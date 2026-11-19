@@ -1,13 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Net;
-using System.Net.Http;
 using System.Text.Json;
 using HyperSDK.Abstractions;
 using HyperSDK.Content;
 using HyperSDK.Games;
 using HyperSDK.Install;
-using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using ReactiveUI.Primitives.Signals;
 using Xunit;

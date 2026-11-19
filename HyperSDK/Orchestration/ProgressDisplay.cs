@@ -71,12 +71,9 @@ public static class ProgressDisplay
 
     public static DownloadDisplay Resolve(
         DownloadState? state,
-        GameState gameState = GameState.Download,
-        CultureInfo? culture = null)
+        GameState gameState = GameState.Download)
     {
         if (state?.Progress is not { } progress) return DownloadDisplay.Idle;
-
-        culture ??= CultureInfo.CurrentCulture;
 
         var phase = state.Step;
         var unit = InstallPhases.UnitFor(phase);

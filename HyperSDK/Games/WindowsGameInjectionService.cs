@@ -41,16 +41,16 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         if (processId <= 0)
             return Failure(-1, ErrorInvalidParameter, "进程 ID 无效。");
 
-        var paths = ValidatePaths(settings.DllPaths);
-        if (paths.Error is not null)
-            return Failure(paths.FailedIndex, ErrorInvalidParameter, paths.Error);
+        var (Paths, FailedIndex, Error) = ValidatePaths(settings.DllPaths);
+        if (Error is not null)
+            return Failure(FailedIndex, ErrorInvalidParameter, Error);
 
         try
         {
             return settings.Method switch
             {
-                InjectionMethod.RemoteThread => InjectRemoteThread(processId, paths.Paths),
-                InjectionMethod.ThreadContext => InjectThreadContext(processId, paths.Paths),
+                InjectionMethod.RemoteThread => InjectRemoteThread(processId, Paths),
+                InjectionMethod.ThreadContext => InjectThreadContext(processId, Paths),
                 _ => Failure(-1, ErrorInvalidParameter, "不支持的注入方式。"),
             };
         }

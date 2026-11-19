@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Media;
-using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels.Dialogs;
@@ -9,7 +8,6 @@ using HyperSDK.Abstractions;
 using HyperSDK.Games;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -109,9 +107,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
     private readonly ISettingsService _settings;
-    private readonly IGameRegistry _registry;
     private readonly IDownloadCacheService _cache;
-    private readonly IShortcutService _shortcuts;
+    private readonly RunningGameGuard _runningGame;
+    private readonly LauncherShortcutService _shortcuts;
     private readonly IDialogService _dialogs;
     private readonly IToastService _toasts;
     private readonly IChannelSwitchService _channels;
@@ -141,20 +139,20 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IGameSelectionService selection,
         ILocalizationService localization,
         ISettingsService settings,
-        IGameRegistry registry,
         IDownloadCacheService cache,
-        IShortcutService shortcuts,
+        LauncherShortcutService shortcuts,
         IDialogService dialogs,
         IToastService toasts,
-        IChannelSwitchService channels)
+        IChannelSwitchService channels,
+        RunningGameGuard runningGame)
     {
         _action = action;
         _preDownload = preDownload;
         _selection = selection;
         _localization = localization;
         _settings = settings;
-        _registry = registry;
         _cache = cache;
+        _runningGame = runningGame;
         _shortcuts = shortcuts;
         _dialogs = dialogs;
         _toasts = toasts;
@@ -428,8 +426,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         var state = matches ? _preDownloadPresentation.State : PreDownloadState.None;
         var display = ProgressDisplay.Resolve(
             matches ? _preDownloadProgress : null,
-            PreDownloadGameState(state),
-            CultureInfo.CurrentCulture);
+            PreDownloadGameState(state));
         var showsCard = matches && display.IsActive && PreDownloadPolicy.ShowsProgress(state);
         // 官方只在 下载/继续/已完成 悬停时显示 tooltip，异常态则常驻显示；其余状态只显示下载浮窗。
         var tooltip = string.IsNullOrWhiteSpace(_preDownloadPresentation.Tooltip)
@@ -486,8 +483,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         var sourceProgress = channelProgress?.State ?? _progress;
         var display = ProgressDisplay.Resolve(
             sourceProgress,
-            ActionPolicy.RateStateFor(state, _game?.State),
-            CultureInfo.CurrentCulture);
+            ActionPolicy.RateStateFor(state, _game?.State));
 
         var showsProgress = channelProgress is not null ||
                             (ActionPolicy.ShowsProgress(state) && display.IsActive && _game?.IsPreDownload != true);
@@ -518,7 +514,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         SubLine = _presentation.SubTip;
         IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
         Menu = channelProgress is { } active
-            ? BuildChannelMenu(state, active)
+            ? BuildChannelMenu(active)
             : BuildMenu(state);
     }
 
@@ -570,8 +566,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             : localized;
     }
 
-    private List<ActionMenuEntry> BuildChannelMenu(
-        MainButtonState state, ChannelSwitchProgress progress)
+    private List<ActionMenuEntry> BuildChannelMenu(ChannelSwitchProgress progress)
     {
         var entries = new List<ActionMenuEntry>(2);
         if (progress.Stage == ChannelSwitchStage.Downloading)
@@ -596,6 +591,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         var appCode = CurrentAppCode;
         if (appCode.Length == 0) return;
 
+        if (!await _runningGame.ConfirmClosedAsync(appCode)) return;
         var report = await _action.CheckGameCompleteAsync(appCode).ConfigureAwait(true);
         if (report is not null)
             _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(appCode, Report: report));
@@ -670,9 +666,11 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     /// </summary>
     private async Task UpdateWithConfirmAsync()
     {
+        var appCode = CurrentAppCode;
+        if (!await _runningGame.ConfirmClosedAsync(appCode) || appCode != CurrentAppCode) return;
         var estimate = await _action.EstimateUpdateAsync().ConfigureAwait(true);
-        if (estimate is not null &&
-            string.Equals(estimate.AppCode, CurrentAppCode, StringComparison.Ordinal))
+        if (appCode != CurrentAppCode) return;
+        if (estimate is not null && estimate.AppCode == appCode)
         {
             var detail = UpdateConfirmDetail.From(estimate, _localization, GameArtwork.Accent(_game?.Theme));
             var confirmed = await _dialogs.ConfirmAsync(new ConfirmRequest(
@@ -686,7 +684,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             if (!confirmed) return;
         }
 
-        await _action.InvokeAsync().ConfigureAwait(true);
+        await _action.StartUpdateAsync(appCode, estimate?.TargetVersion).ConfigureAwait(true);
     }
 
     private bool IsChannelOperation =>
@@ -709,7 +707,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private async Task ClearCacheAsync()
     {
-        var size = await _cache.MeasureAsync().ConfigureAwait(true);
+        var appCode = CurrentAppCode;
+        if (appCode.Length == 0) return;
+        var size = await _cache.MeasureGameAsync(appCode).ConfigureAwait(true);
         if (size <= 0)
         {
             _toasts.Show(_localization["mainBtn.toast.cacheEmpty"]);
@@ -724,7 +724,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
         if (!confirmed) return;
 
-        var freed = await _cache.ClearAsync().ConfigureAwait(true);
+        var freed = await _cache.ClearGameAsync(appCode).ConfigureAwait(true);
+        if (freed <= 0)
+        {
+            _toasts.Show(_localization["toast.cacheClearFailed"], ToastKind.Warning);
+            return;
+        }
         _toasts.Show(
             _localization.Format("mainBtn.toast.cacheCleared", ByteScale.Format(freed)),
             ToastKind.Success);
@@ -735,21 +740,13 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         var appCode = CurrentAppCode;
         if (appCode.Length == 0) return;
 
-        var settings = _settings.GetGame(appCode);
         var name = _game?.DisplayName ?? _game?.GameName ?? appCode;
-        var target = _registry.Find(appCode)?.ExecutablePath;
-
-        if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
-        {
-            _toasts.Show(_localization["mainBtn.toast.shortcutFailed"], ToastKind.Warning);
-            return;
-        }
 
         var created = await _shortcuts
-            .CreateDesktopShortcutAsync(name, target, settings.LaunchArguments)
+            .CreateAsync(name, appCode)
             .ConfigureAwait(true);
         _toasts.Show(
-            _localization[created ? "mainBtn.toast.shortcutCreated" : "mainBtn.toast.shortcutFailed"],
+            _localization[created ? "webdata.create_game_shortcut_successful" : "mainBtn.toast.shortcutFailed"],
             created ? ToastKind.Success : ToastKind.Warning);
     }
 

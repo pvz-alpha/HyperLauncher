@@ -49,6 +49,9 @@ public sealed record SidebarLabel
 
     public string? JumpUrl { get; init; }
 
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? NeedToken { get; init; }
+
     public string? PicUrl { get; init; }
 }
 

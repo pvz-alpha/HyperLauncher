@@ -55,7 +55,7 @@
 
                   <Border Name="Tile"
                           Width="59" Height="59"
-                          ToolTip.Tip="{Binding DisplayName}"
+                          ToolTip.Tip="{Binding RailTooltip}"
                           ToolTip.Placement="Right"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
@@ -65,6 +65,25 @@
                           CornerRadius="{StaticResource HlCornerRadiusLarge}">
 
                     <Panel>
+                      <Border IsVisible="{Binding ShowBookingMark}" CornerRadius="12" ClipToBounds="True">
+                        <Panel>
+                          <Rectangle Name="BookingGlow" Classes.ready="{Binding ShowBookingMark}" Width="38" Height="94"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Rectangle.Fill>
+                              <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                <GradientStop Offset="0" Color="Transparent" />
+                                <GradientStop Offset="0.333" Color="White" />
+                                <GradientStop Offset="0.667" Color="White" />
+                                <GradientStop Offset="1" Color="Transparent" />
+                              </LinearGradientBrush>
+                            </Rectangle.Fill>
+                            <Rectangle.RenderTransform>
+                              <RotateTransform />
+                            </Rectangle.RenderTransform>
+                          </Rectangle>
+                          <Border Margin="2" CornerRadius="10" Background="#36323E" />
+                        </Panel>
+                      </Border>
                       <Border CornerRadius="{StaticResource HlCornerRadiusLarge}"
                               Background="{DynamicResource HlOverlay10Brush}"
                               BorderThickness="{StaticResource HlBorderThicknessThin}"
@@ -91,14 +110,36 @@
                           <Image Source="{Binding Icon}"
                                  IsVisible="{Binding HasIcon}"
                                  Stretch="UniformToFill" />
+                          <Border Name="RailTransfer" Classes.active="{Binding HasTransferState}"
+                                  Background="#C718171A" CornerRadius="6" IsHitTestVisible="False">
+                            <Panel Name="RailTransferDetails">
+                              <controls:ActionProgressRing Width="48" Height="48"
+                                                           RingRadius="16" StrokeThickness="4" TrackOpacity="0.35"
+                                                           Stroke="White" Ratio="{Binding Progress}"
+                                                           IsMotionReduced="{Binding !$parent[controls:GameRail].((vm:GameRailViewModel)DataContext).UseMotion}"
+                                                           IsVisible="{Binding ShowRailProgress}" />
+                              <Canvas Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      IsVisible="{Binding ShowRailStatusIcon}">
+                                <Path Name="RailStateGlyph" Classes.queue="{Binding IsRailQueued}"
+                                      Data="{Binding BadgeIcon}" Stroke="White"
+                                      StrokeThickness="{Binding BadgeStrokeThickness}" />
+                              </Canvas>
+                              <Canvas Width="28" Height="28" ClipToBounds="True"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      IsVisible="{Binding ShowRailDownloadArrow}">
+                                <Path Name="RailDownloadGlyph" Classes.downloading="{Binding ShowRailDownloadArrow}"
+                                      Canvas.Left="-2" Canvas.Top="-2"
+                                      Data="M18 15.4277L20 14.8564V17L16 21L12 17V14.8564L14 15.4277V11H18V15.4277Z"
+                                      Fill="White">
+                                  <Path.RenderTransform>
+                                    <TranslateTransform />
+                                  </Path.RenderTransform>
+                                </Path>
+                              </Canvas>
+                            </Panel>
+                          </Border>
                         </Panel>
                       </Border>
-
-                      <controls:GameStateBadge Compact="True"
-                                               IsVisible="{Binding HasTransferState}"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Bottom"
-                                               Margin="0,0,-2,-2" />
                     </Panel>
                   </Border>
                 </Panel>
@@ -135,6 +176,63 @@
   </Border>
 
   <UserControl.Styles>
+    <Style Selector="Border#RailTransfer">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scale(0)" />
+    </Style>
+    <Style Selector="Border#RailTransfer.active">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Border#RailTransfer">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Delay="0:0:0.5" Duration="0:0:0.8" Easing="0.42,0,0.58,1" />
+          <TransformOperationsTransition Property="RenderTransform"
+                                         Delay="0:0:0.5" Duration="0:0:0.8" Easing="0.42,0,0.58,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Border#RailTransfer Panel#RailTransferDetails">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Delay="0:0:1.6" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Border#RailTransfer.active Panel#RailTransferDetails">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Path#RailStateGlyph">
+      <Setter Property="Fill" Value="White" />
+    </Style>
+    <Style Selector="Path#RailStateGlyph.queue">
+      <Setter Property="Fill" Value="Transparent" />
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Rectangle#BookingGlow.ready">
+      <Style.Animations>
+        <Animation Duration="0:0:3" IterationCount="Infinite">
+          <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Path#RailDownloadGlyph.downloading">
+      <Style.Animations>
+        <Animation Duration="0:0:2" Delay="0:0:1" IterationCount="Infinite" Easing="0.42,0,0.58,1">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+          <KeyFrame Cue="10%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+          <KeyFrame Cue="20%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="-3" /></KeyFrame>
+          <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.5" /><Setter Property="TranslateTransform.Y" Value="20" /></KeyFrame>
+          <KeyFrame Cue="51%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="20" /></KeyFrame>
+          <KeyFrame Cue="52%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="-20" /></KeyFrame>
+          <KeyFrame Cue="80%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="3" /></KeyFrame>
+          <KeyFrame Cue="90%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
 
     <Style Selector="Border#Tile:pointerover">
       <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />

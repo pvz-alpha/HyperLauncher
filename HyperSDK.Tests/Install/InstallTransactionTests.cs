@@ -104,7 +104,7 @@ public sealed class InstallTransactionTests
                          target, FileMode.Open, FileAccess.Read, FileShare.None,
                          bufferSize: 1, FileOptions.Asynchronous))
         {
-            var failed = await new GameInstaller(new LocalFileDownloader()).RecoverAsync(
+            var failed = await GameInstaller.RecoverAsync(
                 fixture.Root, RecoveryDecision.RollBack);
 
             Assert.False(failed.IsConsistent);
@@ -122,7 +122,7 @@ public sealed class InstallTransactionTests
             Assert.True(File.Exists(InstallPaths.JournalFile(fixture.Root)));
         }
 
-        var recovered = await new GameInstaller(new LocalFileDownloader()).RecoverAsync(
+        var recovered = await GameInstaller.RecoverAsync(
             fixture.Root, RecoveryDecision.RollBack);
 
         Assert.True(recovered.IsConsistent);
@@ -155,14 +155,14 @@ public sealed class InstallTransactionTests
                          target, FileMode.Open, FileAccess.Read, FileShare.None,
                          bufferSize: 1, FileOptions.Asynchronous))
         {
-            var failed = await new GameInstaller(new LocalFileDownloader()).RecoverAsync(
+            var failed = await GameInstaller.RecoverAsync(
                 fixture.Root, RecoveryDecision.Discard);
 
             Assert.False(failed.IsConsistent);
             Assert.NotNull((await new InstallStateStore(fixture.Root).LoadAsync())?.Pending);
         }
 
-        var recovered = await new GameInstaller(new LocalFileDownloader()).RecoverAsync(
+        var recovered = await GameInstaller.RecoverAsync(
             fixture.Root, RecoveryDecision.Discard);
 
         Assert.True(recovered.IsConsistent);

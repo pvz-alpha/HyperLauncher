@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace HyperLauncher.ViewModels;
+namespace HyperLauncher.Services;
 
 public static class SafeLink
 {

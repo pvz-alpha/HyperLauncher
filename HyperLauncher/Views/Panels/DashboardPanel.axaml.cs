@@ -12,8 +12,6 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
-using ReactiveUI;
-using ReactiveUI.Avalonia;
 
 namespace HyperLauncher.Views.Panels;
 
@@ -33,15 +31,15 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
     private static readonly SplineEasing EaseInOut = new() { X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 };
     private static readonly TransformOperations ClosedTransform = TransformOperations.Parse("translateY(102px)");
 
-    private readonly Transitions _slideTransitions = new()
-    {
+    private readonly Transitions _slideTransitions =
+    [
         new TransformOperationsTransition
         {
             Property = RenderTransformProperty,
             Duration = TimeSpan.FromMilliseconds(300),
             Easing = new SplineEasing { X1 = 0.4, Y1 = 0, X2 = 0.2, Y2 = 1 },
         },
-    };
+    ];
 
     private readonly List<EntranceTrack> _entranceTracks = [];
     private int _entranceGeneration;
@@ -74,7 +72,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
     {
         InitializeComponent();
 
-        this.WhenActivated((MultipleDisposable disposables) =>
+        this.WhenActivated(disposables =>
         {
             if (ViewModel is not { } vm) return;
 
@@ -270,8 +268,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
                 AppHost.Get<IContentService>(),
                 AppHost.Get<IGameSelectionService>(),
                 AppHost.Get<ILocalizationService>(),
-                AppHost.Get<IToastService>(),
-                AppHost.Get<IDialogService>())
+                AppHost.Get<IToastService>())
             : new DashboardViewModel();
 
     private async Task CopyToClipboardAsync(DashboardViewModel viewModel, string uid)

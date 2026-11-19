@@ -24,7 +24,7 @@ public sealed class ProgressDisplayTests
     [Fact]
     public void DownloadCardValuesMatchOfficialUnitsAndClockFormat()
     {
-        var display = ProgressDisplay.Resolve(Downloading, culture: CultureInfo.InvariantCulture);
+        var display = ProgressDisplay.Resolve(Downloading);
 
         Assert.Equal(25, display.Percent);
         // 官方 parseFloat(toFixed(1)) 会去掉整数后的 ".0"。
@@ -94,7 +94,7 @@ public sealed class ProgressDisplayTests
     [InlineData(GameState.Except)]
     public void InactiveTransferStatesSuppressStaleRates(GameState state)
     {
-        var display = ProgressDisplay.Resolve(Downloading, state, CultureInfo.InvariantCulture);
+        var display = ProgressDisplay.Resolve(Downloading, state);
 
         Assert.Equal("0 MB/S", display.SpeedText);
         Assert.Equal(ProgressDisplay.UnknownEta, display.EtaText);

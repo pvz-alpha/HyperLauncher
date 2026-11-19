@@ -1,0 +1,27 @@
+using HyperSDK.Abstractions;
+
+namespace HyperLauncher.Services;
+
+public sealed class RunningGameGuard(
+    IGameProcessLauncher processes, IGameRegistry registry, IDialogService dialogs,
+    ILocalizationService localization, IToastService toasts)
+{
+    public async Task<bool> ConfirmClosedAsync(string appCode)
+    {
+        if (registry.Find(appCode) is { } game)
+            await processes.ScanInstalledProcessesAsync([game]);
+
+        if (!processes.IsRunning(appCode)) return true;
+        var confirmed = await dialogs.ConfirmAsync(
+            localization["update.confirm.title"],
+            localization["download.game_process_detected_running_whether_end_game"],
+            localization["download.close_game_continue"],
+            localization["gameresource.cancel"]);
+        if (!confirmed) return false;
+
+        if (await processes.CloseTrackedGameAsync(appCode)) return true;
+
+        toasts.Show(localization["error.game_running"], ToastKind.Warning);
+        return false;
+    }
+}

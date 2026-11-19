@@ -2,14 +2,12 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
-using Microsoft.Extensions.DependencyInjection;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -53,6 +51,7 @@ public sealed class HotspotContent
     public IImage? ButtonHover { get; init; }
 
     public string? JumpUrl { get; init; }
+    public bool NeedsToken { get; init; }
 
     public string CallToAction { get; init; } = string.Empty;
 
@@ -96,20 +95,19 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly ISettingsService _settings = null!;
     private readonly ILocalizationService _localization = null!;
     private readonly ITelemetry _telemetry = null!;
+    private readonly ContentLinkService _links = null!;
 
     private readonly StateSignal<int> _decodeWidth = new(ArtworkCache.Bucket(1440));
-    private readonly MultipleDisposable _lifetime = new();
-    private readonly HashSet<string> _openDashboards = new(StringComparer.Ordinal);
+    private readonly MultipleDisposable _lifetime = [];
+    private readonly HashSet<string> _openDashboards = [with(StringComparer.Ordinal)];
 
     private string _appCode = string.Empty;
-    private MainContent? _appliedContent;
     private string? _videoRemoteSource;
     private string? _videoCachedSource;
     private string? _availableVideoSource;
     private IDisposable? _pendingVideoCommit;
     private long _videoHandoffUntil;
     private int _videoCacheEpoch;
-    private int _contentRequestGeneration;
     private int _artworkGeneration;
     private bool _contentHasVideo;
 
@@ -132,10 +130,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         ISettingsService settings,
         ILocalizationService localization,
         IAccountService account,
-        IDialogService dialogs,
         IToastService toasts,
         ITelemetry telemetry,
-        PrimaryActionViewModel action)
+        PrimaryActionViewModel action,
+        ContentLinkService links,
+        INavigationService navigation,
+        BannerCarouselViewModel banners)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(mediaCache);
@@ -149,6 +149,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _settings = settings;
         _localization = localization;
         _telemetry = telemetry;
+        _links = links;
         _mediaCache.Clearing += OnMediaCacheClearing;
 
         Strings = HomeStrings.From(localization);
@@ -156,13 +157,20 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         IsMotionReduced = Motion.IsReduced(settings.Launcher.ReduceMotion);
         _decodeWidth = new StateSignal<int>(ArtworkCache.Bucket(ArtworkWidth));
 
-        Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, dialogs);
+        Dashboard = new DashboardViewModel(account, content, selection, localization, toasts);
+        Survey = new SurveyViewModel(content, settings, account, links);
         Action = action;
 
         UseDynamicWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: true));
         UseStaticWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: false));
-        OpenLink = ReactiveCommand.Create<string?>(url => Open(url, "media"));
-        OpenHotspot = ReactiveCommand.Create(() => Open(ActiveHotspot.JumpUrl, "single_ent"));
+        OpenLink = ReactiveCommand.CreateFromTask<MediaLink?>(link => link is not null
+            ? OpenAsync(link.JumpUrl, link.Item.NeedToken == true, "media")
+            : Task.CompletedTask);
+        OpenHotspot = ReactiveCommand.CreateFromTask(() =>
+        {
+            var hotspot = ActiveHotspot;
+            return OpenAsync(hotspot.JumpUrl, hotspot.NeedsToken, "single_ent");
+        });
         ToggleDashboard = ReactiveCommand.Create(() =>
         {
             if (!Dashboard.IsAvailable || _appCode.Length == 0) return;
@@ -182,11 +190,18 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ =>
             {
-                this.RaisePropertyChanged(nameof(IsMediaRailVisible));
-                this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
+                RaiseRailVisibility();
                 this.RaisePropertyChanged(nameof(IsDashboardPanelVisible));
                 this.RaisePropertyChanged(nameof(FooterMargin));
             })
+            .DisposeWith(_lifetime);
+
+        Survey.WhenAnyValue(survey => survey.IsVisible)
+            .Subscribe(_ => RaiseRailVisibility())
+            .DisposeWith(_lifetime);
+
+        banners.WhenAnyValue(static carousel => carousel.HasSlides)
+            .Subscribe(visible => HasBanners = visible)
             .DisposeWith(_lifetime);
 
         Signal.Merge(
@@ -202,12 +217,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             Game? requestedGame = null;
             var requestedAppCode = string.Empty;
+            var requestedLanguage = string.Empty;
             var presentation = new StateSignal<(Game? Game, MainContent? Content)>((null, null));
             presentation.DisposeWith(disposables);
             new ActionDisposable(() =>
             {
-                Interlocked.Increment(ref _contentRequestGeneration);
                 Interlocked.Increment(ref _artworkGeneration);
+                Survey.SetContext("", null, null);
             })
                 .DisposeWith(disposables);
 
@@ -218,6 +234,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             // 避免初始收起时因视觉树未激活而永远无法探测当前游戏。
             Dashboard.Activator.Activate();
             new ActionDisposable(() => Dashboard.Activator.Deactivate()).DisposeWith(disposables);
+
+            presentation
+                .CombineLatest(account.User, navigation.Current, static (current, user, page) => (current, user, page))
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(state =>
+                {
+                    var appCode = state.page == AppPage.GameHome ? state.current.Game?.AppCode ?? "" : "";
+                    Survey.SetContext(appCode, state.current.Content?.UrlConfig?.SurveyUrl, state.user);
+                })
+                .DisposeWith(disposables);
 
             _localization.LanguageChanged
                 .ObserveOn(AvaloniaScheduler.Instance)
@@ -253,6 +279,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 .Subscribe(update =>
                 {
                     if (string.Equals(update.AppCode, requestedAppCode, StringComparison.Ordinal) &&
+                        string.Equals(update.Language, requestedLanguage, StringComparison.Ordinal) &&
+                        update == _content.CurrentUpdate &&
                         !ReferenceEquals(presentation.Value.Content, update.Content))
                     {
                         presentation.OnNext((requestedGame, update.Content));
@@ -261,44 +289,27 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 .DisposeWith(disposables);
 
             selection.Current
+                .CombineLatest(_localization.LanguageChanged, static (game, language) =>
+                    (Game: game, Language: language.ToLowerInvariant()))
+                .DistinctUntilChangedBy(static request => (request.Game?.AppCode, request.Language))
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Select(game =>
+                .Select(request =>
                 {
-                    var generation = Interlocked.Increment(ref _contentRequestGeneration);
-
-                    // 选择变化时立即推进目标身份，内容读取与控件入场并行进行。
-                    requestedGame = game;
-                    requestedAppCode = game?.AppCode ?? string.Empty;
-                    PresentationChanging?.Invoke(this, EventArgs.Empty);
-                    PrepareGameSelection(game);
-                    presentation.OnNext((game, null));
-                    PresentationPrepared?.Invoke(this, EventArgs.Empty);
-
-                    return Signal.FromAsync(async token =>
+                    var appCode = request.Game?.AppCode ?? string.Empty;
+                    var gameChanged = requestedAppCode != appCode;
+                    requestedGame = request.Game;
+                    requestedAppCode = appCode;
+                    requestedLanguage = request.Language;
+                    if (gameChanged)
                     {
-                        if (string.IsNullOrWhiteSpace(game?.AppCode)) return RxVoid.Default;
+                        // 选择变化时先切换身份，网络读取与控件入场并行。
+                        PresentationChanging?.Invoke(this, EventArgs.Empty);
+                        PrepareGameSelection(request.Game);
+                    }
+                    presentation.OnNext((request.Game, null));
+                    if (gameChanged) PresentationPrepared?.Invoke(this, EventArgs.Empty);
 
-                        var content = await _content
-                            .LoadAsync(game.AppCode, token)
-                            .ConfigureAwait(false);
-
-                        if (!IsContentRequestCurrent(generation, token)) return RxVoid.Default;
-
-                        // 某些缓存实现只返回内容而不重复发事件，直接发布一次保证首帧及时更新。
-                        var currentUpdate = _content.CurrentUpdate;
-                        await Dispatcher.UIThread.InvokeAsync(() =>
-                        {
-                            if (IsContentRequestCurrent(generation, token) &&
-                                string.Equals(currentUpdate.AppCode, game.AppCode, StringComparison.Ordinal) &&
-                                ReferenceEquals(currentUpdate.Content, content) &&
-                                !ReferenceEquals(presentation.Value.Content, content))
-                            {
-                                presentation.OnNext((game, content));
-                            }
-                        });
-
-                        return RxVoid.Default;
-                    });
+                    return Signal.FromAsync(token => _content.LoadAsync(appCode, request.Language, token));
                 })
                 .SwitchTo()
                 .Subscribe(
@@ -324,6 +335,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(DashboardToggleLabel));
+            this.RaisePropertyChanged(nameof(SurveyLabel));
         }
     } = null!;
 
@@ -383,14 +395,21 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
-            this.RaisePropertyChanged(nameof(IsMediaRailVisible));
-            this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
+            RaiseRailVisibility();
         }
     }
 
-    public bool IsMediaRailVisible => HasMediaLinks || Dashboard.IsAvailable;
+    public bool IsMediaRailVisible => HasMediaLinks || Dashboard.IsAvailable || Survey.IsVisible;
 
-    public bool ShowDashboardSeparator => HasMediaLinks && Dashboard.IsAvailable;
+    public bool ShowDashboardSeparator => HasMediaLinks && (Dashboard.IsAvailable || Survey.IsVisible);
+
+    public string SurveyLabel => _localization["sidebar.survey"];
+
+    private void RaiseRailVisibility()
+    {
+        this.RaisePropertyChanged(nameof(IsMediaRailVisible));
+        this.RaisePropertyChanged(nameof(ShowDashboardSeparator));
+    }
 
     public bool IsDashboardOpen
     {
@@ -407,6 +426,17 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsDashboardPanelVisible => Dashboard.IsAvailable && IsDashboardOpen;
 
+    public void CloseDashboard()
+    {
+        _openDashboards.Remove(_appCode);
+        IsDashboardOpen = false;
+    }
+
+    public Task RefreshContentAsync(bool refreshSurvey) =>
+        Task.WhenAll(
+            _content.RefreshAsync(_appCode, _localization.Language),
+            refreshSurvey ? Survey.RefreshAsync() : Task.CompletedTask);
+
     public string DashboardToggleLabel =>
         IsDashboardOpen ? Strings.CloseDashboard : Strings.OpenDashboard;
 
@@ -415,6 +445,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public TimeSpan DashboardSlideDuration => IsMotionReduced ? TimeSpan.Zero : TimeSpan.FromMilliseconds(300);
 
     public DashboardViewModel Dashboard { get; } = null!;
+
+    public SurveyViewModel Survey { get; } = null!;
 
     public PrimaryActionViewModel Action { get; } = null!;
 
@@ -527,7 +559,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RxVoid, RxVoid> UseStaticWallpaper { get; } = null!;
 
-    public ReactiveCommand<string?, RxVoid> OpenLink { get; } = null!;
+    public ReactiveCommand<MediaLink?, RxVoid> OpenLink { get; } = null!;
 
     public ReactiveCommand<RxVoid, RxVoid> OpenHotspot { get; } = null!;
 
@@ -589,6 +621,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _lifetime.Dispose();
         _decodeWidth.Dispose();
         Dashboard.Dispose();
+        Survey.Dispose();
 
         UseDynamicWallpaper.Dispose();
         UseStaticWallpaper.Dispose();
@@ -600,21 +633,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private void ApplyContent(Game? game, MainContent? content)
     {
         var appCode = game?.AppCode ?? string.Empty;
-        var contentChanged = !string.Equals(_appCode, appCode, StringComparison.Ordinal) ||
-            !ReferenceEquals(_appliedContent, content);
-
         _appCode = appCode;
-        _appliedContent = content;
-
-        if (contentChanged)
-        {
-            StaticHotspot = HotspotContent.Empty;
-            VideoHotspot = HotspotContent.Empty;
-        }
 
         var images = content?.Images ?? LauncherImageSet.Empty;
         ContentHasVideo = images.BackgroundVideo is not null;
-        HasBanners = images.VisibleBanners.Count > 0;
         HasNotices = HasAnnouncements(content);
 
         ReplaceMediaLinks(content);
@@ -629,11 +651,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         _appCode = game?.AppCode ?? string.Empty;
         IsDashboardOpen = _openDashboards.Contains(_appCode);
-        _appliedContent = null;
         StaticHotspot = HotspotContent.Empty;
         VideoHotspot = HotspotContent.Empty;
         ContentHasVideo = false;
-        HasBanners = false;
         HasNotices = false;
         ReplaceMediaLinks(null);
     }
@@ -652,17 +672,13 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private void ReplaceMediaLinks(MainContent? content)
     {
+        var items = content?.Sidebars.Where(static item => !string.IsNullOrWhiteSpace(item.Media)).ToArray() ?? [];
+        if (MediaLinks.Count == items.Length && MediaLinks.Zip(items).All(static pair =>
+            pair.First.Item with { SidebarLabels = null } == pair.Second with { SidebarLabels = null } &&
+            pair.First.Item.SidebarLabelsOrEmpty.SequenceEqual(pair.Second.SidebarLabelsOrEmpty))) return;
+
         MediaLinks.Clear();
-
-        if (content is not null)
-        {
-            foreach (var item in content.Sidebars)
-            {
-                if (string.IsNullOrWhiteSpace(item.Media)) continue;
-                MediaLinks.Add(MediaLink.From(item));
-            }
-        }
-
+        foreach (var item in items) MediaLinks.Add(MediaLink.From(item));
         HasMediaLinks = MediaLinks.Count > 0;
     }
 
@@ -806,6 +822,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Button = await buttonTask.ConfigureAwait(false),
             ButtonHover = await buttonHoverTask.ConfigureAwait(false),
             JumpUrl = single.JumpUrl,
+            NeedsToken = single.NeedToken == true,
             CallToAction = Strings.OpenHotspot,
         };
     }
@@ -817,14 +834,14 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            var hotspot = await hotspotLoad.ConfigureAwait(false);
+            var (staticHotspot, videoHotspot) = await hotspotLoad.ConfigureAwait(false);
             if (!IsArtworkCurrent(generation, cancellationToken)) return;
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (!IsArtworkCurrent(generation, cancellationToken)) return;
-                StaticHotspot = hotspot.Static;
-                VideoHotspot = hotspot.Video;
+                StaticHotspot = staticHotspot;
+                VideoHotspot = videoHotspot;
             });
         }
         catch (OperationCanceledException)
@@ -839,10 +856,6 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private bool IsArtworkCurrent(int generation, CancellationToken cancellationToken) =>
         !cancellationToken.IsCancellationRequested &&
         generation == Volatile.Read(ref _artworkGeneration);
-
-    private bool IsContentRequestCurrent(int generation, CancellationToken cancellationToken) =>
-        !cancellationToken.IsCancellationRequested &&
-        generation == Volatile.Read(ref _contentRequestGeneration);
 
     private string InstalledVersion(Game? game)
     {
@@ -1060,11 +1073,9 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(ShowEmptyFooterNote));
     }
 
-    private void Open(string? url, string target)
+    private Task OpenAsync(string? url, bool needsToken, string target)
     {
-        if (string.IsNullOrWhiteSpace(url)) return;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme is not ("http" or "https")) return;
+        if (!SafeLink.TryParse(url, out var uri)) return Task.CompletedTask;
 
         _telemetry.Event(
             "launcher_hotspot_jump_event",
@@ -1072,10 +1083,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             {
                 ["appcode"] = _appCode,
                 ["target"] = target,
-                ["jump_url"] = uri.AbsoluteUri,
+                ["jump_url"] = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped),
             });
 
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        return _links.OpenAsync(uri.AbsoluteUri, needsToken);
     }
 
 

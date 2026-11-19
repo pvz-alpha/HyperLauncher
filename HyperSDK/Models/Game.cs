@@ -24,7 +24,18 @@ public sealed record Game
 
     [JsonPropertyName("show_404_page")] public bool? Show404Page { get; init; }
 
+    public bool? ServiceStopped { get; init; }
+
+    public LauncherGameAccess? LauncherAccess { get; init; }
+
     public bool? IsGame { get; init; }
+}
+
+public enum LauncherGameAccess
+{
+    Released = 0,
+    Bookable = 1,
+    DownloadDisabled = 2,
 }
 
 public sealed record DownloadState

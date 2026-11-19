@@ -6,11 +6,10 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using HyperLauncher.Composition;
+using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -27,29 +26,47 @@ public enum GameBadgeKind
 }
 
 /// <summary>左栏和全部游戏页共享的游戏磁贴展示状态。</summary>
-public sealed class GameTileViewModel : ReactiveObject
+public sealed class GameTileViewModel(string appCode, GameTheme? theme) : ReactiveObject
 {
     private string _displayName = "";
     private string _badgeLabel = "";
     private string _actionLabel = "";
     private string _sizeText = "";
     private string _progressText = "";
-    public GameTileViewModel(string appCode, GameTheme? theme)
-    {
-        AppCode = appCode;
-        Theme = theme;
-        Accent = GameArtwork.Accent(theme);
-    }
 
-    public string AppCode { get; }
+    public string AppCode { get; } = appCode;
 
-    public GameTheme? Theme { get; }
+    public GameTheme? Theme { get; } = theme;
 
-    public IBrush Accent { get; }
+    public IBrush Accent { get; } = GameArtwork.Accent(theme);
 
     public IImage? Icon => GameArtwork.Icon(Theme);
 
-    public IImage? Cover => GameArtwork.Cover(Theme);
+    public IImage? Cover => RemoteCover ?? GameArtwork.Cover(Theme, CoverLanguage);
+
+    internal string CoverLanguage
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            this.RaisePropertyChanged(nameof(Cover));
+            this.RaisePropertyChanged(nameof(HasCover));
+        }
+    } = "zh-cn";
+
+    internal IImage? RemoteCover
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            this.RaisePropertyChanged(nameof(Cover));
+            this.RaisePropertyChanged(nameof(HasCover));
+        }
+    }
 
     public bool HasIcon => Icon is not null;
 
@@ -71,11 +88,41 @@ public sealed class GameTileViewModel : ReactiveObject
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(HasTransferState));
+            this.RaisePropertyChanged(nameof(ShowRailStatusIcon));
+            this.RaisePropertyChanged(nameof(IsRailQueued));
         }
     }
 
     public bool HasTransferState => Badge is GameBadgeKind.Downloading or GameBadgeKind.Paused or
         GameBadgeKind.Queued or GameBadgeKind.Error;
+
+    public bool ShowRailStatusIcon => HasTransferState && Badge != GameBadgeKind.Downloading;
+
+    public bool IsRailQueued => Badge == GameBadgeKind.Queued;
+
+    public bool ShowRailProgress
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool ShowRailDownloadArrow
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool ShowBookingMark
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public string RailTooltip
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "";
 
     public string BadgeLabel
     {
@@ -149,6 +196,12 @@ public sealed class GameTileViewModel : ReactiveObject
         internal set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public bool IsPreviewed
+    {
+        get;
+        internal set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     public bool CanQuickAction
     {
         get;
@@ -167,6 +220,12 @@ public sealed class GameTileViewModel : ReactiveObject
         ApplyBadgePaint(Badge);
 
         var progress = game.DownloadState?.Progress;
+        ShowRailProgress = HasTransferState && progress is not null;
+        ShowRailDownloadArrow = Badge == GameBadgeKind.Downloading && game.DownloadState?.Step == DownloadPhase.Download;
+        ShowBookingMark = game.State == GameState.BookedDownloadableMark;
+        RailTooltip = ShowBookingMark
+            ? strings.BookingReady.Replace("%1", DisplayName, StringComparison.Ordinal)
+            : DisplayName;
         HasProgress = Badge is GameBadgeKind.Downloading or GameBadgeKind.Paused && progress is not null;
         Progress = progress?.Ratio ?? 0;
         ProgressText = HasProgress
@@ -250,17 +309,20 @@ internal static class GameArtwork
 
     private const int CoverDecodeWidth = 360;
 
-    private static readonly Dictionary<string, IImage?> Cache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, IImage?> Cache = [with(StringComparer.Ordinal)];
 
     public static IImage? Icon(GameTheme? theme) =>
         Folder(theme) is { } folder
             ? Resolve("HlGameIcon" + Suffix(theme), $"{folder}/icon-official.png", decodeWidth: 0)
             : null;
 
-    public static IImage? Cover(GameTheme? theme) =>
-        Folder(theme) is { } folder
-            ? Resolve("HlGameCover" + Suffix(theme) + "ZhCn", $"{folder}/cover-zh-cn.webp", CoverDecodeWidth)
-            : null;
+    public static IImage? Cover(GameTheme? theme, string language)
+    {
+        if (Folder(theme) is not { } folder) return null;
+        var localized = new Uri($"avares://HyperLauncher/Assets/Games/{folder}/cover-{language}.webp");
+        return ArtworkCache.GetEmbedded(localized, CoverDecodeWidth)
+            ?? Resolve("HlGameCover" + Suffix(theme) + "ZhCn", $"{folder}/cover-zh-cn.webp", CoverDecodeWidth);
+    }
 
     public static Uri? CatalogBackgroundUri(GameTheme? theme) => theme switch
     {
@@ -346,11 +408,11 @@ public sealed class GameCatalogStrings
         AllGames = loc["allGames"];
         Back = loc["back"];
         Empty = loc["404"];
-        DragToReorder = Optional(loc, "allGames.drag_to_reorder");       
 
         Installed = Optional(loc, "allGames.state.installed");           
         NotInstalled = Optional(loc, "allGames.state.not_installed");    
         Booked = loc["mainBtn.normal.booked"];
+        BookingReady = loc["gameState.booked_downloadable_mark"];
         Queued = loc["download.queuing_download"];
         Downloading = loc["download.downloading"];
         Paused = loc["download.download_paused"];
@@ -367,11 +429,11 @@ public sealed class GameCatalogStrings
     public string AllGames { get; }
     public string Back { get; }
     public string Empty { get; }
-    public string DragToReorder { get; }
 
     public string Installed { get; }
     public string NotInstalled { get; }
     public string Booked { get; }
+    public string BookingReady { get; }
     public string Queued { get; }
     public string Downloading { get; }
     public string Paused { get; }
@@ -383,8 +445,6 @@ public sealed class GameCatalogStrings
     public string Pause { get; }
     public string Resume { get; }
     public string Retry { get; }
-
-    public bool HasDragHint => DragToReorder.Length > 0;
 
     public static GameCatalogStrings From(ILocalizationService loc) => new(loc);
 

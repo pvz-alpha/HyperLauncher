@@ -1,8 +1,6 @@
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
-using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
@@ -244,12 +242,11 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
     ];
 
     private static InjectionDllItem[] CreateItems(IEnumerable<string>? paths) =>
-        (paths ?? [])
+        [.. (paths ?? [])
             .Select(NormalizeDllPath)
             .Where(path => path is not null)
             .Select(path => new InjectionDllItem(path!, Path.GetFileName(path!)))
-            .DistinctBy(item => item.FullPath, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+            .DistinctBy(item => item.FullPath, StringComparer.OrdinalIgnoreCase)];
 
     private string ResolveGameName() => _catalog.Find(_appCode)?.DisplayName
         ?? _catalog.Find(_appCode)?.GameName

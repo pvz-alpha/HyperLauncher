@@ -88,6 +88,7 @@ public sealed class FakeAccountService : IAccountService
     public IObservable<UserInfo?> User => _user;
 
     public IObservable<RxVoid> SessionExpired { get; } = new Signal<RxVoid>();
+    public IObservable<AccountRestriction> SessionRestricted { get; } = new Signal<AccountRestriction>();
 
     public UserInfo? CurrentUser => _user.Value;
 
@@ -97,27 +98,27 @@ public sealed class FakeAccountService : IAccountService
 
     public Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null) =>
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default) =>
         Task.FromResult(new PhoneCodeResult { Sent = true });
 
-    public async Task<UserInfo> SignInWithPasswordAsync(
+    public Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default)
     {
         var user = new UserInfo { UserId = "10000000", Token = "design-token", Phone = phone };
-        await SetUserAsync(user, cancellationToken).ConfigureAwait(false);
-        return user;
+        _user.OnNext(user);
+        return Task.FromResult(user);
     }
 
     public Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null) =>
-        SignInWithPasswordAsync(phone, code, cancellationToken);
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default) =>
+        SignInWithPasswordAsync(phone, code, verify, cancellationToken);
 
     public Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ScanLoginTicket("design-scan", "https://example.invalid/"));
@@ -128,11 +129,8 @@ public sealed class FakeAccountService : IAccountService
     public Task<Uri> CreateBrowserSignInLinkAsync(Uri destination, string language, CancellationToken cancellationToken = default) =>
         Task.FromResult(destination);
 
-    private Task SetUserAsync(UserInfo user, CancellationToken cancellationToken)
-    {
-        _user.OnNext(user);
-        return Task.CompletedTask;
-    }
+    public Task<Uri?> CreateRecoveryLinkAsync(AccountRestriction restriction, string language, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Uri?>(null);
 
     public Task SignOutAsync(CancellationToken cancellationToken = default)
     {
@@ -164,7 +162,7 @@ public sealed class FakeContentService : IContentService
 {
     private readonly StateSignal<MainContent?> _content = new(MainContent.Empty);
     private readonly StateSignal<ContentUpdate> _updates =
-        new(new ContentUpdate(string.Empty, MainContent.Empty));
+        new(new ContentUpdate("", "", MainContent.Empty));
 
     public IObservable<MainContent?> Content => _content;
 
@@ -174,12 +172,21 @@ public sealed class FakeContentService : IContentService
 
     public ContentUpdate CurrentUpdate => _updates.Value;
 
-    public Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default)
+    public Task<MainContent?> LoadAsync(string appCode, string language, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _updates.OnNext(new ContentUpdate(appCode, _content.Value));
+        _updates.OnNext(new(appCode, language.ToLowerInvariant(), _content.Value));
         return Task.FromResult<MainContent?>(_content.Value);
     }
+
+    public Task RefreshAsync(string appCode, string language, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    public Task<MainContent?> PreloadAsync(string appCode, string language, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_content.Value);
+
+    public Task<GetSurveyPotResponse?> LoadSurveyAsync(string appCode, long lastTime, CancellationToken cancellationToken = default) =>
+        Task.FromResult<GetSurveyPotResponse?>(null);
 
     public Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,
@@ -238,7 +245,7 @@ public sealed class FakeGameProcessLauncher : IGameProcessLauncher
 
 public sealed class FakeShortcutService : IShortcutService
 {
-    private readonly HashSet<string> _created = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _created = [with(StringComparer.OrdinalIgnoreCase)];
 
     public Task<bool> CreateDesktopShortcutAsync(
         string name,

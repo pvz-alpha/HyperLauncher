@@ -232,11 +232,13 @@ public sealed class OfficialUpdateTests
         var installer = new GameInstaller(
             new LocalFileDownloader { ComputeHash = true },
             new ManagedSingleStreamPatchApplier(),
-            new InstallerOptions { EnforceDiskSpace = false });
-        installer.FaultHook = (point, detail) =>
+            new InstallerOptions { EnforceDiskSpace = false })
         {
-            if (point == InstallFaultPoint.FilePlaced && detail == "payload.txt")
-                File.WriteAllText(Path.Combine(installRoot, "payload.txt"), "corrupted");
+            FaultHook = (point, detail) =>
+            {
+                if (point == InstallFaultPoint.FilePlaced && detail == "payload.txt")
+                    File.WriteAllText(Path.Combine(installRoot, "payload.txt"), "corrupted");
+            }
         };
 
         await Assert.ThrowsAsync<InstallException>(() => installer.UpdateAsync(new UpdateRequest
@@ -418,8 +420,8 @@ public sealed class OfficialUpdateTests
                 await gameFilesStream.WriteAsync("archive metadata"u8.ToArray());
 
             var packageFiles = archive.CreateEntry("package_files");
-            await using (var packageFilesStream = packageFiles.Open())
-                await packageFilesStream.WriteAsync("package bookkeeping"u8.ToArray());
+            await using var packageFilesStream = packageFiles.Open();
+            await packageFilesStream.WriteAsync("package bookkeeping"u8.ToArray());
         }
 
         var archiveBytes = await File.ReadAllBytesAsync(archivePath);

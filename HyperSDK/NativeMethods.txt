@@ -1,4 +1,5 @@
 OpenProcess
+QueryFullProcessImageName
 CloseHandle
 VirtualAllocEx
 VirtualFreeEx

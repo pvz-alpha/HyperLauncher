@@ -1,28 +1,30 @@
 using HyperSDK.Abstractions;
-using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
-using HyperSDK.Storage;
 
 namespace HyperLauncher.Cli.Execution;
 
-public sealed class CliOperationService
+public sealed class CliOperationService(
+    ISettingsService settings,
+    IGameRegistry registry,
+    IGameCatalogService catalog,
+    IGameSelectionService selection,
+    IGameProcessLauncher launcher,
+    IIntegrityService integrity,
+    IChannelSwitchService channels,
+    GameActionService actions,
+    PreDownloadService predownload)
 {
-    private readonly ISettingsService _settings;
-    private readonly IGameRegistry _registry;
-    private readonly IGameCatalogService _catalog;
-    private readonly IGameSelectionService _selection;
-    private readonly IGameProcessLauncher _launcher;
-    private readonly IIntegrityService _integrity;
-    private readonly IChannelSwitchService _channels;
-    private readonly GameActionService _actions;
-    private readonly PreDownloadService _predownload;
-
-    public CliOperationService(ISettingsService settings, IGameRegistry registry, IGameCatalogService catalog,
-        IGameSelectionService selection, IGameProcessLauncher launcher, IIntegrityService integrity,
-        IChannelSwitchService channels, GameActionService actions, PreDownloadService predownload)
-    { _settings = settings; _registry = registry; _catalog = catalog; _selection = selection; _launcher = launcher; _integrity = integrity; _channels = channels; _actions = actions; _predownload = predownload; }
+    private readonly ISettingsService _settings = settings;
+    private readonly IGameRegistry _registry = registry;
+    private readonly IGameCatalogService _catalog = catalog;
+    private readonly IGameSelectionService _selection = selection;
+    private readonly IGameProcessLauncher _launcher = launcher;
+    private readonly IIntegrityService _integrity = integrity;
+    private readonly IChannelSwitchService _channels = channels;
+    private readonly GameActionService _actions = actions;
+    private readonly PreDownloadService _predownload = predownload;
 
     public async Task InitializeAsync(CancellationToken ct)
     {
@@ -33,13 +35,13 @@ public sealed class CliOperationService
 
     public IReadOnlyList<CliGameResult> List()
     {
-        return _catalog.Current.Select(game =>
+        return [.. _catalog.Current.Select(game =>
         {
             var installed = _registry.Find(game.AppCode);
             var all = _registry.FindAll(game.AppCode);
             return new CliGameResult(game.AppCode, game.DisplayName ?? game.GameName, installed?.InstallPath, installed?.Version,
-                all.Select(x => new CliInstallationResult(x.InstallPath, x.Version, x.Channel, x.ChannelId)).ToArray());
-        }).ToArray();
+                [.. all.Select(x => new CliInstallationResult(x.InstallPath, x.Version, x.Channel, x.ChannelId))]);
+        })];
     }
 
     public async Task<GameLaunchResult> LaunchAsync(string appCode, string? path, string? channel, bool? noInjection,
@@ -48,8 +50,7 @@ public sealed class CliOperationService
         var game = _registry.Find(appCode) ?? throw new KeyNotFoundException($"Game '{appCode}' is not installed.");
         if (!string.IsNullOrWhiteSpace(channel))
         {
-            var variant = _registry.FindAll(appCode).FirstOrDefault(x => string.Equals(x.Channel, channel, StringComparison.OrdinalIgnoreCase) || string.Equals(x.ChannelId, channel, StringComparison.OrdinalIgnoreCase));
-            if (variant is null) throw new KeyNotFoundException($"Channel '{channel}' is not installed for '{appCode}'.");
+            var variant = _registry.FindAll(appCode).FirstOrDefault(x => string.Equals(x.Channel, channel, StringComparison.OrdinalIgnoreCase) || string.Equals(x.ChannelId, channel, StringComparison.OrdinalIgnoreCase)) ?? throw new KeyNotFoundException($"Channel '{channel}' is not installed for '{appCode}'.");
             game = game with { InstallPath = variant.InstallPath, Version = variant.Version, ExecutablePath = variant.ExecutablePath, Channel = variant.Channel, ChannelId = variant.ChannelId, SubChannel = variant.SubChannel };
         }
         if (!string.IsNullOrWhiteSpace(path))
@@ -66,7 +67,7 @@ public sealed class CliOperationService
         var current = _settings.GetGame(appCode);
         var injection = noInjection == true ? new GameInjectionSettings() : current.Injection with
         {
-            Enabled = noInjection == true ? false : dlls.Count > 0 || (noInjection != true && current.Injection.Enabled),
+            Enabled = noInjection != true && (dlls.Count > 0 || (noInjection != true && current.Injection.Enabled)),
             Method = method ?? current.Injection.Method,
             DllPaths = dlls.Count > 0 ? dlls : current.Injection.DllPaths,
         };
@@ -83,18 +84,39 @@ public sealed class CliOperationService
         if (update && installed is null) throw new KeyNotFoundException("The game is not installed; use install.");
         await _selection.SelectAsync(appCode, ct).ConfigureAwait(false);
         await _actions.RefreshAsync(appCode, ct).ConfigureAwait(false);
-        await _actions.InvokeAsync(ct).ConfigureAwait(false);
+        if (_actions.CurrentState is MainButtonState.GameServiceStopped or MainButtonState.DisableDownload or
+            MainButtonState.Unbook or MainButtonState.Booked)
+            return (int)CliExitCode.Permission;
+
+        if (update)
+        {
+            if (_actions.CurrentState == MainButtonState.StartGame)
+                return (int)(_actions.CurrentUpdateStatus == GameUpdateStatus.Current
+                    ? CliExitCode.Success : CliExitCode.Network);
+
+            if (!await _actions.StartUpdateAsync(appCode, cancellationToken: ct).ConfigureAwait(false))
+                return (int)CliExitCode.Busy;
+        }
+        else
+        {
+            if (MainButtonStateMachine.ActionFor(_actions.CurrentState) is not
+                (MainButtonAction.Install or MainButtonAction.Resume))
+                return (int)CliExitCode.Permission;
+
+            await _actions.InvokeAsync(ct).ConfigureAwait(false);
+        }
         await _actions.LastOperation.WaitAsync(ct).ConfigureAwait(false);
-        return 0;
+        return (int)(_actions.CurrentState == MainButtonState.DownloadExcept ? CliExitCode.Internal : CliExitCode.Success);
     }
 
     public async Task<int> RunPreDownloadAsync(string appCode, CancellationToken ct)
     {
         await _selection.SelectAsync(appCode, ct).ConfigureAwait(false);
         await _predownload.RefreshAsync(appCode, ct).ConfigureAwait(false);
+        if (_predownload.CurrentState == PreDownloadState.None) return (int)CliExitCode.NotFound;
         await _predownload.InvokeAsync(ct).ConfigureAwait(false);
         await _predownload.LastOperation.WaitAsync(ct).ConfigureAwait(false);
-        return 0;
+        return (int)(_predownload.CurrentState == PreDownloadState.DownloadExcept ? CliExitCode.Internal : CliExitCode.Success);
     }
 
     public async Task<CliChannelResult> ChannelsAsync(string appCode, CancellationToken ct)
@@ -102,19 +124,17 @@ public sealed class CliOperationService
         var current = await _channels.GetCurrentAsync(appCode, ct).ConfigureAwait(false)
             ?? GameChannel.Find(_registry.Find(appCode)?.Channel, _registry.Find(appCode)?.SubChannel);
         var available = await _channels.GetAvailableChannelsAsync(appCode, ct).ConfigureAwait(false);
-        return new CliChannelResult(appCode, current?.Id, available.Select(x => x.Id).ToArray());
+        return new CliChannelResult(appCode, current?.Id, [.. available.Select(x => x.Id)]);
     }
 
     public async Task SelectChannelAsync(string appCode, string channel, CancellationToken ct)
     {
-        var target = GameChannel.Supported.FirstOrDefault(x => string.Equals(x.Id, channel, StringComparison.OrdinalIgnoreCase));
-        if (target is null) throw new ArgumentException($"Unknown channel '{channel}'.");
+        var target = GameChannel.Supported.FirstOrDefault(x => string.Equals(x.Id, channel, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Unknown channel '{channel}'.");
         var channelKey = $"{target.Channel}:{target.SubChannel}";
         var variant = _registry.FindAll(appCode).FirstOrDefault(item =>
             string.Equals(item.ChannelId, channelKey, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(item.ChannelId, target.Id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.Channel, target.Channel, StringComparison.OrdinalIgnoreCase));
-        if (variant is null) throw new KeyNotFoundException($"Channel '{channel}' is not installed for '{appCode}'.");
+            string.Equals(item.Channel, target.Channel, StringComparison.OrdinalIgnoreCase)) ?? throw new KeyNotFoundException($"Channel '{channel}' is not installed for '{appCode}'.");
         if (!await _registry.SelectInstallationAsync(appCode, variant.ChannelId ?? channelKey, ct).ConfigureAwait(false))
         {
             await _settings.UpdateGameAsync(appCode, current => current with
@@ -133,7 +153,7 @@ public sealed class CliOperationService
     {
         var target = GameChannel.Supported.FirstOrDefault(x => string.Equals(x.Id, channel, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Unknown channel '{channel}'.");
         var plan = await _channels.PlanAsync(appCode, target, ct).ConfigureAwait(false);
-        return new CliChannelResult(appCode, plan.Current.Id, [plan.Target.Id], plan.Differences.Select(x => new ChannelDifferenceResult(x.Path, x.Action.ToString(), x.Size, x.TransferSize)).ToArray());
+        return new CliChannelResult(appCode, plan.Current.Id, [plan.Target.Id], [.. plan.Differences.Select(x => new ChannelDifferenceResult(x.Path, x.Action.ToString(), x.Size, x.TransferSize))]);
     }
 
     public async Task ConvertChannelAsync(string appCode, string channel, bool dryRun, bool yes, CliOutput output, CancellationToken ct)

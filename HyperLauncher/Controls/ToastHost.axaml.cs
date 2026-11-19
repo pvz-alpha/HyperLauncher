@@ -12,7 +12,6 @@ using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 

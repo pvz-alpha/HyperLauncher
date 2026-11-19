@@ -45,11 +45,12 @@ public sealed class InstallStateStore
     public InstallLock? TryAcquireLock()
     {
         var path = InstallPaths.LockFile(_installRoot);
-        DurableFile.EnsureDirectory(InstallPaths.StateDirectory(_installRoot));
+        FileStream? handle = null;
 
         try
         {
-            var handle = new FileStream(
+            DurableFile.EnsureDirectory(InstallPaths.StateDirectory(_installRoot));
+            handle = new FileStream(
                 LongPath.Io(path), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
                 bufferSize: 64, FileOptions.DeleteOnClose);
 
@@ -60,8 +61,11 @@ public sealed class InstallStateStore
 
             return new InstallLock(handle);
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            handle?.Dispose();
+            return null;
+        }
     }
 }
 

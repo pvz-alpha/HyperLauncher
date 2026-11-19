@@ -2,8 +2,6 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
-using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
@@ -32,7 +30,7 @@ public sealed class SingleEntViewModel : DialogViewModelBase
         _entry = entry ?? content.CurrentContent?.SingleEnt?.SingleEnt;
         _signedIn = account.CurrentUser?.IsSignedIn == true;
 
-        Open = ReactiveCommand.Create(OpenDestination);
+        Open = ReactiveCommand.CreateFromTask(OpenDestinationAsync);
         SignIn = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.Login));
     }
 
@@ -106,11 +104,14 @@ public sealed class SingleEntViewModel : DialogViewModelBase
             .DisposeWith(disposables);
     }
 
-    private void OpenDestination()
+    private async Task OpenDestinationAsync()
     {
         if (!Uri.TryCreate(_entry?.JumpUrl, UriKind.Absolute, out var uri)) return;
 
-        _platform.OpenUrl(uri);
+        if (RequiresSignIn)
+            await _platform.OpenAccountPageAsync(uri).ConfigureAwait(true);
+        else
+            _platform.OpenUrl(uri);
         RequestClose();
     }
 }

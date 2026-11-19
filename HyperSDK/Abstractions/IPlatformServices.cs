@@ -12,6 +12,14 @@ public interface IGameProcessLauncher
     /// <summary>判断指定游戏是否正在运行。</summary>
     bool IsRunning(string appCode);
 
+    Task ReattachAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task ScanInstalledProcessesAsync(
+        IReadOnlyList<InstalledGame> installations, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task<bool> CloseTrackedGameAsync(string appCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult(!IsRunning(appCode));
+
     /// <summary>按安装信息和启动设置启动游戏。</summary>
     Task<GameLaunchResult> LaunchAsync(
         InstalledGame game,

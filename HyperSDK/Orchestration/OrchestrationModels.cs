@@ -51,6 +51,21 @@ public sealed record GameAvailability
     public bool ServiceStopped { get; init; }
 
     public bool BookingNoticeSeen { get; init; }
+
+    internal static GameAvailability FromCatalog(Game? game, bool booked = false) => new()
+    {
+        ServiceStopped = game?.ServiceStopped is true,
+        DownloadDisabled = game?.LauncherAccess == LauncherGameAccess.DownloadDisabled,
+        Standing = game?.LauncherAccess switch
+        {
+            LauncherGameAccess.Bookable when booked => ReleaseStanding.Booked,
+            LauncherGameAccess.Bookable => ReleaseStanding.Bookable,
+            _ => ReleaseStanding.Released,
+        },
+    };
+
+    internal bool AllowsDownload => !ServiceStopped && !DownloadDisabled &&
+        Standing is ReleaseStanding.Released or ReleaseStanding.BookedDownloadable;
 }
 
 public sealed record MainButtonInputs
@@ -136,6 +151,13 @@ public interface IStagedDataOwner
     /// <summary>获取当前是否存在不能直接清理的活动任务。</summary>
     bool IsBusy { get; }
 
+    bool IsBusyFor(string appCode) => IsBusy;
+
     /// <summary>中止活动任务并放弃受管暂存工作。</summary>
     Task AbandonStagedWorkAsync(CancellationToken cancellationToken = default);
+
+    Task AbandonStagedWorkAsync(string? appCode, CancellationToken cancellationToken) =>
+        AbandonStagedWorkAsync(cancellationToken);
+
+    Task RefreshAsync(string? appCode, CancellationToken cancellationToken) => Task.CompletedTask;
 }

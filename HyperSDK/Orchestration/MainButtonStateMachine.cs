@@ -35,8 +35,6 @@ public static class MainButtonStateMachine
         ArgumentNullException.ThrowIfNull(inputs);
         var availability = inputs.Availability;
 
-        if (availability.ServiceStopped) return MainButtonState.GameServiceStopped;
-
         if (inputs.Operation != LauncherOperation.None && IsLive(inputs.Status))
         {
             var running = ResolveRunning(inputs);
@@ -45,13 +43,15 @@ public static class MainButtonStateMachine
 
         if (inputs.IsLaunching) return MainButtonState.PrepareStartGame;
 
+        if (inputs.IsGameRunning) return MainButtonState.InGame;
+        if (availability.ServiceStopped) return MainButtonState.GameServiceStopped;
+        if (availability.DownloadDisabled) return MainButtonState.DisableDownload;
+
         if (inputs.Operation is LauncherOperation.Install or LauncherOperation.Update or LauncherOperation.Repair)
         {
             if (inputs.Status == OperationStatus.Paused) return MainButtonState.DownloadPaused;
             if (inputs.Status == OperationStatus.Faulted) return MainButtonState.DownloadExcept;
         }
-
-        if (inputs.IsGameRunning) return MainButtonState.InGame;
 
         switch (availability.Standing)
         {
@@ -70,8 +70,6 @@ public static class MainButtonStateMachine
             if (inputs.NeedsRepair) return MainButtonState.ContinueDownload;
             return inputs.UpdateAvailable ? MainButtonState.UpdateGame : MainButtonState.StartGame;
         }
-
-        if (availability.DownloadDisabled) return MainButtonState.DisableDownload;
 
         return inputs.HasResumableDownload ? MainButtonState.ContinueDownload : MainButtonState.DownloadGame;
     }
@@ -160,26 +158,18 @@ public static class PreDownloadStateMachine
         if (!inputs.IsOffered) return PreDownloadState.None;
         if (inputs.IsComplete) return PreDownloadState.PreDownloadFinish;
 
-        switch (inputs.Status)
+        return inputs.Status switch
         {
-            case OperationStatus.Queued:
-                return PreDownloadState.QueuingDownload;
-
-            case OperationStatus.Running:
-                return inputs.Phase == DownloadPhase.Check
-                    ? PreDownloadState.CheckingDownloadZip
-                    : PreDownloadState.Downloading;
-
-            case OperationStatus.Paused:
-                return PreDownloadState.DownloadPaused;
-
-            case OperationStatus.Faulted:
-                return PreDownloadState.DownloadExcept;
-        }
-
-        return inputs.HasResumableDownload
-            ? PreDownloadState.ContinueDownload
-            : PreDownloadState.DownloadGame;
+            OperationStatus.Queued => PreDownloadState.QueuingDownload,
+            OperationStatus.Running => inputs.Phase == DownloadPhase.Check
+                                ? PreDownloadState.CheckingDownloadZip
+                                : PreDownloadState.Downloading,
+            OperationStatus.Paused => PreDownloadState.DownloadPaused,
+            OperationStatus.Faulted => PreDownloadState.DownloadExcept,
+            _ => inputs.HasResumableDownload
+                        ? PreDownloadState.ContinueDownload
+                        : PreDownloadState.DownloadGame,
+        };
     }
 
     public static MainButtonAction ActionFor(PreDownloadState state) => state switch

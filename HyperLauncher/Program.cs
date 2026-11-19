@@ -1,5 +1,7 @@
 using Avalonia;
+#if DEBUG
 using Avalonia.Controls;
+#endif
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
@@ -11,15 +13,22 @@ internal sealed class Program
 
     internal static SingleInstanceGuard? Guard { get; private set; }
 
-    internal static BootstrapContext Bootstrap { get; private set; } = LauncherBootstrap.Create();
+    internal static BootstrapContext Bootstrap => _bootstrap ??= LauncherBootstrap.Create();
+    private static BootstrapContext? _bootstrap;
+
+    internal static LauncherArguments Activation { get; private set; }
 
     [STAThread]
     public static int Main(string[] args)
     {
+        Activation = LauncherArguments.Parse(args);
+        if (Activation.RegisterLinks) return WindowsLauncherLinks.Register() ? 0 : 1;
+
         var guard = new SingleInstanceGuard(Bootstrap);
         if (!guard.IsPrimary)
         {
-            guard.SignalPrimaryAsync(Environment.CommandLine).GetAwaiter().GetResult();
+            // 只向已运行窗口转交经过校验的游戏标识。
+            guard.SignalPrimaryAsync(Activation.AppCode ?? "activate").GetAwaiter().GetResult();
             guard.Dispose();
             return 0;
         }
@@ -28,14 +37,12 @@ internal sealed class Program
 
         try
         {
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime([]);
         }
         finally
         {
             guard.Dispose();
         }
-
-        return 0;
     }
 
     public static AppBuilder BuildAvaloniaApp()

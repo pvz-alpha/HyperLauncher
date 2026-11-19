@@ -65,6 +65,7 @@
                             IsVisible="{Binding !IsImmersion}">
                     <Button Classes="caption"
                             Command="{Binding ShowAccount}"
+                            IsVisible="{Binding ShowAccountEntry}"
                             ToolTip.Tip="{Binding Strings.SignIn}"
                             Content="&#xE77B;"/>
                     <Button Classes="caption"
@@ -74,10 +75,69 @@
                             AutomationProperties.Name="{Binding Strings.TopUp}">
                         <Image Width="20" Height="20" Source="{DynamicResource IconArtHeaderTopupCard}"/>
                     </Button>
-                    <Button Classes="caption"
-                            Command="{Binding ShowMessageCenter}"
-                            ToolTip.Tip="{Binding Strings.MessageCenter}"
-                            Content="&#xE7E7;"/>
+                    <Panel IsVisible="{Binding HasMicrocodeNotice}">
+                        <Button Name="MessageCenterButton"
+                                Classes="caption"
+                                Command="{Binding ShowMessageCenter}"
+                                AutomationProperties.Name="{Binding Strings.MessageCenter}"
+                                ToolTip.Tip="{Binding Strings.MessageCenter}">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource IconHeaderNoticeBell}" Fill="White"/>
+                            </Canvas>
+                        </Button>
+                        <Popup PlacementTarget="{Binding #MessageCenterButton}"
+                               Placement="BottomEdgeAlignedRight"
+                               HorizontalOffset="112"
+                               VerticalOffset="11"
+                               IsLightDismissEnabled="True"
+                               IsOpen="{Binding IsMicrocodeNoticeOpen, Mode=TwoWay}">
+                            <Border Width="365"
+                                    Background="{DynamicResource HlPanelBrush}"
+                                    CornerRadius="{StaticResource HlCornerRadiusLarge}"
+                                    BorderBrush="{DynamicResource HlBorderBrush}"
+                                    BorderThickness="{StaticResource HlBorderThicknessThin}"
+                                    BoxShadow="{StaticResource HlShadowPane}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,13">
+                                        <Border Width="24" Height="24" CornerRadius="4" ClipToBounds="True">
+                                            <Image Source="{StaticResource HlGameIconEndfield}"/>
+                                        </Border>
+                                        <TextBlock FontSize="13" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Text="{Binding Strings.HardwareAlert}"/>
+                                    </StackPanel>
+                                    <Border Height="0.5" Background="#1AFFFFFF"/>
+                                    <ScrollViewer MaxHeight="342"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Margin="16" Spacing="16" TextElement.FontSize="12">
+                                            <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeWarning}"/>
+                                            <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeSuggestion}"/>
+                                            <Border Background="#1AFFFFFF" CornerRadius="12" Padding="8">
+                                                <ItemsControl ItemsSource="{Binding HardwareNoticeRows}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:HardwareNoticeRow">
+                                                            <Grid ColumnDefinitions="120,*" ColumnSpacing="8" Margin="0,2">
+                                                                <TextBlock Text="{Binding Label}" Opacity="0.55" TextWrapping="Wrap"/>
+                                                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Border>
+                                            <StackPanel Spacing="4">
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryLeadIn}"/>
+                                                <HyperlinkButton HorizontalAlignment="Left" Padding="0"
+                                                                 Foreground="White"
+                                                                 Command="{Binding OpenHardwareAdvisory}">
+                                                    <TextBlock Text="{Binding Strings.AdvisoryLink}" TextWrapping="Wrap"/>
+                                                </HyperlinkButton>
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryTrailer}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </Panel>
                     <Button Classes="caption"
                             Command="{Binding ShowSettings}"
                             ToolTip.Tip="{Binding Strings.Settings}"

@@ -373,7 +373,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             ResumeOffset = offset,
             State = state,
 
-            ForceVerify = offset > 0 && state is { CleanStop: false },
+            ForceVerify = offset > 0 && state is not null &&
+                (!state.CleanStop || !string.Equals(state.Url, item.Url.AbsoluteUri, StringComparison.Ordinal)),
         };
     }
 
@@ -629,7 +630,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
     private static async Task RecordValidatorAsync(PlannedFile file, HttpResponseMessage response, CancellationToken ct)
     {
         var validator = ExtractValidator(response);
-        if (file.State is not null && string.Equals(file.State.Validator, validator, StringComparison.Ordinal)) return;
+        if (file.State is { } previous && previous.Url == file.Item.Url.AbsoluteUri &&
+            string.Equals(previous.Validator, validator, StringComparison.Ordinal)) return;
 
         var state = new PartialFileState
         {
@@ -781,10 +783,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         var mustVerify = (_options.VerifyAfterDownload || file.ForceVerify) && !string.IsNullOrEmpty(item.Md5);
         if (mustVerify)
         {
-            var actual = await _verifier.ComputeMd5Async(file.PartPath, ctx.Combined).ConfigureAwait(false);
-            if (actual is null)
-                throw new DownloadTransportException("could not read the staged file back to hash it");
-
+            var actual = await _verifier.ComputeMd5Async(file.PartPath, ctx.Combined).ConfigureAwait(false) ?? throw new DownloadTransportException("could not read the staged file back to hash it");
             if (!string.Equals(actual, item.Md5, StringComparison.OrdinalIgnoreCase))
             {
                 Log($"md5 {actual} != {item.Md5} for {item.RelativePath}");
@@ -852,7 +851,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         List<SessionItemState>? items = null;
         if (_options.PersistItemList)
         {
-            items = new List<SessionItemState>(session.Items.Count);
+            items = [with(session.Items.Count)];
             foreach (var item in session.Items)
             {
                 items.Add(new SessionItemState

@@ -14,6 +14,9 @@ public interface IAccountService
     /// <summary>服务端确认当前会话过期并已退出登录。</summary>
     IObservable<RxVoid> SessionExpired { get; }
 
+    /// <summary>服务端确认当前会话的账号受限并已退出登录。</summary>
+    IObservable<AccountRestriction> SessionRestricted { get; }
+
     /// <summary>获取当前已登录账号；未登录时为 <see langword="null"/>。</summary>
     UserInfo? CurrentUser { get; }
 
@@ -26,22 +29,22 @@ public interface IAccountService
     /// <summary>向指定手机号发送登录验证码。</summary>
     Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null);
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>使用手机号和密码登录。</summary>
     Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null);
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>使用手机号和短信验证码登录。</summary>
     Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null);
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>申请一个待用户扫码授权的国服登录二维码。</summary>
     Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default);
@@ -49,8 +52,11 @@ public interface IAccountService
     /// <summary>查询二维码状态，用户确认后换取并保存登录会话。</summary>
     Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken = default);
 
-    /// <summary>为受支持的官方账号页面生成浏览器登录链接，短时交换失败时返回普通链接。</summary>
+    /// <summary>为受支持的官方页面生成浏览器登录链接，短时交换失败时返回普通链接。</summary>
     Task<Uri> CreateBrowserSignInLinkAsync(Uri destination, string language, CancellationToken cancellationToken = default);
+
+    /// <summary>为本次待注销结果生成撤销注销页面链接。</summary>
+    Task<Uri?> CreateRecoveryLinkAsync(AccountRestriction restriction, string language, CancellationToken cancellationToken = default);
 
     /// <summary>清除当前账号和持久化会话。</summary>
     Task SignOutAsync(CancellationToken cancellationToken = default);
@@ -84,7 +90,13 @@ public interface IContentService
     ContentUpdate CurrentUpdate { get; }
 
     /// <summary>加载指定 AppCode 的主页内容。</summary>
-    Task<MainContent?> LoadAsync(string appCode, CancellationToken cancellationToken = default);
+    Task<MainContent?> LoadAsync(string appCode, string language, CancellationToken cancellationToken = default);
+
+    /// <summary>刷新当前内容。目标改变后，迟到的刷新不得重选游戏。</summary>
+    Task RefreshAsync(string appCode, string language, CancellationToken cancellationToken = default);
+
+    /// <summary>预取内容并返回结果，保持当前游戏和语言不变。</summary>
+    Task<MainContent?> PreloadAsync(string appCode, string language, CancellationToken cancellationToken = default);
 
     /// <summary>批量加载全部游戏页专用背景和封面，结果带有游戏身份。</summary>
     Task<IReadOnlyList<GameImageEntry>> LoadGameImagesAsync(
@@ -99,10 +111,12 @@ public interface IContentService
         GameAccount? account = null,
         CancellationToken cancellationToken = default);
 
+    Task<GetSurveyPotResponse?> LoadSurveyAsync(string appCode, long lastTime, CancellationToken cancellationToken = default);
+
     /// <summary>加载指定游戏下的账号角色列表；请求失败时返回 <see langword="null"/>。</summary>
     Task<IReadOnlyList<GameAccount>?> LoadGameAccountsAsync(
         string appCode,
         CancellationToken cancellationToken = default);
 }
 
-public readonly record struct ContentUpdate(string AppCode, MainContent? Content);
+public readonly record struct ContentUpdate(string AppCode, string Language, MainContent? Content);

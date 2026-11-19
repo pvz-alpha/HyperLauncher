@@ -74,11 +74,19 @@ public sealed class ActionProgressRing : Control
     public static readonly StyledProperty<bool> IsMotionReducedProperty =
         AvaloniaProperty.Register<ActionProgressRing, bool>(nameof(IsMotionReduced));
 
-    private const double Radius = 12;
-    private const double Thickness = 2;
+    public static readonly StyledProperty<double> RingRadiusProperty =
+        AvaloniaProperty.Register<ActionProgressRing, double>(nameof(RingRadius), 12);
+
+    public static readonly StyledProperty<double> StrokeThicknessProperty =
+        AvaloniaProperty.Register<ActionProgressRing, double>(nameof(StrokeThickness), 2);
+
+    public static readonly StyledProperty<double> TrackOpacityProperty =
+        AvaloniaProperty.Register<ActionProgressRing, double>(nameof(TrackOpacity), 0.2);
+
     private readonly RatioAnimator _animator;
 
-    static ActionProgressRing() => AffectsRender<ActionProgressRing>(StrokeProperty);
+    static ActionProgressRing() => AffectsRender<ActionProgressRing>(
+        StrokeProperty, RingRadiusProperty, StrokeThicknessProperty, TrackOpacityProperty);
 
     public ActionProgressRing()
     {
@@ -105,6 +113,24 @@ public sealed class ActionProgressRing : Control
         set => SetValue(IsMotionReducedProperty, value);
     }
 
+    public double RingRadius
+    {
+        get => GetValue(RingRadiusProperty);
+        set => SetValue(RingRadiusProperty, value);
+    }
+
+    public double StrokeThickness
+    {
+        get => GetValue(StrokeThicknessProperty);
+        set => SetValue(StrokeThicknessProperty, value);
+    }
+
+    public double TrackOpacity
+    {
+        get => GetValue(TrackOpacityProperty);
+        set => SetValue(TrackOpacityProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -123,28 +149,29 @@ public sealed class ActionProgressRing : Control
     {
         if (Stroke is not { } stroke) return;
 
+        var radius = RingRadius;
         var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        using (context.PushOpacity(0.2))
-            context.DrawEllipse(null, new Pen(stroke, Thickness), center, Radius, Radius);
+        using (context.PushOpacity(TrackOpacity))
+            context.DrawEllipse(null, new Pen(stroke, StrokeThickness), center, radius, radius);
 
         var ratio = _animator.Shown;
         if (ratio <= 0) return;
 
-        var pen = new Pen(stroke, Thickness, lineCap: PenLineCap.Round);
+        var pen = new Pen(stroke, StrokeThickness, lineCap: PenLineCap.Round);
         if (ratio >= 0.9999)
         {
-            context.DrawEllipse(null, pen, center, Radius, Radius);
+            context.DrawEllipse(null, pen, center, radius, radius);
             return;
         }
 
         var angle = ratio * Math.PI * 2;
-        var start = new Point(center.X, center.Y - Radius);
-        var end = new Point(center.X + Radius * Math.Sin(angle), center.Y - Radius * Math.Cos(angle));
+        var start = new Point(center.X, center.Y - radius);
+        var end = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
         var geometry = new StreamGeometry();
         using (var g = geometry.Open())
         {
             g.BeginFigure(start, isFilled: false);
-            g.ArcTo(end, new Size(Radius, Radius), 0, isLargeArc: ratio > 0.5, SweepDirection.Clockwise);
+            g.ArcTo(end, new Size(radius, radius), 0, isLargeArc: ratio > 0.5, SweepDirection.Clockwise);
             g.EndFigure(isClosed: false);
         }
 

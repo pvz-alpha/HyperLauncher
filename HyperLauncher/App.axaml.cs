@@ -2,11 +2,16 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperLauncher.Views;
 using HyperSDK.Abstractions;
+using HyperSDK.Models;
+using HyperSDK.Orchestration;
+using HyperSDK.Platform;
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HyperLauncher
@@ -33,6 +38,16 @@ namespace HyperLauncher
                 var settings = services.GetRequiredService<ISettingsService>();
                 settings.LoadAsync().GetAwaiter().GetResult();
                 ReconcileRunAtLoginRegistration(services, settings.Launcher);
+                var selection = services.GetRequiredService<IGameSelectionService>();
+                var catalog = services.GetRequiredService<IGameCatalogService>();
+                if (Program.Activation.AppCode is { } appCode && catalog.Find(appCode) is not null)
+                    selection.SelectAsync(appCode).GetAwaiter().GetResult();
+
+                var startup = new Dictionary<string, string>
+                {
+                    ["start_type"] = Program.Activation.Reason.ToString(CultureInfo.InvariantCulture),
+                };
+                services.GetRequiredService<ITelemetry>().Event(TelemetryEvents.ExeStart, startup);
 
                 var mainViewModel = services.GetRequiredService<MainViewModel>();
                 var mainWindow = new MainWindow
@@ -48,46 +63,126 @@ namespace HyperLauncher
                     mainWindow,
                     settings,
                     localization,
-                    Program.Guard);
+                    Program.Guard,
+                    selection,
+                    catalog,
+                    services.GetRequiredService<INavigationService>());
 
                 var account = services.GetRequiredService<IAccountService>();
                 var toasts = services.GetRequiredService<IToastService>();
+                var dialogs = services.GetRequiredService<IDialogService>();
+                var registry = services.GetRequiredService<IGameRegistry>();
+                var gameProcesses = services.GetRequiredService<IGameProcessLauncher>();
+                var actions = services.GetRequiredService<GameActionService>();
+                var preDownload = services.GetRequiredService<IPreDownloadService>();
+                var refreshLifetime = new CancellationTokenSource();
+                var refreshToken = refreshLifetime.Token;
+                var refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+                var processTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                var lastRefresh = DateTimeOffset.MinValue;
+                var refreshTask = Task.CompletedTask;
+                var processScan = Task.CompletedTask;
                 var expiryNoticePending = false;
+                AccountRestriction? pendingRestriction = null;
 
-                void ShowExpiryNotice()
+                async Task RefreshGameStatusAsync()
                 {
-                    if (!expiryNoticePending || !mainWindow.IsVisible || !mainWindow.IsActive ||
+                    try
+                    {
+                        await Task.WhenAll(
+                            catalog.RefreshAsync(refreshToken),
+                            actions.RefreshAsync(cancellationToken: refreshToken),
+                            preDownload.RefreshAsync(cancellationToken: refreshToken));
+                    }
+                    catch (OperationCanceledException) when (refreshToken.IsCancellationRequested) { }
+                }
+
+                void RefreshGameStatus()
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    if (!refreshTask.IsCompleted || now - lastRefresh < TimeSpan.FromSeconds(30)) return;
+                    lastRefresh = now;
+                    refreshTask = RefreshGameStatusAsync();
+                }
+
+
+                async Task ScanGameProcessesAsync()
+                {
+                    try { await gameProcesses.ScanInstalledProcessesAsync(registry.Current, refreshToken); }
+                    catch (OperationCanceledException) when (refreshToken.IsCancellationRequested) { }
+                }
+
+                void ScanGameProcesses()
+                {
+                    if (processScan.IsCompleted) processScan = ScanGameProcessesAsync();
+                }
+
+                async Task InitializeGameProcessesAsync()
+                {
+                    try
+                    {
+                        await Task.WhenAll(gameProcesses.ReattachAsync(refreshToken), registry.RefreshAsync(refreshToken));
+                        ScanGameProcesses();
+                    }
+                    catch (OperationCanceledException) when (refreshToken.IsCancellationRequested) { }
+                }
+
+                void ShowSessionNotice()
+                {
+                    if (!mainWindow.IsVisible || !mainWindow.IsActive ||
                         mainWindow.WindowState == WindowState.Minimized) return;
 
+                    var restriction = pendingRestriction;
+                    pendingRestriction = null;
+                    var expired = expiryNoticePending;
                     expiryNoticePending = false;
-                    if (account.CurrentUser is null)
+                    if (account.CurrentUser is not null) return;
+
+                    if (restriction is not null)
+                        dialogs.Show(AppDialog.AccountRestricted, restriction);
+                    else if (expired)
                         toasts.Show(localization["login.session_expired"], ToastKind.Warning, TimeSpan.FromSeconds(6));
                 }
 
                 void OnActivated(object? sender, EventArgs args)
                 {
-                    ShowExpiryNotice();
+                    ShowSessionNotice();
                     _ = account.ValidateSessionAsync();
+                    RefreshGameStatus();
+                    ScanGameProcesses();
                 }
 
                 mainWindow.Activated += OnActivated;
                 var expirySubscription = account.SessionExpired.ObserveOn(AvaloniaScheduler.Instance).Subscribe(_ =>
                 {
                     expiryNoticePending = true;
-                    ShowExpiryNotice();
+                    ShowSessionNotice();
+                });
+                var restrictionSubscription = account.SessionRestricted.ObserveOn(AvaloniaScheduler.Instance).Subscribe(restriction =>
+                {
+                    pendingRestriction = restriction;
+                    ShowSessionNotice();
                 });
 
                 // 这些任务互不依赖，不能串行阻塞首帧；各服务自行发布可恢复的初始状态。
                 _ = account.RestoreAsync();
 
-                _ = services.GetRequiredService<IGameRegistry>().RefreshAsync();
-                _ = services.GetRequiredService<IGameCatalogService>().RefreshAsync();
-                _ = services.GetRequiredService<IPreDownloadService>().RefreshAsync();
+                _ = InitializeGameProcessesAsync();
+                RefreshGameStatus();
+                refreshTimer.Tick += (_, _) => RefreshGameStatus();
+                refreshTimer.Start();
+                processTimer.Tick += (_, _) => ScanGameProcesses();
+                processTimer.Start();
 
                 desktop.ShutdownRequested += (_, _) =>
                 {
                     mainWindow.Activated -= OnActivated;
+                    refreshTimer.Stop();
+                    processTimer.Stop();
+                    refreshLifetime.Cancel();
+                    refreshLifetime.Dispose();
                     expirySubscription.Dispose();
+                    restrictionSubscription.Dispose();
                     _trayLifecycle?.Dispose();
                     _trayLifecycle = null;
                     _mainViewModelActivation?.Dispose();

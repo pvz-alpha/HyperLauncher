@@ -4,13 +4,11 @@ using HyperSDK.Platform.Interop;
 
 namespace HyperSDK.Platform;
 
-public sealed class ShortcutService : IShortcutService
+public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutService
 {
     private const string LinkExtension = ".lnk";
 
-    private readonly ITelemetry? _telemetry;
-
-    public ShortcutService(ITelemetry? telemetry = null) => _telemetry = telemetry;
+    private readonly ITelemetry? _telemetry = telemetry;
 
     public async Task<bool> CreateDesktopShortcutAsync(
         string name,
@@ -80,7 +78,7 @@ public sealed class ShortcutService : IShortcutService
         }
     }
 
-    public async Task<string?> ResolveDesktopShortcutAsync(string name, CancellationToken cancellationToken = default)
+    public static async Task<string?> ResolveDesktopShortcutAsync(string name, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -100,7 +98,7 @@ public sealed class ShortcutService : IShortcutService
         }
     }
 
-    public bool DeleteDesktopShortcut(string name)
+    public static bool DeleteDesktopShortcut(string name)
     {
         try
         {
@@ -127,9 +125,10 @@ public sealed class ShortcutService : IShortcutService
     {
         if (!Write(linkPath, target, arguments, iconPath, workingDirectory, description)) return false;
 
-        var readBack = ReadTarget(linkPath);
-        return readBack is not null
-               && string.Equals(readBack, target, StringComparison.OrdinalIgnoreCase);
+        var readBack = ReadShortcut(linkPath);
+        return readBack is { } link
+               && string.Equals(link.Target, target, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(link.Arguments, arguments ?? "", StringComparison.Ordinal);
     }
 
     private static bool Write(
@@ -176,7 +175,9 @@ public sealed class ShortcutService : IShortcutService
         }
     }
 
-    private static unsafe string? ReadTarget(string linkPath)
+    private static string? ReadTarget(string linkPath) => ReadShortcut(linkPath)?.Target;
+
+    private static unsafe (string Target, string Arguments)? ReadShortcut(string linkPath)
     {
         var hr = ShellLinkNative.TryCreateShellLink(out var instance);
         if (hr < 0 || instance is null) return null;
@@ -188,11 +189,18 @@ public sealed class ShortcutService : IShortcutService
             var link = (IShellLinkW)instance;
             var buffer = stackalloc char[ShellLinkNative.MaxPath];
             var findData = stackalloc byte[ShellLinkNative.Win32FindDataSize];
+            buffer[0] = '\0';
 
             link.GetPath(buffer, ShellLinkNative.MaxPath, findData, ShellLinkNative.SlgpRawPath);
 
-            var value = new string(buffer);
-            return value.Length == 0 ? null : value;
+            var target = new string(buffer);
+            if (target.Length == 0) return null;
+
+            const int maxArguments = 4096;
+            var arguments = stackalloc char[maxArguments];
+            arguments[0] = '\0';
+            link.GetArguments(arguments, maxArguments);
+            return (target, new string(arguments));
         }
         catch (COMException)
         {

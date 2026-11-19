@@ -6,7 +6,6 @@ using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -51,7 +50,6 @@ public sealed class DashboardStrings
         CopyUid = loc["dashboard.copy_uid"];
         Retry = loc["download.retry"];
 
-        SignInInvitation = loc["dashboard.sign_in_to_view_character_data"];
         LoadFailed = loc["dashboard.load_failed"];
         Loading = loc["dashboard.loading_character_data"];
     }
@@ -75,7 +73,6 @@ public sealed class DashboardStrings
     public string CopyUid { get; }
     public string Retry { get; }
 
-    public string SignInInvitation { get; }
     public string LoadFailed { get; }
     public string Loading { get; }
 }
@@ -293,13 +290,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
     private readonly IToastService? _toasts;
-    private readonly IDialogService? _dialogs;
 
     private readonly Signal<RxVoid> _loadTrigger = new();
     private readonly StateSignal<bool> _canLoad = new(false);
-    private readonly MultipleDisposable _cleanup = new();
+    private readonly MultipleDisposable _cleanup = [];
 
-    private readonly ObservableAsPropertyHelper<bool> _isSignedOut;
     private readonly ObservableAsPropertyHelper<bool> _isLoading;
     private readonly ObservableAsPropertyHelper<bool> _isNoCharacter;
     private readonly ObservableAsPropertyHelper<bool> _isFailed;
@@ -318,6 +313,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private long _contextVersion;
     private bool _loadPending;
     private DateTimeOffset? _nextPollAt;
+    private DateTimeOffset _lastLoadStarted;
     private GetKanbanResponse? _lastResponse;
     private DateTimeOffset _lastFetchedAt;
     private GameTheme? _currentTheme;
@@ -332,7 +328,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IToastService>(),
-            AppHost.GetForDesign<IDialogService>(),
             isSample: true)
     {
         ApplySample(DashboardSample.Endfield);
@@ -343,9 +338,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         IContentService content,
         IGameSelectionService selection,
         ILocalizationService localization,
-        IToastService? toasts = null,
-        IDialogService? dialogs = null)
-        : this(account, content, selection, localization, toasts, dialogs, isSample: false)
+        IToastService? toasts = null)
+        : this(account, content, selection, localization, toasts, isSample: false)
     {
     }
 
@@ -356,7 +350,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         IGameSelectionService selection,
         ILocalizationService localization,
         IToastService? toasts,
-        IDialogService? dialogs,
         bool isSample)
     {
         ArgumentNullException.ThrowIfNull(account);
@@ -369,19 +362,16 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _selection = selection;
         _localization = localization;
         _toasts = toasts;
-        _dialogs = dialogs;
         _isSample = isSample;
         _strings = new DashboardStrings(localization);
 
         Activator = new ViewModelActivator();
 
         Refresh = ReactiveCommand.CreateFromTask(FetchAsync, _canLoad, AvaloniaScheduler.Instance);
-        SignIn = ReactiveCommand.Create(RequestSignIn);
         CopyUid = ReactiveCommand.Create(() => Snapshot?.Uid);
 
         Signal.Merge(
                 Refresh.ThrownExceptions,
-                SignIn.ThrownExceptions,
                 CopyUid.ThrownExceptions)
             .Subscribe(OnUnexpected)
             .DisposeWith(_cleanup);
@@ -389,8 +379,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         Refresh.Subscribe(ApplyResult).DisposeWith(_cleanup);
 
         var state = this.WhenAnyValue(x => x.State);
-        _isSignedOut = state.Select(static s => s == DashboardPanelState.SignedOut)
-            .ToProperty(this, x => x.IsSignedOut, initialValue: true);
         _isLoading = state.Select(static s => s == DashboardPanelState.Loading)
             .ToProperty(this, x => x.IsLoading, initialValue: false);
         _isNoCharacter = state.Select(static s => s == DashboardPanelState.NoCharacter)
@@ -508,7 +496,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         private set => this.RaiseAndSetIfChanged(ref _now, value);
     }
 
-    public bool IsSignedOut => _isSignedOut.Value;
     public bool IsLoading => _isLoading.Value;
     public bool IsNoCharacter => _isNoCharacter.Value;
     public bool IsFailed => _isFailed.Value;
@@ -524,8 +511,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public string NicknameText => _nicknameText.Value;
 
     public ReactiveCommand<RxVoid, DashboardLoadResult> Refresh { get; }
-    public ReactiveCommand<RxVoid, RxVoid> SignIn { get; }
-
     public ReactiveCommand<RxVoid, string?> CopyUid { get; }
 
     public static DashboardViewModel CreateSample(
@@ -538,7 +523,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             AppHost.GetForDesign<IGameSelectionService>(),
             localization ?? AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IToastService>(),
-            AppHost.GetForDesign<IDialogService>(),
             isSample: true);
 
         vm.ApplySample(sample);
@@ -551,7 +535,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _loadTrigger.Dispose();
         _canLoad.Dispose();
 
-        _isSignedOut.Dispose();
         _isLoading.Dispose();
         _isNoCharacter.Dispose();
         _isFailed.Dispose();
@@ -564,7 +547,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _nicknameText.Dispose();
 
         Refresh.Dispose();
-        SignIn.Dispose();
         CopyUid.Dispose();
     }
 
@@ -602,17 +584,18 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private void OnContextChanged(UserInfo? user, Game? game)
     {
         var appCode = game?.AppCode;
-        var userId = user?.IsSignedIn == true ? user.UserId : null;
+        var userId = user is { IsSignedIn: true, Token.Length: > 0 } ? user.UserId : null;
         var theme = ThemeForAppCode(appCode) ?? game?.Theme;
         // 看板是按业务游戏开放的能力，不能依赖远程目录是否带有 theme 字段。
         // 目录缓存或旧版本目录缺少主题时，仍应让明日方舟和终末地显示看板入口。
         var supported = SupportsDashboard(appCode, theme);
+        var canLoad = userId is not null && supported && !string.IsNullOrEmpty(appCode);
         var themeChanged = CurrentTheme != theme;
 
         var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) &&
                           string.Equals(userId, _userId, StringComparison.Ordinal) &&
                           !themeChanged;
-        if (sameContext && IsAvailable == supported) return;
+        if (sameContext && IsAvailable == canLoad) return;
 
         _appCode = appCode;
         _userId = userId;
@@ -620,13 +603,13 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _loadPending = false;
         CurrentTheme = theme;
         _nextPollAt = null;
+        _lastLoadStarted = default;
         _lastResponse = null;
-        var canLoad = userId is not null && supported && !string.IsNullOrEmpty(appCode);
         _canLoad.OnNext(canLoad);
 
         Snapshot = null;
 
-        IsAvailable = supported;
+        IsAvailable = canLoad;
 
         if (!canLoad)
         {
@@ -654,7 +637,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     {
         Now = now;
 
-        if (_isSample || _nextPollAt is not { } due || now < due) return;
+        if (_isSample || !IsPageVisible || _nextPollAt is not { } due || now < due) return;
 
         _nextPollAt = null;
         RequestLoad();
@@ -668,10 +651,29 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     private void TryLoadPending()
     {
-        if (!_loadPending || !((ICommand)Refresh).CanExecute(null)) return;
+        if (!IsPageVisible || !_loadPending || !((ICommand)Refresh).CanExecute(null)) return;
 
         _loadPending = false;
         _loadTrigger.OnNext(RxVoid.Default);
+    }
+
+    internal bool IsPageVisible
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value) TryLoadPending();
+        }
+    } = true;
+
+    internal void RefreshOnActivation()
+    {
+        if (!_isSample && _canLoad.Value && !IsBusy &&
+            DateTimeOffset.Now - _lastLoadStarted >= TimeSpan.FromSeconds(30))
+        {
+            RequestLoad();
+        }
     }
 
     private void OnLanguageChanged()
@@ -692,6 +694,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         {
             return new DashboardLoadResult { ContextVersion = version, Skipped = true };
         }
+
+        _lastLoadStarted = DateTimeOffset.Now;
 
         try
         {
@@ -787,12 +791,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         };
     }
 
-    private RxVoid RequestSignIn()
-    {
-        _dialogs?.Show(AppDialog.Login);
-        return RxVoid.Default;
-    }
-
     internal void NotifyUidCopied() => _toasts?.Show(Strings.Copied, ToastKind.Success);
 
     private void OnUnexpected(Exception error) =>
@@ -803,7 +801,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private void ApplySample(DashboardSample sample)
     {
         var now = DateTimeOffset.Now;
-        IsAvailable = true;
+        IsAvailable = sample != DashboardSample.SignedOut;
         CurrentTheme = sample is DashboardSample.Arknights or DashboardSample.Stale
             ? GameTheme.Arknights
             : GameTheme.Endfield;

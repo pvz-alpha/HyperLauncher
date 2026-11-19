@@ -4,7 +4,6 @@ using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 

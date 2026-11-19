@@ -34,9 +34,7 @@ public interface IFileSizeProbe
     Task<long?> TryGetSizeAsync(Uri source, CancellationToken ct);
 }
 
-public sealed class FileDownloadException : Exception
+public sealed class FileDownloadException(string message, Exception? inner = null) : Exception(message, inner)
 {
-    public FileDownloadException(string message, Exception? inner = null) : base(message, inner) { }
-
     public string? RelativePath { get; init; }
 }

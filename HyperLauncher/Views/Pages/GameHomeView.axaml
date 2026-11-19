@@ -301,54 +301,64 @@
           </Transitions>
         </Grid.Transitions>
 
-        <Border Grid.Column="0"
-                Height="{StaticResource HlBannerBlockHeight}"
-                CornerRadius="{StaticResource HlCornerRadiusXLarge}"
-                ClipToBounds="True"
-                BorderThickness="{StaticResource HlBorderThicknessThin}"
-                BorderBrush="{DynamicResource HlBorderBrush}"
-                Background="Transparent"
-                BoxShadow="{StaticResource HlShadowLevel2}"
-                IsVisible="{Binding HasFooterContent}">
-          <StackPanel Orientation="Horizontal">
-            <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
-                                     Height="{StaticResource HlBannerBlockHeight}"
-                                     IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
-            <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
-                                  Height="{StaticResource HlAnnouncementPanelHeight}"
-                                  Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
-                                  IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
-                                  IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasNotices}" />
-          </StackPanel>
-        </Border>
-
-        <Border Grid.Column="0"
-                Width="{StaticResource HlAnnouncementPanelWidth}"
-                Height="{StaticResource HlAnnouncementPanelHeight}"
-                CornerRadius="{StaticResource HlCornerRadiusXLarge}"
-                BorderThickness="{StaticResource HlBorderThicknessThin}"
-                BorderBrush="{DynamicResource HlBorderBrush}"
-                Background="{DynamicResource HlPanelBrush}"
-                BoxShadow="{StaticResource HlShadowLevel2}"
-                IsVisible="{Binding ShowEmptyFooterNote}">
-          <StackPanel Orientation="Horizontal"
-                      Spacing="12"
-                      Margin="20"
-                      VerticalAlignment="Center">
-            <Border Width="2"
-                    CornerRadius="{StaticResource HlCornerRadiusXSmall}"
-                    Background="{DynamicResource HlOverlay20Brush}" />
-            <StackPanel Spacing="4" VerticalAlignment="Center" MaxWidth="340">
-              <TextBlock Theme="{StaticResource HlTextLabel}"
-                         Foreground="{DynamicResource HlTextPrimaryBrush}"
-                         Text="{Binding Strings.NoContent}" />
-              <TextBlock Theme="{StaticResource HlTextCaption}"
-                         Foreground="{DynamicResource HlTextSubtleBrush}"
-                         TextWrapping="Wrap"
-                         Text="{Binding Strings.NoContentHint}" />
+        <Panel Grid.Column="0" Name="HomeFeed">
+          <Panel.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="0.25,0.1,0.25,1" />
+              <TransformOperationsTransition Property="RenderTransform"
+                                             Duration="0:0:0.3"
+                                             Easing="0.25,0.1,0.25,1" />
+            </Transitions>
+          </Panel.Transitions>
+          <Border
+                  Height="{StaticResource HlBannerBlockHeight}"
+                  CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                  ClipToBounds="True"
+                  BorderThickness="{StaticResource HlBorderThicknessThin}"
+                  BorderBrush="{DynamicResource HlBorderBrush}"
+                  Background="Transparent"
+                  BoxShadow="{StaticResource HlShadowLevel2}"
+                  IsVisible="{Binding HasFooterContent}">
+            <StackPanel Orientation="Horizontal">
+              <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
+                                       Height="{StaticResource HlBannerBlockHeight}"
+                                       IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
+              <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
+                                    Height="{StaticResource HlAnnouncementPanelHeight}"
+                                    Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
+                                    IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
+                                    IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasNotices}" />
             </StackPanel>
-          </StackPanel>
-        </Border>
+          </Border>
+
+          <Border
+                  Width="{StaticResource HlAnnouncementPanelWidth}"
+                  Height="{StaticResource HlAnnouncementPanelHeight}"
+                  CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                  BorderThickness="{StaticResource HlBorderThicknessThin}"
+                  BorderBrush="{DynamicResource HlBorderBrush}"
+                  Background="{DynamicResource HlPanelBrush}"
+                  BoxShadow="{StaticResource HlShadowLevel2}"
+                  IsVisible="{Binding ShowEmptyFooterNote}">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="12"
+                        Margin="20"
+                        VerticalAlignment="Center">
+              <Border Width="2"
+                      CornerRadius="{StaticResource HlCornerRadiusXSmall}"
+                      Background="{DynamicResource HlOverlay20Brush}" />
+              <StackPanel Spacing="4" VerticalAlignment="Center" MaxWidth="340">
+                <TextBlock Theme="{StaticResource HlTextLabel}"
+                           Foreground="{DynamicResource HlTextPrimaryBrush}"
+                           Text="{Binding Strings.NoContent}" />
+                <TextBlock Theme="{StaticResource HlTextCaption}"
+                           Foreground="{DynamicResource HlTextSubtleBrush}"
+                           TextWrapping="Wrap"
+                           Text="{Binding Strings.NoContentHint}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Panel>
 
         <StackPanel Grid.Column="2"
                     Orientation="Horizontal"

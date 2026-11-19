@@ -13,7 +13,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
     private readonly string _sessionDirectory;
     private readonly DownloadTransferBudget _transferBudget;
     private readonly Lock _liveGate = new();
-    private readonly HashSet<DownloadEngine> _live = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<DownloadEngine> _live = [with(ReferenceEqualityComparer.Instance)];
 
     private int _stop;
     private bool _clearOnStop;

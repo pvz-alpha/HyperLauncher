@@ -18,6 +18,8 @@ public sealed record GameBuild
 
     public required GetLatestGameResponse Response { get; init; }
 
+    public GameUpdateStatus UpdateStatus { get; init; }
+
     public required DateTimeOffset FetchedAt { get; init; }
 
     public DateTimeOffset? SignedUrlsIssuedAt { get; init; }
@@ -59,11 +61,11 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private readonly ITelemetry? _telemetry;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, string> _appCodes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, GameBuild> _builds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Task<GameBuild?>> _inFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _appCodes = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Dictionary<string, GameBuild> _builds = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, Task<GameBuild?>> _inFlight = [with(StringComparer.Ordinal)];
 
-    private readonly Dictionary<string, GameManifest> _manifests = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, GameManifest> _manifests = [with(StringComparer.Ordinal)];
 
     private long _seq;
 
@@ -118,10 +120,19 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return build is null ? null : ToVersionInfo(build);
     }
 
+    public async Task<GameUpdateStatus> CheckUpdateAsync(
+        string appCode, string installedVersion, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(installedVersion)) return GameUpdateStatus.Unknown;
+        var build = await GetBuildAsync(appCode, forceRefresh: false, cancellationToken, installedVersion.Trim())
+            .ConfigureAwait(false);
+        return build?.UpdateStatus ?? GameUpdateStatus.Unknown;
+    }
+
     public async Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
-        CancellationToken cancellationToken = default,
-        bool forceRefresh = false)
+        bool forceRefresh = false,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(appCode)) return null;
 
@@ -242,13 +253,14 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return Trimmed(game?.AppCode);
     }
 
-    private Task<GameBuild?> GetBuildAsync(string appCode, bool forceRefresh, CancellationToken cancellationToken)
+    private Task<GameBuild?> GetBuildAsync(
+        string appCode, bool forceRefresh, CancellationToken cancellationToken, string? requestedVersion = null)
     {
         var canonical = CanonicalAppCode(appCode);
         var installed = _registry?.Find(canonical) ?? _registry?.Find(appCode);
-        var installedVersion = Trimmed(installed?.Version) ?? "";
+        var installedVersion = requestedVersion ?? Trimmed(installed?.Version) ?? "";
         // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
-        var cacheKey = canonical + '\0' + installedVersion + '\0' + installed?.InstallPath;
+        var cacheKey = $"{canonical}\0{installedVersion}\0{installed?.InstallPath}\0{installed?.Channel}\0{installed?.SubChannel}";
         Task<GameBuild?> pending;
 
         lock (_gate)
@@ -310,6 +322,16 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         var requestContext = await ResolveRequestContextAsync(appCode, cancellationToken).ConfigureAwait(false);
         var response = await AskAsync(resolvedAppCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
+        // 空版本补查只用于补齐文件清单，不能替代已安装版本的更新判定。
+        var updateStatus = installedVersion.Length > 0 &&
+            (Trimmed(response?.RequestVersion) is not { } echoedVersion || echoedVersion == installedVersion)
+            ? response?.Action switch
+            {
+                0 => GameUpdateStatus.Current,
+                > 0 => GameUpdateStatus.UpdateAvailable,
+                _ => GameUpdateStatus.Unknown,
+            }
+            : GameUpdateStatus.Unknown;
 
         if (response is not null && installedVersion.Length > 0 && !HasFileTree(response))
         {
@@ -327,6 +349,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             AppCode = resolvedAppCode,
             Response = response,
+            UpdateStatus = updateStatus,
             FetchedAt = now,
             SignedUrlsIssuedAt = issuedAt,
             StaleAt = StaleAtFor(now, issuedAt),
@@ -426,15 +449,14 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         IReadOnlyList<PackageEntry>? packages = null;
         if (TryFullInstallParts(response.Package, out var packageParts))
         {
-            packages = packageParts
+            packages = [.. packageParts
                 .Select(static part => new PackageEntry
                 {
                     Path = part.FileName,
                     Url = part.Url,
                     Md5 = part.Md5,
                     Size = part.Size,
-                })
-                .ToArray();
+                })];
         }
 
         return new GameVersionInfo

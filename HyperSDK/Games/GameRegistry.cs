@@ -248,7 +248,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                 yield return (directory, InstallOrigin.Detected);
         }
 
-        var installRoot = InstallLocations.ParentRoot(_settings, _bootstrap);
+        var installRoot = InstallLocations.ParentRoot(_settings);
         if (!string.IsNullOrWhiteSpace(installRoot))
         {
             foreach (var directory in Children(installRoot))
@@ -312,7 +312,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         };
     }
 
-    private GameInstallation ToInstallation(InstalledGame game) => new()
+    private static GameInstallation ToInstallation(InstalledGame game) => new()
     {
         AppCode = CanonicalAppCode(game.AppCode),
         InstallPath = game.InstallPath,

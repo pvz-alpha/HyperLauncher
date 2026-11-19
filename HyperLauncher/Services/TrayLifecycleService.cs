@@ -37,7 +37,10 @@ internal sealed class TrayLifecycleService : IDisposable
         MainWindow window,
         ISettingsService settings,
         ILocalizationService localization,
-        ISingleInstanceGuard? singleInstanceGuard)
+        ISingleInstanceGuard? singleInstanceGuard,
+        IGameSelectionService selection,
+        IGameCatalogService catalog,
+        INavigationService navigation)
     {
         ArgumentNullException.ThrowIfNull(desktop);
         ArgumentNullException.ThrowIfNull(window);
@@ -52,10 +55,12 @@ internal sealed class TrayLifecycleService : IDisposable
         _showWindowItem = new NativeMenuItem();
         _exitItem = new NativeMenuItem();
 
-        var menu = new NativeMenu();
-        menu.Add(_showWindowItem);
-        menu.Add(new NativeMenuItemSeparator());
-        menu.Add(_exitItem);
+        var menu = new NativeMenu
+        {
+            _showWindowItem,
+            new NativeMenuItemSeparator(),
+            _exitItem
+        };
 
         using var iconStream = AssetLoader.Open(TrayIconUri);
         _trayIcon = new TrayIcon
@@ -78,7 +83,15 @@ internal sealed class TrayLifecycleService : IDisposable
             .Subscribe(_ => RunOnUiThread(UpdateMenuText));
 
         _activationSubscription = singleInstanceGuard?.ActivationRequested
-            .Subscribe(_ => RunOnUiThread(ShowMainWindow));
+            .Subscribe(target => RunOnUiThread(() =>
+            {
+                if (catalog.Find(target) is { } game)
+                {
+                    _ = selection.SelectAsync(game.AppCode);
+                    navigation.NavigateTo(AppPage.GameHome);
+                }
+                ShowMainWindow();
+            }));
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)

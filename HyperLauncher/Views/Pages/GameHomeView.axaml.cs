@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.NetworkInformation;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -6,9 +8,11 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
 using HyperLauncher.ViewModels;
+using HyperLauncher.Views.Panels;
 
 namespace HyperLauncher.Views.Pages;
 
@@ -32,10 +36,13 @@ public partial class GameHomeView : UserControl
     private readonly MediaRail _mediaRailArea;
 
     private IDisposable? _layoutWatch;
+    private readonly DispatcherTimer _contentRefreshTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private Window? _window;
     private string? _openedVideoSource;
     private int _presentationGeneration;
     private bool _mainActionHovered;
     private bool _preDownloadHovered;
+    private bool _pageImmersive;
 
     public GameHomeView()
     {
@@ -82,7 +89,17 @@ public partial class GameHomeView : UserControl
         _model.PresentationChanging += OnPresentationChanging;
         _model.PresentationPrepared += OnPresentationPrepared;
         _model.Action.ProgressCardChanged += OnProgressCardChanged;
+        _window = topLevel as Window;
+        if (_window is not null)
+        {
+            _window.Activated += OnWindowActivated;
+            _window.PropertyChanged += OnWindowPropertyChanged;
+        }
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+        _contentRefreshTimer.Tick += OnContentRefreshTick;
+        _contentRefreshTimer.Start();
         _model.Activator.Activate();
+        UpdatePageVisibility();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -94,10 +111,112 @@ public partial class GameHomeView : UserControl
         _model.PresentationChanging -= OnPresentationChanging;
         _model.PresentationPrepared -= OnPresentationPrepared;
         _model.Action.ProgressCardChanged -= OnProgressCardChanged;
+        if (_window is not null)
+        {
+            _window.Activated -= OnWindowActivated;
+            _window.PropertyChanged -= OnWindowPropertyChanged;
+            _window = null;
+        }
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        _contentRefreshTimer.Stop();
+        _contentRefreshTimer.Tick -= OnContentRefreshTick;
+        _pageImmersive = false;
+        SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
         SetContentMotion(hidden: false, animate: false);
         _model.Activator.Deactivate();
 
         base.OnDetachedFromVisualTree(e);
+    }
+
+    internal bool IsPageGestureSource(Visual source)
+    {
+        for (Visual? visual = source; visual is not null; visual = visual.GetVisualParent())
+        {
+            if (visual == this) return true;
+            if (visual is Button or TextBox or ScrollViewer or MediaRail or DashboardPanel ||
+                visual == HomeFeed && !_pageImmersive) return false;
+        }
+
+        return false;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (e.Handled || e.Source is not Visual source || !IsPageGestureSource(source)) return;
+
+        switch (e.GetCurrentPoint(this).Properties.PointerUpdateKind)
+        {
+            case PointerUpdateKind.LeftButtonPressed when e.ClickCount == 2:
+                _pageImmersive = !_pageImmersive;
+                if (_pageImmersive) _model.CloseDashboard();
+                _mediaRailArea.CloseFlyouts();
+                var animate = !Motion.IsReduced(_model.IsMotionReduced);
+                if (!_pageImmersive && animate)
+                    SetMotionState(HomeFeed, 0, 40, hidden: true, animate: false);
+                SetMotionState(HomeFeed, 0, 20, _pageImmersive, animate);
+                SetMotionState(_hotspotArea, -20, 0, _pageImmersive, animate);
+                SetMotionState(_mediaRailArea, 20, 0, _pageImmersive, animate);
+                e.Handled = true;
+                break;
+            case PointerUpdateKind.RightButtonPressed:
+                _model.CloseDashboard();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty && _window is not null)
+        {
+            if (!IsVisible && _pageImmersive)
+            {
+                _pageImmersive = false;
+                SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
+                SetContentMotion(hidden: false, animate: false);
+            }
+            UpdatePageVisibility();
+            RequestRefresh(refreshSurvey: false, refreshDashboard: true);
+        }
+    }
+
+    private bool IsPageVisible => IsEffectivelyVisible && _window is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    private void OnWindowActivated(object? sender, EventArgs e) =>
+        RequestRefresh(refreshSurvey: false, refreshDashboard: true);
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty || e.Property == Window.WindowStateProperty)
+            UpdatePageVisibility();
+    }
+
+    private void UpdatePageVisibility() => _model.Dashboard.IsPageVisible = IsPageVisible;
+
+    private void OnContentRefreshTick(object? sender, EventArgs e) =>
+        RequestRefresh(refreshSurvey: true, refreshDashboard: false);
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable)
+            Dispatcher.UIThread.Post(() => RequestRefresh(refreshSurvey: true, refreshDashboard: true));
+    }
+
+    private async void RequestRefresh(bool refreshSurvey, bool refreshDashboard)
+    {
+        if (!IsPageVisible) return;
+        if (refreshDashboard) _model.Dashboard.RefreshOnActivation();
+
+        try
+        {
+            await _model.RefreshContentAsync(refreshSurvey);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[home] revalidation failed ({ex.GetType().Name}).");
+        }
     }
 
     private void OnBackgroundVideoOpening(object? sender, EventArgs e)
@@ -183,15 +302,15 @@ public partial class GameHomeView : UserControl
 
     private static void SetVideoTransition(FfmpegVideoSurface player, TimeSpan duration)
     {
-        player.Transitions = new Transitions
-        {
+        player.Transitions =
+        [
             new DoubleTransition
             {
                 Property = Visual.OpacityProperty,
                 Duration = duration,
                 Easing = new SplineEasing(0.42, 0, 0.58, 1),
             },
-        };
+        ];
     }
 
     private static bool VideoSourcesEqual(string? opened, string? current)
@@ -221,6 +340,8 @@ public partial class GameHomeView : UserControl
         Interlocked.Increment(ref _presentationGeneration);
         CloseDownloadPopups();
         _mediaRailArea.CloseFlyouts();
+        _pageImmersive = false;
+        SetMotionState(HomeFeed, 0, 0, hidden: false, animate: false);
         SetContentMotion(hidden: true, animate: false);
     }
 
@@ -300,8 +421,8 @@ public partial class GameHomeView : UserControl
     private void SetContentMotion(bool hidden, bool animate)
     {
         SetMotionState(_footerArea, 0, 20, hidden, animate);
-        SetMotionState(_hotspotArea, 0, 20, hidden, animate);
-        SetMotionState(_mediaRailArea, 20, 0, hidden, animate);
+        SetMotionState(_hotspotArea, 0, 20, hidden || _pageImmersive, animate);
+        SetMotionState(_mediaRailArea, 20, 0, hidden || _pageImmersive, animate);
     }
 
     private static void SetMotionState(

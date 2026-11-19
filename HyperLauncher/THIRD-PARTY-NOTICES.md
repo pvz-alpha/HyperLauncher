@@ -44,6 +44,7 @@ This product bundles the following third-party components. The full license text
 - **Microsoft.Extensions.DependencyInjection.Abstractions** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.Logging.Abstractions** 8.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Windows.CsWin32** 0.3.298 — MIT — © Microsoft Corporation. All rights reserved.
+- **System.CommandLine** 3.0.0 — MIT — Copyright (c) .NET Foundation and Contributors.
 - **Microsoft.IO.RecyclableMemoryStream** 3.0.1 — MIT — © Microsoft Corporation. All rights reserved.
 - **ReactiveUI** 24.1.0 — MIT — Copyright (c) .NET Foundation and Contributors
 - **ReactiveUI.Avalonia** 12.1.1 — MIT — Copyright (c) 2019-2026 ReactiveUI and Avalonia Teams, and Contributors

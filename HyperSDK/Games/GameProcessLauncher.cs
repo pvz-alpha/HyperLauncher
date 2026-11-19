@@ -4,6 +4,8 @@ using System.Diagnostics;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
+using Windows.Win32;
+using Windows.Win32.System.Threading;
 
 namespace HyperSDK.Games;
 
@@ -36,6 +38,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private readonly StateSignal<IReadOnlySet<string>> _running = new(Empty);
     private readonly Signal<string> _exited = new();
     private readonly Lock _publishLock = new();
+    private readonly SemaphoreSlim _processScan = new(1);
 
     private bool _disposed;
 
@@ -165,6 +168,110 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
                 ["count"] = reattached.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
         }
+    }
+
+    public async Task ScanInstalledProcessesAsync(
+        IReadOnlyList<InstalledGame> installations, CancellationToken cancellationToken = default)
+    {
+        if (installations.Count == 0 || _disposed) return;
+
+        await _processScan.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => Scan(installations, cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _processScan.Release();
+        }
+    }
+
+    private void Scan(IReadOnlyList<InstalledGame> installations, CancellationToken cancellationToken)
+    {
+        var roots = installations
+            .SelectMany(static game => game.Installations.Count == 0
+                ? [(game.AppCode, game.InstallPath)]
+                : game.Installations.Select(installation => (game.AppCode, installation.InstallPath)))
+            .Where(static game => !string.IsNullOrWhiteSpace(game.InstallPath))
+            .Select(static game => (game.AppCode, Root: Normalise(game.InstallPath)))
+            .Where(static game => game.Root is not null)
+            .Select(static game => (game.AppCode, Root: Path.TrimEndingDirectorySeparator(game.Root!)))
+            .Where(static game => game.Root != Path.GetPathRoot(game.Root))
+            .OrderByDescending(static game => game.Root.Length)
+            .ToArray();
+
+        if (roots.Length == 0) return;
+        var changed = false;
+        Process[] processes;
+        try { processes = Process.GetProcesses(); }
+        catch (Win32Exception) { return; }
+        try
+        {
+            for (var index = 0; index < processes.Length; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_disposed) return;
+                var process = processes[index];
+                if (process.Id == Environment.ProcessId || _tracked.ContainsKey(process.Id)) continue;
+
+                var path = ProcessImage(process);
+                if (path is null || IsForeignLauncherBinary(path)) continue;
+
+                foreach (var (appCode, root) in roots)
+                {
+                    if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    // 使用进程句柄追踪退出，后续扫描无需重复读取该进程的映像路径。
+                    processes[index] = null!;
+                    Attach(appCode, process, StartTimeOf(process), path, null, elevated: false);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes) process?.Dispose();
+            if (changed && !_disposed)
+            {
+                PublishRunning();
+                _store.ScheduleSave(Snapshot);
+            }
+        }
+    }
+
+    public async Task<bool> CloseTrackedGameAsync(string appCode, CancellationToken cancellationToken = default)
+    {
+        var processes = _tracked.Values.Where(process => process.AppCode == appCode).ToArray();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            foreach (var tracked in processes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var process = tracked.Process;
+                try
+                {
+                    if (!HasExited(process) && tracked.ExecutablePath is { } expected &&
+                        string.Equals(expected, ProcessImage(process), StringComparison.OrdinalIgnoreCase))
+                        process.CloseMainWindow();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+            }
+            foreach (var tracked in processes)
+            {
+                try { await tracked.Process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+
+        foreach (var tracked in processes)
+            if (HasExited(tracked.Process)) Complete(tracked);
+
+        return !IsRunning(appCode);
     }
 
     private async Task<GameLaunchResult> Start(
@@ -379,12 +486,16 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             Elevated = elevated,
         };
 
-        _tracked[tracked.ProcessId] = tracked;
+        if (!_tracked.TryAdd(tracked.ProcessId, tracked))
+        {
+            process.Dispose();
+            return;
+        }
 
         try
         {
-            process.EnableRaisingEvents = true;
             process.Exited += (_, _) => Complete(tracked);
+            process.EnableRaisingEvents = true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
@@ -432,12 +543,11 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
 
     private void PublishRunning()
     {
-        var next = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var tracked in _tracked.Values) next.Add(tracked.AppCode);
-
         lock (_publishLock)
         {
             if (_disposed) return;
+            var next = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tracked in _tracked.Values) next.Add(tracked.AppCode);
             if (next.SetEquals(_running.Value)) return;
             _running.OnNext(next);
         }
@@ -462,13 +572,32 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             return null;
 
         var startedAt = StartTimeOf(process);
-        if ((startedAt - record.StartedAt).Duration() > TimeSpan.FromSeconds(2))
+        if ((startedAt - record.StartedAt).Duration() > TimeSpan.FromSeconds(2) ||
+            record.ExecutablePath is { Length: > 0 } expected &&
+            !string.Equals(ProcessImage(process), Normalise(expected), StringComparison.OrdinalIgnoreCase))
         {
             process.Dispose();
             return null;
         }
 
         return process;
+    }
+
+    private static unsafe string? ProcessImage(Process process)
+    {
+        var handle = PInvoke.OpenProcess(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false,
+            (uint)process.Id);
+        if (handle.IsNull) return null;
+        try
+        {
+            const int maxPath = 32_768;
+            var path = stackalloc char[maxPath];
+            var count = (uint)maxPath;
+            return PInvoke.QueryFullProcessImageName(handle, 0, path, &count)
+                ? Normalise(new string(path, 0, (int)count))
+                : null;
+        }
+        finally { PInvoke.CloseHandle(handle); }
     }
 
     private static DateTimeOffset StartTimeOf(Process process)

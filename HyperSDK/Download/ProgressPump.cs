@@ -25,7 +25,7 @@ internal sealed class ProgressPump : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _heartbeat;
 
-    private long _from;
+    private readonly long _from;
     private long _to;
     private long _value;
     private long _bytes;
@@ -104,7 +104,7 @@ internal sealed class ProgressPump : IAsyncDisposable
             FakeData = _fakeData ? true : null,
             Progress = new DownloadProgress
             {
-                From = Interlocked.Read(ref _from),
+                From = _from,
                 To = to,
                 Value = value,
                 Speed = speed,

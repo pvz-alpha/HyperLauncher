@@ -507,7 +507,7 @@ public sealed class MediaFileCache : IDisposable
                 IEnumerable<string> paths;
                 try
                 {
-                    paths = Directory.EnumerateFiles(directory).ToArray();
+                    paths = [.. Directory.EnumerateFiles(directory)];
                 }
                 catch (Exception ex)
                 {
@@ -721,7 +721,7 @@ public sealed class MediaFileCache : IDisposable
         var handlers = Clearing;
         if (handlers is null) return;
 
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (EventHandler handler in handlers.GetInvocationList().Cast<EventHandler>())
         {
             try
             {

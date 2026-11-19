@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using HyperSDK.Samples;
-using ReactiveUI;
 
 namespace HyperLauncher.Samples;
 

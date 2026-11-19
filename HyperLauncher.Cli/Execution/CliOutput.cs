@@ -1,7 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HyperSDK.Models;
-using HyperSDK.Orchestration;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Cli.Execution;
@@ -25,7 +23,7 @@ public sealed record ChannelDifferenceResult(string Path, string Action, long Si
 public sealed record CliLaunchResult(bool Started, int? ProcessId, string? CommandLine);
 public sealed record CliStatusResult(string Operation, string Status);
 
-public union CliCommandResult(
+public readonly union CliCommandResult(
     CliListResult,
     CliGameResult,
     CliChannelResult,
@@ -33,11 +31,11 @@ public union CliCommandResult(
     CliStatusResult,
     IntegrityReport);
 
-public sealed class CliOutput
+public sealed class CliOutput(bool json, bool quiet)
 {
-    private readonly bool _json;
-    private readonly bool _quiet;
-    public CliOutput(bool json, bool quiet) { _json = json; _quiet = quiet; }
+    private readonly bool _json = json;
+    private readonly bool _quiet = quiet;
+
     public void Progress(string message) { if (!_quiet) Console.Error.WriteLine(message); }
     public int Result(CliCommandResult result, string? text = null)
     {

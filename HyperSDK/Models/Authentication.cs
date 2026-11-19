@@ -51,32 +51,44 @@ public enum ScanLoginProgress
     Expired,
 }
 
-public union ScanLoginResult(ScanLoginProgress, UserInfo);
+public readonly union ScanLoginResult(ScanLoginProgress, UserInfo);
 
-public sealed class AccountAuthenticationException : Exception
+public enum AccountRestrictionKind
 {
-    public AccountAuthenticationException(
-        string message,
-        int? status = null,
-        int? customStatus = null,
-        bool requiresSecurityVerification = false,
-        Exception? innerException = null,
-        int? statusCode = null)
-        : base(message, innerException)
-    {
-        Status = status;
-        CustomStatus = customStatus;
-        RequiresSecurityVerification = requiresSecurityVerification;
-        StatusCode = statusCode;
-    }
+    DeletionPending,
+    DeactivationPending,
+    Banned,
+}
 
-    public int? Status { get; }
+public sealed class AccountRestriction
+{
+    public required AccountRestrictionKind Kind { get; init; }
+    public long? StartTimestamp { get; init; }
+    public long? EndTimestamp { get; init; }
+    public string? Reason { get; init; }
+    public bool CanRecover => RecoveryPage is not null;
 
-    public int? CustomStatus { get; }
+    internal Uri? RecoveryPage { get; init; }
+    internal string? RecoveryToken { get; init; }
+}
 
-    public int? StatusCode { get; }
+public sealed class AccountAuthenticationException(
+    string message,
+    int? status = null,
+    int? customStatus = null,
+    bool requiresSecurityVerification = false,
+    Exception? innerException = null,
+    int? statusCode = null) : Exception(message, innerException)
+{
+    public int? Status { get; } = status;
 
-    public bool RequiresSecurityVerification { get; }
+    public int? CustomStatus { get; } = customStatus;
+
+    public int? StatusCode { get; } = statusCode;
+
+    public bool RequiresSecurityVerification { get; } = requiresSecurityVerification;
+
+    public AccountRestriction? Restriction { get; internal init; }
 
     internal HttpStatusCode? HttpStatus { get; init; }
 }

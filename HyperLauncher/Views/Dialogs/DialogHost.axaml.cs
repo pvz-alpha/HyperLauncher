@@ -14,13 +14,11 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
-using HyperLauncher.ViewModels;
 using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
-using ReactiveUI;
 
 namespace HyperLauncher.Views.Dialogs;
 
@@ -466,10 +464,11 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IGameCatalogService>(),
             Resolve<IGameRegistry>(),
             Resolve<IGameActionService>(),
-            Resolve<IShortcutService>(),
+            Resolve<LauncherShortcutService>(),
             Resolve<IToastService>(),
             Resolve<IChannelSwitchService>(),
             this,
+            Resolve<RunningGameGuard>(),
             parameter as string),
 
         AppDialog.InjectionSettings => new InjectionSettingsViewModel(
@@ -498,12 +497,17 @@ public partial class DialogHost : UserControl, IDialogPlatform
             this,
             Resolve<BootstrapContext>()),
 
+        AppDialog.AccountRestricted when parameter is AccountRestriction restriction => new AccountRestrictionViewModel(
+            _dialogs,
+            _localization,
+            Resolve<IAccountService>(),
+            restriction),
+
         AppDialog.MessageCenter => new MessageCenterViewModel(
             _dialogs,
             _localization,
             Resolve<IContentService>(),
-            Resolve<IGameSelectionService>(),
-            this),
+            Resolve<ContentLinkService>()),
 
         AppDialog.SingleEnt => new SingleEntViewModel(
             _dialogs,
@@ -528,6 +532,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IGameSelectionService>(),
             Resolve<IGameRegistry>(),
             Resolve<IToastService>(),
+            Resolve<RunningGameGuard>(),
             AsIntegrityRequest(parameter)),
 
         AppDialog.About => new AboutViewModel(
@@ -558,6 +563,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         IntegrityCheckViewModel => new IntegrityCheckView(),
         AboutViewModel => new AboutView(),
         ConfirmViewModel => new ConfirmView(),
+        AccountRestrictionViewModel => new AccountRestrictionView(),
         _ => throw new NotSupportedException($"No view is registered for {viewModel.GetType().Name}."),
     };
 
@@ -630,12 +636,11 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        return picked
+        return [.. picked
             .Select(file => file.TryGetLocalPath())
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(path => path!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     public Task<AccountSecurityProof?> VerifyAccountAsync(AccountSecurityChallenge challenge, CancellationToken cancellationToken) =>
@@ -644,11 +649,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
                 challenge, cancellationToken)
             : Task.FromResult<AccountSecurityProof?>(null);
 
-    public async Task OpenAccountPageAsync(Uri uri)
-    {
-        var link = await Resolve<IAccountService>().CreateBrowserSignInLinkAsync(uri, _localization.Language).ConfigureAwait(true);
-        OpenUrl(link);
-    }
+    public Task OpenAccountPageAsync(Uri uri) => Resolve<ContentLinkService>().OpenAsync(uri.AbsoluteUri, needsToken: true);
 
     public void OpenUrl(Uri uri) => SafeLink.Open(uri);
 

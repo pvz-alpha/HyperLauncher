@@ -3,19 +3,17 @@ using HyperSDK.Abstractions;
 
 namespace HyperSDK.Platform;
 
-public sealed class HardwareInfo : IHardwareInfo
+public sealed class HardwareInfo(ITelemetry? telemetry = null) : IHardwareInfo
 {
 
     private const string GpuSeparator = " / ";
 
     private static readonly string[] ByteUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
 
-    private readonly ITelemetry? _telemetry;
+    private readonly ITelemetry? _telemetry = telemetry;
     private readonly Lock _gate = new();
 
     private Task<HardwareSnapshot>? _cached;
-
-    public HardwareInfo(ITelemetry? telemetry = null) => _telemetry = telemetry;
 
     public Task<HardwareSnapshot> GetAsync(CancellationToken cancellationToken = default)
     {

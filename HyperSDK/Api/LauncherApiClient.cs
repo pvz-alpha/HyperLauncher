@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using HyperSDK.Content;
 
 namespace HyperSDK.Api;
 
@@ -38,30 +39,58 @@ public sealed class LauncherApiClient
 
     public bool IsSignedIn => Session?.IsUsable == true;
 
+    internal async Task<NativeProxyResponseEnvelope?> SendNativeBatchAsync(
+        NativeProxyEnvelope request, CancellationToken cancellationToken)
+    {
+        var json = await SendAsync(
+            HttpMethod.Post, LiveGameContentResolver.BatchProxyPath,
+            JsonSerializer.Serialize(request, GameContentJsonContext.Default.NativeProxyEnvelope),
+            useTokenHeader: false, cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Deserialize(json, GameContentJsonContext.Default.NativeProxyResponseEnvelope);
+    }
+
     public Task<MainContent> GetMainContentAsync(
         string appCode,
         CacheMode cacheMode = CacheMode.Default,
         CancellationToken cancellationToken = default) =>
         GetContentAsync(appCode, ProxyKindNames.MainPageKinds, cacheMode, cancellationToken);
 
-    public async Task<MainContent> GetContentAsync(
+    public Task<MainContent> GetMainContentAsync(
+        string appCode, string language, CacheMode cacheMode, CancellationToken cancellationToken = default) =>
+        GetContentAsync(Options.CommonRequest(appCode) with { Language = language },
+            ProxyKindNames.MainPageKinds, cacheMode, cancellationToken);
+
+    internal Task<MainContent> PreloadMainContentAsync(string appCode, string language) =>
+        GetContentAsync(Options.CommonRequest(appCode) with { Language = language },
+            ProxyKindNames.MainPageKinds, CacheMode.Refresh, CancellationToken.None, includeIdentity: false);
+
+    public Task<MainContent> GetContentAsync(
         string appCode,
         IReadOnlyList<ProxyKind> kinds,
         CacheMode cacheMode = CacheMode.Default,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        GetContentAsync(Options.CommonRequest(appCode), kinds, cacheMode, cancellationToken);
+
+    private async Task<MainContent> GetContentAsync(
+        ProxyCommonRequest common,
+        IReadOnlyList<ProxyKind> kinds,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken,
+        bool includeIdentity = true)
     {
-        ArgumentException.ThrowIfNullOrEmpty(appCode);
+        ArgumentException.ThrowIfNullOrEmpty(common.AppCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(common.Language);
         ArgumentNullException.ThrowIfNull(kinds);
         if (kinds.Count == 0) throw new ArgumentException("Request at least one kind.", nameof(kinds));
 
-        var common = Options.CommonRequest(appCode);
         var key = ResponseCacheKeys.Content(common, kinds);
         var request = BatchProxyRequest.For(common, kinds);
 
-        var body = await SendBatchBodyAsync(request, key, cacheMode, cancellationToken).ConfigureAwait(false);
-        if (body is null) return MainContent.Empty;
+        var batch = await SendCachedBatchAsync(request, key, cacheMode, cancellationToken, includeIdentity)
+            .ConfigureAwait(false);
+        if (batch is null) return MainContent.Empty;
 
-        return MainContent.From(Deserialize(body.Value.Json, BatchProxyPath), body.Value.FromCache);
+        return MainContent.From(batch.Value.Response, batch.Value.FromCache);
     }
 
     public Task<IReadOnlyList<GameImageEntry>> GetGameImagesAsync(
@@ -83,7 +112,7 @@ public sealed class LauncherApiClient
         var common = Options.CommonRequest(appCodes[0]) with { Language = language };
         var key = ResponseCacheKeys.GameImageList(appCodes, common);
 
-        var body = await SendBatchBodyAsync(
+        var batch = await SendCachedBatchAsync(
             new BatchProxyRequest
             {
                 ProxyRequests = [.. appCodes.Select(
@@ -93,9 +122,9 @@ public sealed class LauncherApiClient
             cacheMode,
             cancellationToken).ConfigureAwait(false);
 
-        if (body is null) return [];
+        if (batch is null) return [];
 
-        var responses = Deserialize(body.Value.Json, BatchProxyPath).ProxyResponsesOrEmpty;
+        var responses = batch.Value.Response.ProxyResponsesOrEmpty;
         var named = new Dictionary<string, GetGameImageResponse>(responses.Count, StringComparer.Ordinal);
         foreach (var response in responses)
         {
@@ -201,27 +230,30 @@ public sealed class LauncherApiClient
         return Deserialize(json, ApiJsonContext.Default.GetSurveyPotResponse, GetSurveyPotPath);
     }
 
-    private async Task<(string Json, bool FromCache)?> SendBatchBodyAsync(
+    private async Task<(BatchProxyResponse Response, bool FromCache)?> SendCachedBatchAsync(
         BatchProxyRequest request,
         string cacheKey,
         CacheMode cacheMode,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeIdentity = true)
     {
         if (cacheMode is CacheMode.Default or CacheMode.CacheOnly)
         {
-            var cached = await TryReadCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
+            var cached = await TryReadBatchCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
             if (cached is not null) return (cached, true);
             if (cacheMode is CacheMode.CacheOnly) return null;
         }
 
         string json;
+        BatchProxyResponse response;
         try
         {
-            json = await PostBatchAsync(request, cancellationToken).ConfigureAwait(false);
+            json = await PostBatchAsync(request, cancellationToken, includeIdentity).ConfigureAwait(false);
+            response = ParseBatch(json);
         }
         catch (LauncherApiException) when (cacheMode is CacheMode.Refresh)
         {
-            var stale = await TryReadCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
+            var stale = await TryReadBatchCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
             if (stale is null) throw;
             return (stale, true);
         }
@@ -231,13 +263,30 @@ public sealed class LauncherApiClient
             await TryWriteCacheAsync(cacheKey, json, cancellationToken).ConfigureAwait(false);
         }
 
-        return (json, false);
+        return (response, false);
     }
 
-    private Task<string> PostBatchAsync(BatchProxyRequest request, CancellationToken cancellationToken)
+    private async ValueTask<BatchProxyResponse?> TryReadBatchCacheAsync(string key, CancellationToken cancellationToken)
+    {
+        var json = await TryReadCacheAsync(key, cancellationToken).ConfigureAwait(false);
+        if (json is null) return null;
+        try { return ParseBatch(json); }
+        catch (LauncherApiException) { return null; }
+    }
+
+    private static BatchProxyResponse ParseBatch(string json)
+    {
+        var response = Deserialize(json, BatchProxyPath);
+        return response.ProxyResponses is not null
+            ? response
+            : throw LauncherApiException.InvalidResponse(BatchProxyPath, new JsonException("Missing proxy_rsps."));
+    }
+
+    private Task<string> PostBatchAsync(
+        BatchProxyRequest request, CancellationToken cancellationToken, bool includeIdentity = true)
     {
         var body = JsonSerializer.Serialize(request, ApiJsonContext.Default.BatchProxyRequest);
-        return SendAsync(HttpMethod.Post, BatchProxyPath, body, useTokenHeader: true, cancellationToken);
+        return SendAsync(HttpMethod.Post, BatchProxyPath, body, includeIdentity, cancellationToken);
     }
 
     private async Task<string> SendAsync(

@@ -83,8 +83,8 @@
           <DataTemplate x:DataType="controls:SidebarFlyoutLabel">
             <Button Classes="hl-media-tile"
                     IsEnabled="{Binding CanOpen}"
-                    CommandParameter="{Binding JumpUrl}"
-                    Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).Open}">
+                    CommandParameter="{Binding}"
+                    Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).OpenLabel}">
               <StackPanel Spacing="4">
                 <Border Width="36" Height="36"
                         CornerRadius="{StaticResource HlCornerRadiusSmall}"
@@ -141,8 +141,8 @@
             <DataTemplate x:DataType="controls:SidebarFlyoutLabel">
               <Button Classes="hl-media-row"
                       IsEnabled="{Binding CanOpen}"
-                      CommandParameter="{Binding JumpUrl}"
-                      Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).Open}">
+                      CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).OpenLabel}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                   <TextBlock Grid.Column="0"
                              Theme="{StaticResource HlTextLabel}"
@@ -166,7 +166,6 @@
         <Button Classes="hl-media-row"
                 IsVisible="{Binding IsBare}"
                 IsEnabled="{Binding CanOpen}"
-                CommandParameter="{Binding JumpUrl}"
                 Command="{Binding Open}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBlock Grid.Column="0"

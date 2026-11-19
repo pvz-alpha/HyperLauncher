@@ -4,7 +4,6 @@ using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using QRCoder;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
@@ -303,7 +302,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         var password = Password;
         await RunAsync(
             "正在登录…",
-            (token, verify) => _account.SignInWithPasswordAsync(phone, password, token, verify),
+            (token, verify) => _account.SignInWithPasswordAsync(phone, password, verify, token),
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
@@ -318,7 +317,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
         var result = await RunAsync(
             "正在发送验证码…",
-            (token, verify) => _account.SendPhoneCodeAsync(phone, token, verify),
+            (token, verify) => _account.SendPhoneCodeAsync(phone, verify, token),
             closeOnSuccess: false).ConfigureAwait(true);
 
         if (result is null) return;
@@ -347,7 +346,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         var code = PhoneCode.Trim();
         await RunAsync(
             "正在登录…",
-            (token, verify) => _account.SignInWithPhoneCodeAsync(phone, code, token, verify),
+            (token, verify) => _account.SignInWithPhoneCodeAsync(phone, code, verify, token),
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
@@ -379,7 +378,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         }
         catch (AccountAuthenticationException ex) when (ReferenceEquals(_operation, source))
         {
-            Error = ex.RequiresSecurityVerification ? S["hyperlauncher.login.verify_rejected"] : ex.Message;
+            if (ex.Restriction is { } restriction)
+                Dialogs.Show(AppDialog.AccountRestricted, restriction);
+            else
+                Error = ex.RequiresSecurityVerification ? S["hyperlauncher.login.verify_rejected"] : ex.Message;
         }
         catch (OperationCanceledException)
         {
@@ -468,6 +470,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         {
             if (ReferenceEquals(_scan, source))
                 ScanStatus = "hyperlauncher.login.scan_expired";
+        }
+        catch (AccountAuthenticationException ex) when (ex.Restriction is not null && ReferenceEquals(_scan, source))
+        {
+            Dialogs.Show(AppDialog.AccountRestricted, ex.Restriction);
         }
         catch (Exception)
         {

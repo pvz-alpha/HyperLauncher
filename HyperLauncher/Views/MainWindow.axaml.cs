@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using HyperLauncher.ViewModels;
+using HyperLauncher.Views.Pages;
 
 namespace HyperLauncher.Views
 {
@@ -10,6 +12,11 @@ namespace HyperLauncher.Views
     /// </summary>
     public partial class MainWindow : Window
     {
+        private IPointer? _pageDragPointer;
+        private PixelPoint _pageDragOrigin;
+        private PixelPoint _windowDragOrigin;
+        private bool _draggingPage;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -32,14 +39,69 @@ namespace HyperLauncher.Views
         {
             base.OnPointerPressed(e);
 
-            if (e.Source is not Control source) return;
-
-            if (source.FindAncestorOfType<Button>() is not null) return;
-
+            StopPageDrag();
+            if (e.Handled || e.Source is not Control source) return;
             var point = e.GetCurrentPoint(this);
             if (!point.Properties.IsLeftButtonPressed) return;
 
+            if (source.FindAncestorOfType<GameHomeView>(includeSelf: true) is { } home)
+            {
+                if (!home.IsPageGestureSource(source) || !e.Pointer.IsPrimary) return;
+                // 单击和双击由页面消费。拖动超过阈值后才捕获指针，以屏幕像素累计位移。
+                _pageDragOrigin = this.PointToScreen(point.Position);
+                _windowDragOrigin = Position;
+                _pageDragPointer = e.Pointer;
+                return;
+            }
+
+            if (source.FindAncestorOfType<Button>(includeSelf: true) is not null) return;
             BeginMoveDrag(e);
+        }
+
+        protected override void OnPointerMoved(PointerEventArgs e)
+        {
+            base.OnPointerMoved(e);
+            if (_pageDragPointer != e.Pointer) return;
+
+            var point = e.GetCurrentPoint(this);
+            if (!point.Properties.IsLeftButtonPressed)
+            {
+                StopPageDrag();
+                return;
+            }
+
+            var screen = this.PointToScreen(point.Position);
+            var dx = screen.X - _pageDragOrigin.X;
+            var dy = screen.Y - _pageDragOrigin.Y;
+            if (!_draggingPage)
+            {
+                if (Math.Abs(dx) < 4 * RenderScaling && Math.Abs(dy) < 4 * RenderScaling) return;
+                _draggingPage = true;
+                e.Pointer.Capture(this);
+            }
+
+            Position = new PixelPoint(_windowDragOrigin.X + dx, _windowDragOrigin.Y + dy);
+            e.Handled = true;
+        }
+
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            base.OnPointerReleased(e);
+            StopPageDrag();
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            base.OnPointerCaptureLost(e);
+            if (e.Source == this) StopPageDrag();
+        }
+
+        private void StopPageDrag()
+        {
+            var pointer = _pageDragPointer;
+            _pageDragPointer = null;
+            _draggingPage = false;
+            if (pointer?.Captured == this) pointer.Capture(null);
         }
     }
 }

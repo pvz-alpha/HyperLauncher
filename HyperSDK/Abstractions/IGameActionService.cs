@@ -27,6 +27,11 @@ public interface IGameActionService
     Task<UpdateEstimate?> EstimateUpdateAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<UpdateEstimate?>(null);
 
+    /// <summary>只在指定游戏仍等待正式更新时启动该更新。</summary>
+    Task<bool> StartUpdateAsync(
+        string appCode, string? confirmedTargetVersion = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     /// <summary>暂停当前可暂停操作。</summary>
     Task PauseAsync(CancellationToken cancellationToken = default);
     /// <summary>恢复当前已暂停或可续传操作。</summary>
@@ -97,6 +102,12 @@ public interface IDownloadCacheService
     /// <summary>统计全部受管下载缓存的字节数。</summary>
     Task<long> MeasureAsync(CancellationToken cancellationToken = default);
 
+    Task<long> MeasureGameAsync(string appCode, CancellationToken cancellationToken = default) =>
+        MeasureAsync(cancellationToken);
+
     /// <summary>停止缓存所有者并清理受管下载缓存，返回释放的字节数。</summary>
     Task<long> ClearAsync(CancellationToken cancellationToken = default);
+
+    Task<long> ClearGameAsync(string appCode, CancellationToken cancellationToken = default) =>
+        ClearAsync(cancellationToken);
 }

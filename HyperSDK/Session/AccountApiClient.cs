@@ -28,8 +28,8 @@ internal sealed class AccountApiClient
 
     public async Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify,
+        CancellationToken cancellationToken)
     {
         EnsureChinaRegion();
 
@@ -56,8 +56,8 @@ internal sealed class AccountApiClient
     public async Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify,
+        CancellationToken cancellationToken)
     {
         EnsureChinaRegion();
 
@@ -76,8 +76,8 @@ internal sealed class AccountApiClient
     public async Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify,
+        CancellationToken cancellationToken)
     {
         EnsureChinaRegion();
 
@@ -249,7 +249,7 @@ internal sealed class AccountApiClient
             if (basic.Status == TokenExpiredStatus && !basic.HasSecurityVerification)
                 return true;
 
-            ThrowIfRejected(basic);
+            CheckBasicStatus(basic, token);
             return false;
         }
         catch (AccountAuthenticationException ex) when (ex.HttpStatus == HttpStatusCode.Unauthorized
@@ -274,7 +274,7 @@ internal sealed class AccountApiClient
         }
 
         var basic = await GetBasicInfoAsync(data.Token, cancellationToken).ConfigureAwait(false);
-        ThrowIfRejected(basic);
+        CheckBasicStatus(basic, data.Token);
 
         var basicData = basic.Data;
         if (basicData is null || string.IsNullOrWhiteSpace(basicData.HgId))
@@ -298,6 +298,37 @@ internal sealed class AccountApiClient
             BanEndTs = basicData.BanEndTs,
             BanReason = basicData.BanReason,
         };
+    }
+
+    private static void CheckBasicStatus(UserBasicResponse response, string token)
+    {
+        if (!response.HasSecurityVerification && response.RestrictionKind is { } kind)
+        {
+            var data = response.Data;
+            Uri? recoveryPage = null;
+            if (kind == AccountRestrictionKind.DeactivationPending
+                && Uri.TryCreate(data?.CancelDeactivationUrl, UriKind.Absolute, out var page)
+                && page.Scheme == Uri.UriSchemeHttps && page.IdnHost == "user.hypergryph.com"
+                && page.IsDefaultPort && page.UserInfo.Length == 0)
+            {
+                recoveryPage = page;
+            }
+
+            throw new AccountAuthenticationException("账号当前无法登录。", response.Status)
+            {
+                Restriction = new AccountRestriction
+                {
+                    Kind = kind,
+                    StartTimestamp = kind == AccountRestrictionKind.Banned ? data?.BanStartTs : data?.DeletionRequestedAt,
+                    EndTimestamp = kind == AccountRestrictionKind.Banned ? data?.BanEndTs : data?.DeletionScheduledAt,
+                    Reason = kind == AccountRestrictionKind.Banned ? data?.BanReason : null,
+                    RecoveryPage = recoveryPage,
+                    RecoveryToken = recoveryPage is null ? null : token,
+                },
+            };
+        }
+
+        ThrowIfRejected(response);
     }
 
     private static void ThrowIfRejected(AccountResponse response)
@@ -332,13 +363,10 @@ internal sealed class AccountApiClient
 
     private void SetHeaders(HttpRequestMessage request)
     {
-        if (request.Content is not null)
-        {
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
+        request.Content?.Headers.ContentType = new MediaTypeHeaderValue("application/json")
             {
                 CharSet = "utf-8",
             };
-        }
 
         request.Headers.TryAddWithoutValidation("x-hg-launcher-device-id", _context.DeviceId);
         request.Headers.TryAddWithoutValidation("X-Language", "zh-cn");
@@ -391,6 +419,10 @@ internal sealed class AccountApiClient
         if (!response.IsSuccessStatusCode)
         {
             if (returnChallenge && envelope?.HasSecurityVerification == true)
+                return envelope;
+
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                && envelope is UserBasicResponse { RestrictionKind: not null, HasSecurityVerification: false })
                 return envelope;
 
             var message = string.IsNullOrWhiteSpace(envelope?.ErrorMessage)
@@ -485,6 +517,15 @@ internal sealed record AccountLoginResponse : AccountResponse
 internal sealed record UserBasicResponse : AccountResponse
 {
     [JsonPropertyName("data")] public UserBasicData? Data { get; init; }
+
+    [JsonIgnore]
+    public AccountRestrictionKind? RestrictionKind => Status switch
+    {
+        8 => AccountRestrictionKind.DeletionPending,
+        9 => AccountRestrictionKind.DeactivationPending,
+        10 => AccountRestrictionKind.Banned,
+        _ => null,
+    };
 }
 
 internal sealed record ScanLoginResponse : AccountResponse
@@ -538,6 +579,15 @@ internal sealed record UserBasicData
     [JsonPropertyName("banEndTs")] public long? BanEndTs { get; init; }
 
     [JsonPropertyName("banReason")] public string? BanReason { get; init; }
+
+    [JsonPropertyName("deleteRequestTs")] public long? DeleteRequestTs { get; init; }
+    [JsonPropertyName("delete_request_ts")] public long? LegacyDeleteRequestTs { get; init; }
+    [JsonPropertyName("deleteCommitTs")] public long? DeleteCommitTs { get; init; }
+    [JsonPropertyName("delete_commit_ts")] public long? LegacyDeleteCommitTs { get; init; }
+    [JsonPropertyName("cancel_deactivate_url")] public string? CancelDeactivationUrl { get; init; }
+
+    [JsonIgnore] public long? DeletionRequestedAt => DeleteRequestTs ?? LegacyDeleteRequestTs;
+    [JsonIgnore] public long? DeletionScheduledAt => DeleteCommitTs ?? LegacyDeleteCommitTs;
 }
 
 internal sealed record PhoneCodeData
@@ -623,7 +673,7 @@ internal sealed record ScanCodeLoginRequest
 internal sealed record BrowserSessionCodeRequest
 {
     [JsonPropertyName("token")] public required string Token { get; init; }
-    [JsonPropertyName("source")] public string Source => "launcher";
+    [JsonPropertyName("source")] public string Source { get; init; } = "launcher";
 }
 
 [JsonSourceGenerationOptions(

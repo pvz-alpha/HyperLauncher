@@ -35,12 +35,16 @@ public sealed record PartialFileState
 
     [JsonPropertyName("clean")] public bool CleanStop { get; init; }
 
-    public bool Matches(DownloadItem item) =>
-        Version == ResumeStore.FormatVersion
-        && IsSizeKnown == item.IsSizeKnown
-        && (!item.IsSizeKnown || Size == item.Size)
-        && string.Equals(Url, item.Url.AbsoluteUri, StringComparison.Ordinal)
-        && (item.Md5 is null || Md5 is null || string.Equals(Md5, item.Md5, StringComparison.OrdinalIgnoreCase));
+    public bool Matches(DownloadItem item)
+    {
+        var sameHash = string.Equals(Md5, item.Md5, StringComparison.OrdinalIgnoreCase);
+        // 更新签名可能改变地址；长度和摘要同时已知且一致时仍是同一份分卷。
+        var sameResource = string.Equals(Url, item.Url.AbsoluteUri, StringComparison.Ordinal) ||
+            IsSizeKnown && Md5 is { Length: 32 } && sameHash;
+        return Version == ResumeStore.FormatVersion &&
+            IsSizeKnown == item.IsSizeKnown && (!item.IsSizeKnown || Size == item.Size) &&
+            sameResource && (item.Md5 is null || Md5 is null || sameHash);
+    }
 }
 
 public sealed record SessionItemState

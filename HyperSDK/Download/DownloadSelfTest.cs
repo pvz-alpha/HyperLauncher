@@ -124,7 +124,7 @@ public static class DownloadSelfTest
         {
             SessionId = "preflight",
             InstallRoot = root,
-            Items = [new DownloadItem { RelativePath = "huge.bin", Url = handler.UriFor("huge.bin"), Size = long.MaxValue / 4 }],
+            Items = [new DownloadItem { RelativePath = "huge.bin", Url = FakeCdnHandler.UriFor("huge.bin"), Size = long.MaxValue / 4 }],
         };
 
         var threw = false;
@@ -285,7 +285,7 @@ public static class DownloadSelfTest
         r.Check(denied.Outcome == DownloadOutcome.Failed, "403 fails the file");
         r.Check(fatal.RequestCount == 1, $"403 is not retried ({fatal.RequestCount} request)");
         r.Check(denied.Failures.Count == 1 && denied.Failures[0].HttpStatus == 403,
-            $"the failure names the status: {denied.Failures.FirstOrDefault()}");
+            $"the failure names the status: {(denied.Failures is [var first, ..] ? first : null)}");
     }
 
     private static async Task PauseResumeAsync(Runner r, string workspace, CancellationToken ct)
@@ -591,7 +591,7 @@ public static class DownloadSelfTest
 
     private sealed class FakeCdnHandler : HttpMessageHandler
     {
-        private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, byte[]> _files = [with(StringComparer.Ordinal)];
         private readonly Lock _gate = new();
 
         public int RequestCount;
@@ -603,7 +603,7 @@ public static class DownloadSelfTest
         public TimeSpan PerChunkDelay;
         public List<string> RangeHeaders { get; } = [];
 
-        public Uri UriFor(string name) => new("https://fake.invalid/" + name);
+        public static Uri UriFor(string name) => new("https://fake.invalid/" + name);
 
         public byte[] Add(string name, int size)
         {

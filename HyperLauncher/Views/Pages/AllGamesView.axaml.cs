@@ -22,6 +22,7 @@ public partial class AllGamesView : UserControl
 {
     private static readonly TimeSpan EnterDuration = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan ExitDuration = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan HoverPreloadDelay = TimeSpan.FromMilliseconds(200);
 
     private readonly ReorderGesture _reorder;
     private readonly AllGamesViewModel _viewModel;
@@ -31,6 +32,8 @@ public partial class AllGamesView : UserControl
     private IDisposable? _activation;
     private IDisposable? _navigationWatch;
     private IDisposable? _transitionWatch;
+    private IDisposable? _hoverPreload;
+    private GameCard? _hoveredCard;
     private bool _isExiting;
     private int _motionGeneration;
 
@@ -76,6 +79,7 @@ public partial class AllGamesView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CancelHoverPreload();
         _reorder.Detach();
         _navigationWatch?.Dispose();
         _navigationWatch = null;
@@ -125,6 +129,7 @@ public partial class AllGamesView : UserControl
     private void OnTransitioning(NavigationTransition transition)
     {
         if (transition.From != AppPage.AllGames || transition.To == AppPage.AllGames) return;
+        CancelHoverPreload();
 
         _isExiting = true;
         Interlocked.Increment(ref _motionGeneration);
@@ -175,10 +180,25 @@ public partial class AllGamesView : UserControl
     private void OnCardPointerEntered(object? sender, PointerEventArgs e)
     {
         if (e.Pointer.Type == PointerType.Mouse && !_isExiting &&
-            sender is GameCard { DataContext: GameTileViewModel tile })
+            sender is GameCard { DataContext: GameTileViewModel tile } card)
         {
             _viewModel.Preview(tile);
+            CancelHoverPreload();
+            _hoveredCard = card;
+            _hoverPreload = DispatcherTimer.RunOnce(() => _ = _viewModel.PreloadAsync(tile), HoverPreloadDelay);
         }
+    }
+
+    private void OnCardPointerExited(object? sender, PointerEventArgs e)
+    {
+        if (ReferenceEquals(sender, _hoveredCard)) CancelHoverPreload();
+    }
+
+    private void CancelHoverPreload()
+    {
+        _hoverPreload?.Dispose();
+        _hoverPreload = null;
+        _hoveredCard = null;
     }
 
     private Control? CardAt(int index)

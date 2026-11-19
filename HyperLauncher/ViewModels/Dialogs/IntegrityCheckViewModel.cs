@@ -5,7 +5,6 @@ using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
@@ -17,6 +16,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
     private readonly IIntegrityService _integrity;
     private readonly IGameRegistry _registry;
     private readonly IToastService _toasts;
+    private readonly RunningGameGuard _runningGame;
     private readonly string _appCode;
     private readonly bool _repairWhenDamaged;
 
@@ -34,12 +34,14 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
         IGameSelectionService selection,
         IGameRegistry registry,
         IToastService toasts,
+        RunningGameGuard runningGame,
         IntegrityCheckRequest? request = null)
         : base(dialogs, localization)
     {
         _integrity = integrity;
         _registry = registry;
         _toasts = toasts;
+        _runningGame = runningGame;
         _appCode = request?.AppCode ?? selection.CurrentGame?.AppCode ?? "";
         _repairWhenDamaged = request?.RepairWhenDamaged ?? false;
         _report = request?.Report;
@@ -60,7 +62,8 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<IIntegrityService>(),
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<IGameRegistry>(),
-            AppHost.GetForDesign<IToastService>())
+            AppHost.GetForDesign<IToastService>(),
+            AppHost.GetForDesign<RunningGameGuard>())
     {
     }
 
@@ -195,7 +198,7 @@ public sealed class IntegrityCheckViewModel : DialogViewModelBase, IDisposable
             RepairLabel,
             CancelLabel).ConfigureAwait(true);
 
-        if (!confirmed) return;
+        if (!confirmed || !await _runningGame.ConfirmClosedAsync(_appCode)) return;
 
         Stop();
         _run = new CancellationTokenSource();

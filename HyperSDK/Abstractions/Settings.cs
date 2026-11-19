@@ -57,11 +57,15 @@ public sealed record GameSettings
 
     public string? LaunchArguments { get; init; }
 
+    public bool IsBooked { get; init; }
+
     public string? ServerId { get; init; }
 
     public bool AutoPreDownload { get; init; }
 
     public bool DeepProfiler { get; init; }
+
+    public long SurveyLastUpdate { get; init; }
 
     /// <summary>当前游戏启动时使用的 DLL 注入配置。</summary>
     public GameInjectionSettings Injection { get; init; } = new();

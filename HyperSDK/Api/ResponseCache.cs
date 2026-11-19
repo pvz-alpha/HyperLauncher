@@ -61,12 +61,10 @@ public static class ResponseCacheKeys
     }
 }
 
-public sealed class MemoryResponseCache : IResponseCache
+public sealed class MemoryResponseCache(TimeProvider? timeProvider = null) : IResponseCache
 {
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly TimeProvider _time;
-
-    public MemoryResponseCache(TimeProvider? timeProvider = null) => _time = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public int Count => _entries.Count;
 

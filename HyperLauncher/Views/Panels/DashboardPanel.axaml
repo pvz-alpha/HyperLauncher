@@ -147,13 +147,11 @@
     </Style>
   </rxui:ReactiveUserControl.Styles>
 
-  <Panel Name="Surface" Classes.arknights="{Binding UsesArknightsTheme}">
+  <Panel Name="Surface" Classes.arknights="{Binding UsesArknightsTheme}" IsVisible="{Binding IsAvailable}">
     <Border Height="80" VerticalAlignment="Bottom"
             Background="{StaticResource DashboardSurface}" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource HlDividerBrush}" IsVisible="{Binding !ShowsReadouts}">
       <Panel>
-        <Button Classes="dash-action" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Content="{Binding Strings.SignInInvitation}" Command="{Binding SignIn}" IsVisible="{Binding IsSignedOut}" />
         <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.Loading}" IsVisible="{Binding IsLoading}" />
         <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.NoCharacter}" IsVisible="{Binding IsNoCharacter}" />
         <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"

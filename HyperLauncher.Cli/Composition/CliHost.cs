@@ -27,12 +27,15 @@ internal static class CliHost
         services.AddSingleton<IResponseCache>(sp => sp.GetRequiredService<DiskResponseCache>());
         services.AddSingleton(sp => new LauncherApiClient(sp.GetRequiredService<HttpClient>(), LauncherApiOptions.Default, sp.GetRequiredService<IResponseCache>()));
         services.AddSingleton<ITokenStore, TokenStore>();
+        services.AddKeyedSingleton(nameof(AccountService), (_, _) =>
+            LauncherHttpClientFactory.Create(LauncherApiOptions.Default, allowAutoRedirect: false));
         services.AddSingleton<IAccountService, AccountService>();
         services.AddSingleton<IContentService, ContentService>();
         services.AddSingleton<IGameRegistry, GameRegistry>();
         services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
         services.AddSingleton<IGameProcessLauncher, GameProcessLauncher>();
         services.AddSingleton<DownloadHost>(sp => { var host = new DownloadHost(); host.BindSettings(sp.GetRequiredService<ISettingsService>()); return host; });
+        services.AddSingleton<IGameCatalogSource, OfficialGameCatalogSource>();
         services.AddSingleton<GameCatalogService>();
         services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
         services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());

@@ -29,7 +29,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private readonly ILocalizationService? _localization;
     private readonly IGameStateSink? _sink;
     private readonly ITelemetry? _telemetry;
-    private readonly BootstrapContext? _bootstrap;
+    private readonly IGameCatalogService? _catalog;
 
     private readonly StateSignal<PreDownloadPresentation> _presentation;
     private readonly ThrottledPublisher<DownloadState?> _progress;
@@ -37,10 +37,10 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private readonly List<IDisposable> _subscriptions = [];
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Snapshot> _snapshots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Snapshot> _snapshots = [with(StringComparer.Ordinal)];
 
     private string? _selectedAppCode;
-    private Job? _job;
+    private readonly Dictionary<string, Job> _jobs = [with(StringComparer.Ordinal)];
     private Task _lastOperation = Task.CompletedTask;
     private long _lastClickTicks;
     private bool _disposed;
@@ -54,7 +54,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         ILocalizationService? localization = null,
         IGameStateSink? sink = null,
         ITelemetry? telemetry = null,
-        BootstrapContext? bootstrap = null)
+        IGameCatalogService? catalog = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(registry);
@@ -68,7 +68,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _localization = localization;
         _sink = sink;
         _telemetry = telemetry;
-        _bootstrap = bootstrap;
+        _catalog = catalog;
 
         _selectedAppCode = selection.CurrentGame?.AppCode;
 
@@ -78,6 +78,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _progress = new ThrottledPublisher<DownloadState?>(null, host.Options.ProgressInterval);
         _subscriptions.Add(selection.Current.Subscribe(OnSelectionChanged));
         _subscriptions.Add(registry.Installed.Subscribe(OnRegistryChanged));
+        if (_catalog is not null) _subscriptions.Add(_catalog.Games.Subscribe(_ => PublishPresentation()));
     }
 
     public IObservable<PreDownloadPresentation> Presentation => _presentation;
@@ -108,17 +109,18 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         appCode ??= _selectedAppCode;
         if (appCode is null) return;
 
+        var root = ResolveRoot(appCode);
+        var installedVersion = _registry.Find(appCode)?.Version;
         GameVersionInfo? version = null;
         try
         {
             version = await _content
-                .GetPreDownloadAsync(appCode, cancellationToken, forceContentRefresh)
+                .GetPreDownloadAsync(appCode, forceContentRefresh, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { }
 
-        var root = ResolveRoot(appCode);
         var staging = root is null ? null : InstallLocations.PreDownloadStagingRoot(root);
 
         var payload = staging is null ? null : InstallPaths.PayloadDirectory(staging);
@@ -139,7 +141,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             HasStaged = identityMatches && InstallLocations.HasStagedPreDownload(root),
         };
 
-        lock (_gate) _snapshots[appCode] = snapshot;
+        lock (_gate)
+        {
+            if (_disposed || installedVersion != _registry.Find(appCode)?.Version ||
+                !string.Equals(root, ResolveRoot(appCode), StringComparison.OrdinalIgnoreCase)) return;
+            _snapshots[appCode] = snapshot;
+        }
         PublishPresentation();
     }
 
@@ -179,23 +186,25 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         return true;
     }
 
-    public Task PauseAsync(CancellationToken cancellationToken = default)
+    public async Task PauseAsync(CancellationToken cancellationToken = default)
     {
         Job? job;
+        bool waiting;
         lock (_gate)
         {
-            job = _job;
-            if (job is null || job.Status is not (OperationStatus.Running or OperationStatus.Queued))
-                return Task.CompletedTask;
+            job = SelectedJob();
+            if (job is not { IsBusy: true }) return;
+            waiting = job.Status == OperationStatus.Queued;
+            if (!waiting && job.Phase != DownloadPhase.Download) return;
 
             job.Intent = StopIntent.Pause;
         }
 
         job.Engine?.Pause();
+        if (waiting || job.Engine is null) await job.CancelAsync().ConfigureAwait(false);
         _telemetry?.Event("pre_download_pause", new Dictionary<string, string> { ["app_code"] = job.AppCode });
 
         SetStatus(job, OperationStatus.Paused);
-        return Task.CompletedTask;
     }
 
     public async Task CancelAsync(CancellationToken cancellationToken = default)
@@ -203,15 +212,14 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         Job? job;
         lock (_gate)
         {
-            job = _job;
+            job = SelectedJob();
             if (job is null || job.Status is OperationStatus.Idle or OperationStatus.Completed) return;
             job.Intent = StopIntent.Cancel;
         }
 
         job.Engine?.Cancel(deletePartialFiles: false);
 
-        try { await job.Cts.CancelAsync().ConfigureAwait(false); }
-        catch (ObjectDisposedException) { }
+        await job.CancelAsync().ConfigureAwait(false);
 
         if (job.Task is { } task)
         {
@@ -220,44 +228,51 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         SetStatus(job, OperationStatus.Idle);
-        _progress.PostNow(null);
-        Report(job.AppCode, OperationStatus.Idle, null);
+        EndJob(job);
         await RefreshAsync(job.AppCode, CancellationToken.None).ConfigureAwait(false);
     }
 
     public bool IsBusy
     {
-        get { lock (_gate) return _job is { Status: OperationStatus.Running or OperationStatus.Queued }; }
+        get { lock (_gate) return _jobs.Values.Any(static job => job.IsBusy); }
     }
 
-    public async Task AbandonStagedWorkAsync(CancellationToken cancellationToken = default)
+    public Task AbandonStagedWorkAsync(CancellationToken cancellationToken = default) =>
+        AbandonStagedWorkAsync(null, cancellationToken);
+
+    public bool IsBusyFor(string appCode)
     {
-        Job? job;
+        lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true };
+    }
+
+    public async Task AbandonStagedWorkAsync(string? appCode, CancellationToken cancellationToken)
+    {
+        Job[] jobs;
         lock (_gate)
         {
-            job = _job;
-            _job = null;
+            jobs = [.. _jobs.Values.Where(job => !job.IsBusy && (appCode is null || job.AppCode == appCode))];
         }
 
-        if (job is not null)
+        foreach (var job in jobs)
         {
-            job.Engine?.Cancel(deletePartialFiles: false);
-            try { await job.Cts.CancelAsync().ConfigureAwait(false); }
-            catch (ObjectDisposedException) { }
+            await job.CancelAsync().ConfigureAwait(false);
+            if (job.Task is { } task) await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            SetStatus(job, OperationStatus.Idle);
+            EndJob(job);
         }
-
-        _progress.PostNow(null);
-        if (job is not null) Report(job.AppCode, OperationStatus.Idle, null);
-        await RefreshAsync(job?.AppCode, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task StartAsync(string appCode)
     {
 
-        await DrainStoppingJobAsync().ConfigureAwait(false);
+        await DrainStoppingJobAsync(appCode).ConfigureAwait(false);
+
+        if (!GameAvailability.FromCatalog(_catalog?.Find(appCode)).AllowsDownload) return;
 
         var job = BeginJob(appCode);
         if (job is null) return;
+        job.InstallRoot = ResolveRoot(appCode);
+        job.SourceVersion = _registry.Find(appCode)?.Version;
 
         var task = RunDetachedAsync(job);
         lock (_gate)
@@ -270,16 +285,19 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private async Task RunDetachedAsync(Job job)
     {
 
-        await Task.Yield();
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
         try
         {
-            await RunAsync(job).ConfigureAwait(false);
+            if (_host.GameQueue is { } queue)
+                await queue.RunAsync(job.AppCode, () => SuspendForQueue(job), () => RunAttemptAsync(job), job.Cts.Token)
+                    .ConfigureAwait(false);
+            else
+                await RunAttemptAsync(job).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             SetStatus(job, job.Intent == StopIntent.Pause ? OperationStatus.Paused : OperationStatus.Idle);
-            if (job.Intent != StopIntent.Pause) _progress.PostNow(null);
         }
         catch (Exception ex)
         {
@@ -289,7 +307,36 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         finally
         {
             EndJob(job);
-            Report(job.AppCode, job.Status, null);
+        }
+    }
+
+    private async Task<bool> RunAttemptAsync(Job job)
+    {
+        if (!string.Equals(job.InstallRoot, ResolveRoot(job.AppCode), StringComparison.OrdinalIgnoreCase) ||
+            job.SourceVersion != _registry.Find(job.AppCode)?.Version ||
+            !GameAvailability.FromCatalog(_catalog?.Find(job.AppCode)).AllowsDownload)
+        {
+            SetStatus(job, OperationStatus.Idle);
+            return false;
+        }
+
+        await RunAsync(job).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (job.Intent != StopIntent.Yield || job.Status != OperationStatus.Queued) return false;
+            job.Intent = StopIntent.None;
+        }
+        return true;
+    }
+
+    private void SuspendForQueue(Job job)
+    {
+        lock (_gate)
+        {
+            if (job.Status != OperationStatus.Running || job.Phase != DownloadPhase.Download ||
+                job.Intent != StopIntent.None || job.Engine is not { } engine) return;
+            job.Intent = StopIntent.Yield;
+            engine.Pause();
         }
     }
 
@@ -297,7 +344,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     {
         SetStatus(job, OperationStatus.Queued);
 
-        var root = ResolveRoot(job.AppCode);
+        var root = job.InstallRoot;
         if (root is null)
         {
 
@@ -306,9 +353,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         var version = await _content
-            .GetPreDownloadAsync(job.AppCode, job.Cts.Token, forceRefresh: true)
+            .GetPreDownloadAsync(job.AppCode, forceRefresh: true, job.Cts.Token)
             .ConfigureAwait(false);
-        if (version is null)
+        if (version is null ||
+            !string.Equals(root, ResolveRoot(job.AppCode), StringComparison.OrdinalIgnoreCase) ||
+            version.OfficialPreDownload is { } officialPlan &&
+            officialPlan.SourceVersion != _registry.Find(job.AppCode)?.Version)
         {
             SetStatus(job, OperationStatus.Idle);
             return;
@@ -316,6 +366,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         var staging = InstallLocations.PreDownloadStagingRoot(root);
         var payload = InstallPaths.PayloadDirectory(staging);
+        using var installLock = new InstallStateStore(root).TryAcquireLock() ?? throw new InstallLockedException(root);
 
         if (version.OfficialPreDownload is { } official)
         {
@@ -355,7 +406,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
 
         SetStatus(job, OperationStatus.Completed);
-        _progress.PostNow(null);
         _telemetry?.Event("pre_download_complete", new Dictionary<string, string>
         {
             ["app_code"] = job.AppCode,
@@ -397,7 +447,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         {
             SessionId = TransferPlan.SessionIdFor(job.AppCode, version),
             InstallRoot = payload,
-            StateDirectory = InstallPaths.StateDirectory(root),
+            StateDirectory = InstallLocations.TransfersDirectory(root),
             Items = items,
         };
 
@@ -427,7 +477,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
             case DownloadOutcome.Canceled:
                 SetStatus(job, OperationStatus.Idle);
-                _progress.PostNow(null);
                 return false;
 
             default:
@@ -459,7 +508,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         {
             SessionId = TransferPlan.SessionIdFor(job.AppCode, version) + "-official-v2",
             InstallRoot = payload,
-            StateDirectory = InstallPaths.StateDirectory(root),
+            StateDirectory = InstallLocations.TransfersDirectory(root),
             Items = items,
         };
 
@@ -486,7 +535,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 return false;
             case DownloadOutcome.Canceled:
                 SetStatus(job, OperationStatus.Idle);
-                _progress.PostNow(null);
                 return false;
             default:
                 Fail(job.AppCode, result.Failures.Count > 0
@@ -501,6 +549,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         Job job, OfficialPreDownloadPackage package, string payload)
     {
         var total = package.Parts.Sum(static part => part.Size);
+        ReportCheck(job, 0, total);
         long verified = 0;
         foreach (var part in package.Parts)
         {
@@ -510,7 +559,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             {
                 Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' has the wrong size");
                 SetStatus(job, OperationStatus.Faulted);
-                _progress.PostNow(null);
                 return false;
             }
 
@@ -522,7 +570,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 {
                     Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' failed MD5 verification");
                     SetStatus(job, OperationStatus.Faulted);
-                    _progress.PostNow(null);
                     return false;
                 }
             }
@@ -550,6 +597,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private bool CheckStaged(Job job, GameManifest manifest, string root, string payload)
     {
         var total = manifest.TotalSize;
+        ReportCheck(job, 0, total);
         long verified = 0;
         var index = 0;
 
@@ -564,7 +612,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             {
                 Fail(job.AppCode, $"the staged pre-load is missing or short at '{file.Path}'");
                 SetStatus(job, OperationStatus.Faulted);
-                _progress.PostNow(null);
                 return false;
             }
 
@@ -587,17 +634,19 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private Job? BeginJob(string appCode)
     {
         Job? replaced;
+        Job job;
 
         lock (_gate)
         {
-            if (_job is { Status: OperationStatus.Running or OperationStatus.Queued }) return null;
-
-            replaced = _job;
-            _job = new Job(appCode);
+            replaced = _jobs.GetValueOrDefault(appCode);
+            if (_disposed || replaced is { IsBusy: true } || replaced?.Task is { IsCompleted: false } ||
+                _host.GameQueue is null && _jobs.Values.Any(static entry => entry.IsBusy)) return null;
+            _jobs[appCode] = job = new Job(appCode) { Progress = replaced?.Progress };
         }
 
         replaced?.Dispose();
-        return _job;
+        SetStatus(job, OperationStatus.Queued);
+        return job;
     }
 
     private void EndJob(Job job)
@@ -606,13 +655,13 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         lock (_gate)
         {
-            if (!ReferenceEquals(_job, job))
+            if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job))
             {
                 drop = true;
             }
             else if (job.Status is OperationStatus.Idle or OperationStatus.Completed)
             {
-                _job = null;
+                _jobs.Remove(job.AppCode);
                 drop = true;
             }
         }
@@ -621,12 +670,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         PublishPresentation();
     }
 
-    private async Task DrainStoppingJobAsync()
+    private async Task DrainStoppingJobAsync(string appCode)
     {
         Task? pending;
         lock (_gate)
         {
-            pending = _job is { Status: not (OperationStatus.Running or OperationStatus.Queued) } stopping
+            pending = _jobs.GetValueOrDefault(appCode) is { IsBusy: false } stopping
                 ? stopping.Task
                 : null;
         }
@@ -640,7 +689,19 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     private void SetStatus(Job job, OperationStatus status)
     {
-        lock (_gate) job.Status = status;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job)) return;
+            if (status == OperationStatus.Paused && job.Intent == StopIntent.Yield)
+                status = OperationStatus.Queued;
+            job.Status = status;
+            if (status is OperationStatus.Idle or OperationStatus.Completed)
+            {
+                job.Progress = null;
+                if (job.AppCode == _selectedAppCode) _progress.PostNow(null);
+            }
+        }
+        Report(job.AppCode, status, job.Progress);
         PublishPresentation();
     }
 
@@ -652,18 +713,22 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         bool phaseChanged;
         lock (_gate)
         {
+            if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job)) return;
             phaseChanged = job.Phase != state.Step;
             job.Phase = state.Step;
+            job.Progress = state;
+            if (job.AppCode == _selectedAppCode)
+            {
+                if (phaseChanged) _progress.PostNow(state);
+                else _progress.Post(state);
+            }
         }
 
         if (phaseChanged) PublishPresentation();
 
         Report(job.AppCode, job.Status, state);
+        if (state.Step == DownloadPhase.Download) _host.GameQueue?.YieldIfWaiting(job.AppCode);
 
-        if (!string.Equals(job.AppCode, _selectedAppCode, StringComparison.Ordinal)) return;
-
-        if (phaseChanged) _progress.PostNow(state);
-        else _progress.Post(state);
     }
 
     private void Report(string appCode, OperationStatus status, DownloadState? state) =>
@@ -683,11 +748,11 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     private void OnSelectionChanged(Game? game)
     {
-        _selectedAppCode = game?.AppCode;
-
-        var running = false;
-        lock (_gate) running = _job is not null && string.Equals(_job.AppCode, _selectedAppCode, StringComparison.Ordinal);
-        if (!running) _progress.PostNow(null);
+        lock (_gate)
+        {
+            _selectedAppCode = game?.AppCode;
+            _progress.PostNow(SelectedJob()?.Progress);
+        }
 
         PublishPresentation();
 
@@ -723,12 +788,14 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         lock (_gate)
         {
             _snapshots.TryGetValue(appCode, out var snapshot);
-            var job = _job is not null && string.Equals(_job.AppCode, appCode, StringComparison.Ordinal) ? _job : null;
+            var job = _jobs.GetValueOrDefault(appCode);
 
             return new PreDownloadInputs
             {
                 AppCode = appCode,
-                IsOffered = snapshot?.Version is not null,
+                IsOffered = snapshot?.Version is not null &&
+                    (job is { Status: OperationStatus.Queued or OperationStatus.Running } ||
+                     GameAvailability.FromCatalog(_catalog?.Find(appCode)).AllowsDownload),
                 IsComplete = snapshot?.IsComplete ?? false,
                 HasResumableDownload = snapshot?.HasStaged ?? false,
                 Status = job?.Status ?? OperationStatus.Idle,
@@ -740,7 +807,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private string? ResolveRoot(string appCode) =>
         InstallLocations.Resolve(
             _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode },
-            _registry, _settings, _bootstrap);
+            _registry, _settings);
 
     public static string? ReadMarker(string stagingRoot)
     {
@@ -815,11 +882,16 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         foreach (var subscription in _subscriptions) subscription.Dispose();
         _subscriptions.Clear();
 
+        Job[] jobs;
         lock (_gate)
         {
-            _job?.Engine?.Cancel();
-            _job?.Dispose();
-            _job = null;
+            jobs = [.. _jobs.Values];
+            _jobs.Clear();
+        }
+        foreach (var job in jobs)
+        {
+            _ = job.CancelAsync();
+            if (job.Task is null or { IsCompleted: true }) job.Dispose();
         }
 
         _progress.Dispose();
@@ -830,9 +902,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     private enum StopIntent
     {
         None,
+        Yield,
         Pause,
         Cancel,
     }
+
+    private Job? SelectedJob() => _selectedAppCode is { } appCode ? _jobs.GetValueOrDefault(appCode) : null;
 
     private sealed class Job(string appCode) : IDisposable
     {
@@ -841,8 +916,18 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         public DownloadPhase Phase { get; set; } = DownloadPhase.Download;
         public StopIntent Intent { get; set; } = StopIntent.None;
         public DownloadEngine? Engine { get; set; }
+        public DownloadState? Progress { get; set; }
+        public string? InstallRoot { get; set; }
+        public string? SourceVersion { get; set; }
         public Task? Task { get; set; }
         public CancellationTokenSource Cts { get; } = new();
+        public bool IsBusy => Status is OperationStatus.Queued or OperationStatus.Running;
+
+        public async Task CancelAsync()
+        {
+            try { await Cts.CancelAsync().ConfigureAwait(false); }
+            catch (ObjectDisposedException) { }
+        }
 
         public void Dispose() => Cts.Dispose();
     }

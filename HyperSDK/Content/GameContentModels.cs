@@ -52,7 +52,15 @@ internal sealed record NativeProxyRequest
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     [JsonPropertyName("get_latest_game_req")] public GetLatestGameRequest? GetLatestGame { get; init; }
+
+    [JsonPropertyName("batch_get_latest_game_req")] public BatchGameStatusRequest? GetStoppedGames { get; init; }
+
+    [JsonPropertyName("batch_get_launcher_action_req")] public BatchGameStatusRequest? GetLauncherActions { get; init; }
 }
+
+internal sealed record BatchGameStatusRequest(
+    [property: JsonPropertyName("appcodes")] IReadOnlyList<string> AppCodes,
+    [property: JsonPropertyName("launcher_appcode")] string? LauncherAppCode = null);
 
 internal sealed record GetLatestGameRequest
 {
@@ -103,12 +111,25 @@ public sealed record NativeProxyResponse
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     [JsonPropertyName("get_latest_game_rsp")] public GetLatestGameResponse? GetLatestGame { get; init; }
+
+    [JsonPropertyName("batch_get_latest_game_rsp")] public StoppedGamesResponse? StoppedGames { get; init; }
+
+    [JsonPropertyName("batch_get_launcher_action_rsp")] public LauncherActionsResponse? LauncherActions { get; init; }
 }
+
+public sealed record StoppedGamesResponse(
+    [property: JsonPropertyName("latest_games")] Dictionary<string, JsonElement>? Games);
+
+public sealed record LauncherActionsResponse(
+    [property: JsonPropertyName("games")] Dictionary<string, LauncherActionResponse?>? Games);
+
+public sealed record LauncherActionResponse(
+    [property: JsonPropertyName("launcher_action")] int? Action);
 
 public sealed record GetLatestGameResponse
 {
 
-    [JsonPropertyName("action")] public int Action { get; init; }
+    [JsonPropertyName("action")] public int? Action { get; init; }
 
     [JsonPropertyName("version")] public string? Version { get; init; }
 

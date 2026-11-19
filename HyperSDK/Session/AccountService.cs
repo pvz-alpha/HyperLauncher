@@ -2,11 +2,11 @@ using System.Diagnostics;
 using System.Text.Json;
 using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Concurrency;
-using ReactiveUI.Primitives.Extensions;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Models;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyperSDK.Session;
 
@@ -21,6 +21,7 @@ public sealed class AccountService : IAccountService, IDisposable
     private readonly LauncherRegion _region;
     private readonly StateSignal<UserInfo?> _user = new(null);
     private readonly Signal<RxVoid> _sessionExpired = new();
+    private readonly Signal<AccountRestriction> _sessionRestricted = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private LauncherSession? _validatingSession;
     private IDisposable? _validationTimer;
@@ -28,7 +29,7 @@ public sealed class AccountService : IAccountService, IDisposable
 
     public AccountService(
         LauncherApiClient apiClient,
-        HttpClient httpClient,
+        [FromKeyedServices(nameof(AccountService))] HttpClient httpClient,
         ITokenStore tokenStore,
         BootstrapContext context)
     {
@@ -47,22 +48,24 @@ public sealed class AccountService : IAccountService, IDisposable
 
     public IObservable<RxVoid> SessionExpired => _sessionExpired.AsObservable();
 
+    public IObservable<AccountRestriction> SessionRestricted => _sessionRestricted.AsObservable();
+
     public UserInfo? CurrentUser => _user.Value;
 
     public Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null) =>
-        _authentication.SendPhoneCodeAsync(phone, cancellationToken, verify);
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default) =>
+        _authentication.SendPhoneCodeAsync(phone, verify, cancellationToken);
 
     public async Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default)
     {
         var user = await _authentication
-            .SignInWithPasswordAsync(phone, password, cancellationToken, verify)
+            .SignInWithPasswordAsync(phone, password, verify, cancellationToken)
             .ConfigureAwait(false);
         await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
         return user;
@@ -71,11 +74,11 @@ public sealed class AccountService : IAccountService, IDisposable
     public async Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default,
-        AccountSecurityVerifier? verify = null)
+        AccountSecurityVerifier? verify = null,
+        CancellationToken cancellationToken = default)
     {
         var user = await _authentication
-            .SignInWithPhoneCodeAsync(phone, code, cancellationToken, verify)
+            .SignInWithPhoneCodeAsync(phone, code, verify, cancellationToken)
             .ConfigureAwait(false);
         await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
         return user;
@@ -92,22 +95,44 @@ public sealed class AccountService : IAccountService, IDisposable
         return result;
     }
 
-    public async Task<Uri> CreateBrowserSignInLinkAsync(
+    public Task<Uri> CreateBrowserSignInLinkAsync(
         Uri destination,
         string language,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        cancellationToken.ThrowIfCancellationRequested();
+        var session = _api.Session;
+        return CreateBrowserLinkAsync(destination, language, session?.Token, session, cancellationToken);
+    }
 
-        // 换码只用于已核对的国服通行证与充值路径。
-        if (!destination.IsAbsoluteUri || destination.Scheme != Uri.UriSchemeHttps
-            || destination.IdnHost != "user.hypergryph.com"
-            || !destination.IsDefaultPort || destination.UserInfo.Length != 0
-            || destination.AbsolutePath is not ("/" or "/payment/arknights/" or "/payment/arknights_endfield/"))
-        {
+    public async Task<Uri?> CreateRecoveryLinkAsync(
+        AccountRestriction restriction,
+        string language,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(restriction);
+        if (restriction.RecoveryPage is not { } page || _api.Session is not null) return null;
+        return await CreateBrowserLinkAsync(page, language, restriction.RecoveryToken, null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<Uri> CreateBrowserLinkAsync(
+        Uri destination,
+        string language,
+        string? token,
+        LauncherSession? session,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!destination.IsAbsoluteUri || destination.Scheme is not ("http" or "https"))
             return destination;
-        }
+
+        // 官服内容也会标记第三方社媒和短链。只向已核对的官方 HTTPS 主机交付登录码。
+        var canExchange = _region == LauncherRegion.China && destination.Scheme == Uri.UriSchemeHttps
+            && destination.IsDefaultPort && destination.UserInfo.Length == 0
+            && destination.IdnHost is "user.hypergryph.com" or "ak.hypergryph.com" or "endfield.hypergryph.com"
+                or "customer-service.hypergryph.com" or "www.skland.com" or "game.skland.com"
+                or "act.skland.com" or "event.skland.com";
 
         List<string> query = [];
         var hasLanguage = false;
@@ -119,21 +144,20 @@ public sealed class AccountService : IAccountService, IDisposable
             query.Add(item);
         }
 
-        if (!hasLanguage && !string.IsNullOrWhiteSpace(language))
+        if (canExchange && !hasLanguage && !string.IsNullOrWhiteSpace(language))
             query.Add("i18n_lang=" + Uri.EscapeDataString(language));
 
-        var session = _api.Session;
-        if (_region == LauncherRegion.China && session is not null)
+        if (canExchange && !string.IsNullOrWhiteSpace(token))
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(BrowserCodeTimeout);
             try
             {
-                var code = await _authentication.CreateBrowserSessionCodeAsync(session.Token, timeout.Token).ConfigureAwait(false);
+                var code = await _authentication.CreateBrowserSessionCodeAsync(token, timeout.Token).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(code) && ReferenceEquals(session, _api.Session))
                     query.Add("x_session_code=" + Uri.EscapeDataString(code));
             }
-            catch (AccountAuthenticationException)
+            catch (Exception ex) when (ex is AccountAuthenticationException or HttpRequestException or IOException)
             {
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -142,7 +166,10 @@ public sealed class AccountService : IAccountService, IDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new UriBuilder(destination) { Query = string.Join('&', query) }.Uri;
+        var cleanedQuery = string.Join('&', query);
+        return destination.Query.AsSpan().TrimStart('?').SequenceEqual(cleanedQuery)
+            ? destination
+            : new UriBuilder(destination) { Query = cleanedQuery }.Uri;
     }
 
     public async Task RestoreAsync(CancellationToken cancellationToken = default)
@@ -198,7 +225,7 @@ public sealed class AccountService : IAccountService, IDisposable
             _gate.Release();
         }
 
-        var expired = await CheckExpirationAsync(session, cancellationToken).ConfigureAwait(false);
+        var (expired, restriction) = await CheckSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         // 即使请求方已取消，也要释放校验占位并处理服务端已确认的过期结果。
         await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -208,11 +235,14 @@ public sealed class AccountService : IAccountService, IDisposable
                 _validatingSession = null;
 
             // 旧请求的结果不能退出校验期间已重新登录的账号。
-            if (_disposed || !expired || !ReferenceEquals(_api.Session, session)) return;
+            if (_disposed || (!expired && restriction is null) || !ReferenceEquals(_api.Session, session)) return;
 
             Apply(null);
             await TryClearStoreAsync(CancellationToken.None).ConfigureAwait(false);
-            _sessionExpired.OnNext(RxVoid.Default);
+            if (restriction is not null)
+                _sessionRestricted.OnNext(restriction);
+            else
+                _sessionExpired.OnNext(RxVoid.Default);
         }
         finally
         {
@@ -272,6 +302,7 @@ public sealed class AccountService : IAccountService, IDisposable
             _disposed = true;
             _validationTimer?.Dispose();
             _sessionExpired.Dispose();
+            _sessionRestricted.Dispose();
             _user.Dispose();
         }
         finally
@@ -293,22 +324,29 @@ public sealed class AccountService : IAccountService, IDisposable
         _user.OnNext(user);
     }
 
-    private async Task<bool> CheckExpirationAsync(LauncherSession session, CancellationToken cancellationToken)
+    private async Task<(bool Expired, AccountRestriction? Restriction)> CheckSessionAsync(
+        LauncherSession session,
+        CancellationToken cancellationToken)
     {
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_api.Options.RequestTimeout);
-            return await _authentication.IsSessionExpiredAsync(session.Token, timeout.Token).ConfigureAwait(false);
+            var expired = await _authentication.IsSessionExpiredAsync(session.Token, timeout.Token).ConfigureAwait(false);
+            return (expired, null);
+        }
+        catch (AccountAuthenticationException ex) when (ex.Restriction is not null)
+        {
+            return (false, ex.Restriction);
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return default;
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[session] validation could not complete ({ex.GetType().Name}); keeping the session.");
-            return false;
+            return default;
         }
     }
 

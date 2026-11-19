@@ -22,7 +22,7 @@ public sealed class SettingsService : ISettingsService, IDisposable
     private readonly StateSignal<LauncherSettings> _launcher = new(new LauncherSettings());
     private readonly Signal<GameSettings> _gameChanged = new();
     private readonly IObservable<GameSettings> _gameChangedReplayed;
-    private readonly Dictionary<string, GameSettings> _games = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, GameSettings> _games = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly Timer _flushTimer;
 
     private readonly string _dataDirectory;

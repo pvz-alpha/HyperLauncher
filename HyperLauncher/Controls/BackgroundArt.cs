@@ -1,7 +1,5 @@
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.Net.Http;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -149,15 +147,15 @@ public sealed class BackgroundArt : Control
         Transitions = transitions;
     }
 
-    private static Transitions BuildTransitions(TimeSpan duration) => new()
-    {
+    private static Transitions BuildTransitions(TimeSpan duration) =>
+    [
         new DoubleTransition
         {
             Property = FadeProperty,
             Duration = duration,
             Easing = new SplineEasing(0.42, 0, 0.58, 1),
         },
-    };
+    ];
 
     private void Draw(DrawingContext context, IImage image, Rect bounds, double opacity, double zoom)
     {
@@ -193,8 +191,8 @@ public static class ArtworkCache
     private const long BudgetBytes = 64L * 1024 * 1024;
 
     private static readonly Lock Gate = new();
-    private static readonly Dictionary<string, Entry> Entries = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Failed = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, Entry> Entries = [with(StringComparer.Ordinal)];
+    private static readonly HashSet<string> Failed = [with(StringComparer.Ordinal)];
 
     private static long _bytes;
     private static long _hits;

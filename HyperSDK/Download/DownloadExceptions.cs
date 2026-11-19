@@ -7,30 +7,20 @@ public class DownloadException : Exception
     public DownloadException(string message, Exception inner) : base(message, inner) { }
 }
 
-public sealed class InsufficientDiskSpaceException : DownloadException
+public sealed class InsufficientDiskSpaceException(string volume, long requiredBytes, long availableBytes)
+    : DownloadException($"'{volume}' has {availableBytes:N0} bytes free but {requiredBytes:N0} are needed.")
 {
-    public InsufficientDiskSpaceException(string volume, long requiredBytes, long availableBytes)
-        : base($"'{volume}' has {availableBytes:N0} bytes free but {requiredBytes:N0} are needed.")
-    {
-        Volume = volume;
-        RequiredBytes = requiredBytes;
-        AvailableBytes = availableBytes;
-    }
+    public string Volume { get; } = volume;
 
-    public string Volume { get; }
+    public long RequiredBytes { get; } = requiredBytes;
 
-    public long RequiredBytes { get; }
-
-    public long AvailableBytes { get; }
+    public long AvailableBytes { get; } = availableBytes;
 }
 
-public sealed class UnsafeManifestPathException : DownloadException
+public sealed class UnsafeManifestPathException(string relativePath, string reason)
+    : DownloadException($"Manifest path '{relativePath}' rejected: {reason}")
 {
-    public UnsafeManifestPathException(string relativePath, string reason)
-        : base($"Manifest path '{relativePath}' rejected: {reason}")
-        => RelativePath = relativePath;
-
-    public string RelativePath { get; }
+    public string RelativePath { get; } = relativePath;
 }
 
 internal sealed class DownloadHttpStatusException(int statusCode, string message)

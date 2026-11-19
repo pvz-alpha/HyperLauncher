@@ -38,7 +38,7 @@ public sealed record RunningGamesDocument
 [JsonSerializable(typeof(RunningGamesDocument))]
 internal sealed partial class GamesJsonContext : JsonSerializerContext;
 
-public sealed class RunningGameStore
+public sealed class RunningGameStore(string? dataDirectory)
 {
     public const string FileName = "running-games.json";
 
@@ -48,14 +48,9 @@ public sealed class RunningGameStore
 
     private static long _tickets;
 
-    private readonly string? _path;
-
-    public RunningGameStore(string? dataDirectory)
-    {
-        _path = string.IsNullOrWhiteSpace(dataDirectory)
+    private readonly string? _path = string.IsNullOrWhiteSpace(dataDirectory)
             ? null
             : Path.Combine(LongPath.Full(dataDirectory), FileName);
-    }
 
     public string? FilePath => _path;
 

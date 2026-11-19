@@ -132,7 +132,6 @@ public static class ManifestParser
     }
 }
 
-public sealed class ManifestFormatException : Exception
+public sealed class ManifestFormatException(string message, Exception? inner = null) : Exception(message, inner)
 {
-    public ManifestFormatException(string message, Exception? inner = null) : base(message, inner) { }
 }

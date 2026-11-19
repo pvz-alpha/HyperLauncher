@@ -31,7 +31,7 @@ public sealed class AccountApiClientTests
         });
 
         var client = new AccountApiClient(new HttpClient(handler), Context);
-        var user = await client.SignInWithPasswordAsync("13800138000", "password", CancellationToken.None);
+        var user = await client.SignInWithPasswordAsync("13800138000", "password", verify: null, CancellationToken.None);
 
         Assert.Equal("user-42", user.UserId);
         Assert.Equal("token-only", user.Token);
@@ -52,7 +52,7 @@ public sealed class AccountApiClientTests
             : Json("{\"status\":0,\"data\":{\"hgId\":\"user-43\",\"nickName\":\"Test User\",\"isMinor\":false,\"isLatestUserAgreement\":true}}"));
 
         var client = new AccountApiClient(new HttpClient(handler), Context);
-        var user = await client.SignInWithPhoneCodeAsync("13800138000", "000000", CancellationToken.None);
+        var user = await client.SignInWithPhoneCodeAsync("13800138000", "000000", verify: null, CancellationToken.None);
 
         Assert.Equal("user-43", user.UserId);
         Assert.Equal("code-token", user.Token);
@@ -66,7 +66,7 @@ public sealed class AccountApiClientTests
         var client = new AccountApiClient(new HttpClient(handler), Context);
 
         var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPasswordAsync("13800138000", "wrong", CancellationToken.None));
+            client.SignInWithPasswordAsync("13800138000", "wrong", verify: null, CancellationToken.None));
 
         Assert.Equal(100, exception.Status);
         Assert.Contains("账号或密码错误", exception.Message, StringComparison.Ordinal);
@@ -80,7 +80,7 @@ public sealed class AccountApiClientTests
         var client = new AccountApiClient(new HttpClient(handler), Context);
 
         var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPhoneCodeAsync("13800138000", "000000", CancellationToken.None));
+            client.SignInWithPhoneCodeAsync("13800138000", "000000", verify: null, CancellationToken.None));
 
         Assert.True(exception.RequiresSecurityVerification);
         Assert.Single(handler.Requests);
@@ -95,7 +95,7 @@ public sealed class AccountApiClientTests
         var client = new AccountApiClient(new HttpClient(handler), Context);
 
         var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPasswordAsync("13800138000", "password", CancellationToken.None));
+            client.SignInWithPasswordAsync("13800138000", "password", verify: null, CancellationToken.None));
 
         Assert.Contains("用户 ID", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("密码错误", exception.Message, StringComparison.Ordinal);

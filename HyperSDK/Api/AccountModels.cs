@@ -140,7 +140,9 @@ public sealed record GameAccount
 public sealed record GetSurveyPotResponse
 {
 
-    [JsonPropertyName("updateTime")] public long? UpdateTime { get; init; }
+    [JsonPropertyName("updateTime")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? UpdateTime { get; init; }
 
     [JsonIgnore] public bool HasSurvey => UpdateTime is > 0;
 

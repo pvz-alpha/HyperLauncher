@@ -151,7 +151,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         MemorySourceRegistered += OnMemorySourceRegistered;
         _topLevel = TopLevel.GetTopLevel(this);
-        if (_topLevel is not null) _topLevel.ScalingChanged += OnScalingChanged;
+        _topLevel?.ScalingChanged += OnScalingChanged;
         UpdateTargetPixelSize();
 
         if (IsVisible && !string.IsNullOrWhiteSpace(Source))
@@ -162,7 +162,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         Interlocked.Exchange(ref _attached, 0);
         MemorySourceRegistered -= OnMemorySourceRegistered;
-        if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
+        _topLevel?.ScalingChanged -= OnScalingChanged;
         _topLevel = null;
         StopPlayback();
         base.OnDetachedFromVisualTree(e);
@@ -1255,21 +1255,13 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
     private readonly record struct FrameBuffer(int Width, int Height, int Stride, nint Pointer);
 
-    private sealed class FrameDrawOperation : ICustomDrawOperation
+    private sealed class FrameDrawOperation(FfmpegVideoSurface owner, int index, Rect bounds, Stretch stretch) : ICustomDrawOperation
     {
-        private readonly FfmpegVideoSurface _owner;
-        private readonly int _index;
-        private readonly Stretch _stretch;
+        private readonly FfmpegVideoSurface _owner = owner;
+        private readonly int _index = index;
+        private readonly Stretch _stretch = stretch;
 
-        public FrameDrawOperation(FfmpegVideoSurface owner, int index, Rect bounds, Stretch stretch)
-        {
-            _owner = owner;
-            _index = index;
-            Bounds = bounds;
-            _stretch = stretch;
-        }
-
-        public Rect Bounds { get; }
+        public Rect Bounds { get; } = bounds;
 
         public bool HitTest(Point p) => false;
 
@@ -1330,9 +1322,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         if (stretch == Stretch.Fill)
             return new SKRect((float)bounds.X, (float)bounds.Y, (float)bounds.Right, (float)bounds.Bottom);
-
-        var sourceAspect = source.Width / source.Height;
-        var boundsAspect = bounds.Width / bounds.Height;
+        _ = source.Width / source.Height;
+        _ = bounds.Width / bounds.Height;
         var fill = stretch == Stretch.UniformToFill;
         var scale = fill
             ? Math.Max(bounds.Width / source.Width, bounds.Height / source.Height)

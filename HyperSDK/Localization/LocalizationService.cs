@@ -31,7 +31,7 @@ public sealed class LocalizationService : ILocalizationService, IDisposable
     private static readonly Dictionary<string, string> Empty = new(0, StringComparer.Ordinal);
 
     private readonly Dictionary<string, Dictionary<string, string>> _cache =
-        new(StringComparer.OrdinalIgnoreCase);
+        [with(StringComparer.OrdinalIgnoreCase)];
 
     private readonly Lock _gate = new();
     private readonly StateSignal<string> _language;

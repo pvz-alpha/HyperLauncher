@@ -22,19 +22,12 @@ public sealed record ExtractionReport
     public IReadOnlyList<RejectedEntry> Rejected { get; init; } = [];
 }
 
-public sealed class ZipSlipException : Exception
+public sealed class ZipSlipException(string archivePath, string entryName, PathRejection reason)
+    : Exception($"Archive '{archivePath}' contains entry '{entryName}' that would write outside the destination ({reason}).")
 {
-    public ZipSlipException(string archivePath, string entryName, PathRejection reason)
-        : base($"Archive '{archivePath}' contains entry '{entryName}' that would write outside the destination ({reason}).")
-    {
-        ArchivePath = archivePath;
-        EntryName = entryName;
-        Reason = reason;
-    }
-
-    public string ArchivePath { get; }
-    public string EntryName { get; }
-    public PathRejection Reason { get; }
+    public string ArchivePath { get; } = archivePath;
+    public string EntryName { get; } = entryName;
+    public PathRejection Reason { get; } = reason;
 }
 
 public static class ArchiveExtractor

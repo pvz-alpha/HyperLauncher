@@ -2,6 +2,7 @@ using System.Text.Json;
 using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
+using HyperSDK.Api;
 using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
@@ -65,8 +66,9 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
     private readonly string? _cachePath;
     private readonly StateSignal<IReadOnlyList<Game>> _games;
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _refresh = new(1);
 
-    private readonly Dictionary<string, LiveState> _live = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string AppCode, bool PreDownload), LiveState> _live = [];
 
     private IReadOnlyList<Game> _offered;
 
@@ -109,27 +111,36 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<Game>? fetched;
+        await _refresh.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            fetched = await _source.FetchAsync(cancellationToken).ConfigureAwait(false);
+            var fetched = await _source.FetchAsync(cancellationToken).ConfigureAwait(false);
+            if (fetched is not { Count: > 0 } || _disposed) return;
+
+            IReadOnlyList<Game> next;
+            lock (_gate)
+            {
+                var previous = _offered.ToDictionary(static game => game.AppCode, StringComparer.OrdinalIgnoreCase);
+                next = [.. NormalizeCatalog(fetched).Select(game =>
+                    previous.TryGetValue(game.AppCode, out var old) ? game with
+                    {
+                        ServiceStopped = game.ServiceStopped ?? old.ServiceStopped,
+                        LauncherAccess = game.LauncherAccess ?? old.LauncherAccess,
+                    } : game)];
+                if (_offered.SequenceEqual(next)) return;
+                _offered = next;
+            }
+
+            Republish();
+            await SaveCacheAsync(next, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is LauncherApiException or HttpRequestException or IOException or JsonException)
         {
-            throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        finally
         {
-
-            return;
+            _refresh.Release();
         }
-
-        if (fetched is null || fetched.Count == 0) return;
-
-        lock (_gate) _offered = NormalizeCatalog(fetched);
-
-        await SaveCacheAsync(fetched, cancellationToken).ConfigureAwait(false);
-        Republish();
     }
 
     public void ReportGameState(string appCode, GameState state, DownloadState? download, bool isPreDownload = false)
@@ -139,10 +150,11 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
         lock (_gate)
         {
+            var key = (appCode, isPreDownload);
             if (download is null && state is GameState.Installed or GameState.Uninstalled)
-                _live.Remove(appCode);
+                _live.Remove(key);
             else
-                _live[appCode] = new LiveState(state, download, isPreDownload);
+                _live[key] = new LiveState(state, download, isPreDownload);
         }
 
         Republish();
@@ -154,15 +166,15 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         _games.OnNext(Merge());
     }
 
-    private IReadOnlyList<Game> Merge()
+    private List<Game> Merge()
     {
         IReadOnlyList<Game> offered;
-        Dictionary<string, LiveState> live;
+        Dictionary<(string AppCode, bool PreDownload), LiveState> live;
 
         lock (_gate)
         {
             offered = _offered;
-            live = new Dictionary<string, LiveState>(_live, StringComparer.OrdinalIgnoreCase);
+            live = [with(_live)];
         }
 
         var merged = new List<Game>(offered.Count);
@@ -172,7 +184,14 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             var appCode = CanonicalAppCode(game.AppCode, game.AppCode);
             if (appCode is null) continue;
             var installed = _registry.Find(appCode);
-            var hasLive = live.TryGetValue(appCode, out var reading);
+            var hasLive = live.TryGetValue((appCode, false), out var reading);
+            if (live.TryGetValue((appCode, true), out var preDownload) &&
+                (!hasLive || (preDownload.State is GameState.Queue or GameState.Download &&
+                              reading.State is not (GameState.Queue or GameState.Download))))
+            {
+                hasLive = true;
+                reading = preDownload;
+            }
 
             var state = hasLive
                 ? reading.State
@@ -190,7 +209,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         return Order(merged);
     }
 
-    private IReadOnlyList<Game> Order(List<Game> games)
+    private List<Game> Order(List<Game> games)
     {
         var order = _settings?.Launcher.GameOrder;
         if (order is not { Count: > 0 }) return games;
@@ -210,7 +229,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             ? Path.Combine(Path.GetFullPath(dir), "catalog.json")
             : null;
 
-    private IReadOnlyList<Game>? LoadCache()
+    private List<Game>? LoadCache()
     {
         if (_cachePath is null || !File.Exists(_cachePath)) return null;
 
@@ -248,7 +267,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         catch (UnauthorizedAccessException) { }
     }
 
-    private static IReadOnlyList<Game> NormalizeCatalog(IReadOnlyList<Game> games)
+    private static List<Game> NormalizeCatalog(IReadOnlyList<Game> games)
     {
         var result = new List<Game>(games.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

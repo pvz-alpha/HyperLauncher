@@ -75,17 +75,14 @@ public static class AppHost
         services.AddSingleton<IResponseCache>(sp => sp.GetRequiredService<DiskResponseCache>());
         services.AddSingleton(sp => new LauncherApiClient(
             sp.GetRequiredService<HttpClient>(),
-            LauncherApiOptions.Default,
+            LauncherApiOptions.ForRegion(bootstrap.Region) with { DeviceId = bootstrap.DeviceId, SubChannel = bootstrap.SubChannel },
             sp.GetRequiredService<IResponseCache>()));
 
         services.AddSingleton<ITokenStore, TokenStore>();
         services.AddKeyedSingleton(nameof(AccountService), (_, _) =>
             LauncherHttpClientFactory.Create(LauncherApiOptions.Default, allowAutoRedirect: false));
-        services.AddSingleton<IAccountService>(sp => new AccountService(
-            sp.GetRequiredService<LauncherApiClient>(),
-            sp.GetRequiredKeyedService<HttpClient>(nameof(AccountService)),
-            sp.GetRequiredService<ITokenStore>(),
-            sp.GetRequiredService<BootstrapContext>()));
+        services.AddSingleton<IAccountService, AccountService>();
+        services.AddSingleton<Services.ContentLinkService>();
         services.AddSingleton<IContentService, ContentService>();
         services.AddSingleton<IGameRegistry, GameRegistry>();
         services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
@@ -93,7 +90,7 @@ public static class AppHost
 
         services.AddSingleton<DownloadHost>(sp =>
         {
-            var host = new DownloadHost();
+            var host = new DownloadHost(new OrchestrationOptions { ScheduleGameDownloads = true });
             host.BindSettings(sp.GetRequiredService<ISettingsService>());
             return host;
         });
@@ -106,6 +103,7 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(),
             sp.GetRequiredService<ITelemetry>()));
 
+        services.AddSingleton<IGameCatalogSource, OfficialGameCatalogSource>();
         services.AddSingleton<GameCatalogService>();
         services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
         services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());
@@ -126,11 +124,12 @@ public static class AppHost
             sp.GetRequiredService<IGameRegistry>(),
             sp.GetRequiredService<IGameCatalogService>(),
             sp.GetRequiredService<ISettingsService>(),
-            sp.GetRequiredService<BootstrapContext>(),
             [sp.GetRequiredService<GameActionService>(), sp.GetRequiredService<PreDownloadService>()]));
 
         services.AddSingleton<Services.IToastService, Services.ToastService>();
         services.AddSingleton<Services.IDialogService, Services.DialogService>();
+        services.AddSingleton<Services.RunningGameGuard>();
+        services.AddSingleton<Services.LauncherShortcutService>();
         services.AddSingleton<Services.INavigationService, Services.NavigationService>();
     }
 
@@ -141,6 +140,7 @@ public static class AppHost
         services.AddSingleton<GameHomeViewModel>();
         services.AddSingleton<AllGamesViewModel>();
         services.AddSingleton<GameRailViewModel>();
+        services.AddSingleton<BannerCarouselViewModel>();
         services.AddSingleton<NoticePanelViewModel>();
         services.AddSingleton<PrimaryActionViewModel>();
     }

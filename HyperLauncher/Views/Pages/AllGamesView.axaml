@@ -46,7 +46,7 @@
 
   <Grid Name="MotionContent" RowDefinitions="Auto,*" Margin="40,28,40,24">
 
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*" Margin="0,0,0,20">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,20">
 
       <Button Grid.Column="0"
               Classes="ghost"
@@ -69,16 +69,6 @@
                      Text="{Binding Games.Count}" />
         </Border>
       </StackPanel>
-
-      <TextBlock Grid.Column="2"
-                 VerticalAlignment="Center"
-                 Margin="20,0,0,0"
-                 HorizontalAlignment="Left"
-                 Theme="{StaticResource HlTextCaption}"
-                 Foreground="{DynamicResource HlTextTertiaryBrush}"
-                 TextTrimming="CharacterEllipsis"
-                 Text="{Binding Strings.DragToReorder}"
-                 IsVisible="{Binding Strings.HasDragHint}" />
     </Grid>
 
     <TextBlock Grid.Row="1"
@@ -112,6 +102,7 @@
 
                   <controls:GameCard
                       PointerEntered="OnCardPointerEntered"
+                      PointerExited="OnCardPointerExited"
                       Width="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).CardWidth}"
                       QuickActionCommand="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).QuickAction}" />
                 </DataTemplate>

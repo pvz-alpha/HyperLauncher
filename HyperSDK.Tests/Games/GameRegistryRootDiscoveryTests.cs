@@ -40,7 +40,7 @@ public sealed class GameRegistryRootDiscoveryTests
             Assert.Equal(2, game.Installations.Count);
             Assert.Contains(
                 game.InstallPath,
-                new[] { official, bilibili },
+                [official, bilibili],
                 StringComparer.OrdinalIgnoreCase);
 
             Assert.True(await registry.SelectInstallationAsync("GzD1CpaWgmSq1wew", "2:2"));

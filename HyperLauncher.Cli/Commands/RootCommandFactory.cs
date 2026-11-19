@@ -3,7 +3,6 @@ using HyperLauncher.Cli.Composition;
 using HyperLauncher.Cli.Execution;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
-using HyperSDK.Models;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HyperLauncher.Cli.Commands;
@@ -19,8 +18,9 @@ public static class RootCommandFactory
         private readonly Option<int?> _timeout = new("--timeout") { Description = "操作超时时间（秒）", Recursive = true };
         private readonly Option<string?> _log = new("--log") { Description = "追加写入 CLI 诊断日志的路径", Recursive = true };
 
-        public RootCommand CreateRoot() => new("HyperLauncher 无界面命令行")
-        {
+        public RootCommand CreateRoot() =>
+        [
+            with("HyperLauncher 无界面命令行"),
             _json, _quiet, _timeout, _log,
             ListCommand(),
             LaunchCommand(),
@@ -30,7 +30,7 @@ public static class RootCommandFactory
             VerifyCommand(repair: false),
             VerifyCommand(repair: true),
             ChannelCommand(),
-        };
+        ];
 
         private Command ListCommand()
         {

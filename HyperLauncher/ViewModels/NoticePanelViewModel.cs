@@ -2,10 +2,9 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using HyperLauncher.Composition;
+using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels;
 
@@ -21,7 +20,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
     private NoticeTab? _selectedTab;
     private NoticeStrings _strings;
 
-    public NoticePanelViewModel(IContentService content, ILocalizationService localization)
+    public NoticePanelViewModel(IContentService content, ILocalizationService localization, ContentLinkService links)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(localization);
@@ -31,14 +30,26 @@ public sealed class NoticePanelViewModel : ViewModelBase
         _strings = new NoticeStrings(localization);
 
         SelectTab = ReactiveCommand.Create<NoticeTab?>(SelectTabCore);
-        OpenItem = ReactiveCommand.Create<NoticeItem?>(item => { SafeLink.Open(item?.JumpUrl); });
+        OpenItem = ReactiveCommand.CreateFromTask<NoticeItem?>(item => item is not null
+            ? links.OpenAsync(item.JumpUrl, item.NeedsToken)
+            : Task.CompletedTask);
 
         this.WhenActivated(disposables =>
         {
-            _content.Content
-                .DistinctUntilChanged()
+            _content.Updates
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(c => Load(c?.AnnouncementTabs ?? []))
+                .Where(update => update == _content.CurrentUpdate)
+                .Subscribe(update =>
+                {
+                    var tabs = update.Content?.AnnouncementTabs ?? [];
+                    if (_source.Count == tabs.Count && _source.Zip(tabs).All(static pair =>
+                        pair.First.TabId == pair.Second.TabId &&
+                        pair.First.TabName == pair.Second.TabName &&
+                        pair.First.AnnouncementsOrEmpty.SequenceEqual(pair.Second.AnnouncementsOrEmpty)))
+                        return;
+
+                    Load(tabs);
+                })
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
@@ -126,7 +137,8 @@ public sealed class NoticePanelViewModel : ViewModelBase
                 announcement.JumpUrl,
                 announcement.StartsAt,
                 NoticeDates.Format(announcement.StartsAt, culture),
-                announcement.Pin ?? false));
+                announcement.Pin ?? false,
+                announcement.NeedToken == true));
         }
 
         return rows;
@@ -157,20 +169,13 @@ public sealed class NoticePanelViewModel : ViewModelBase
 }
 
 /// <summary>公告分类页签的可绑定状态。</summary>
-public sealed class NoticeTab : ReactiveObject
+public sealed class NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items) : ReactiveObject
 {
-    public NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items)
-    {
-        Id = id;
-        Title = title;
-        Items = items;
-    }
+    public string Id { get; } = id;
 
-    public string Id { get; }
+    public string Title { get; } = title;
 
-    public string Title { get; }
-
-    public IReadOnlyList<NoticeItem> Items { get; }
+    public IReadOnlyList<NoticeItem> Items { get; } = items;
 
     public bool IsSelected
     {
@@ -184,7 +189,8 @@ public sealed record NoticeItem(
     string? JumpUrl,
     DateTimeOffset? StartsAt,
     string DateText,
-    bool IsPinned)
+    bool IsPinned,
+    bool NeedsToken)
 {
     public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
 

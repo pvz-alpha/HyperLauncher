@@ -109,7 +109,7 @@ public sealed partial class GameInstaller
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    public async Task<InstallRecoveryReport> RecoverAsync(
+    public static async Task<InstallRecoveryReport> RecoverAsync(
         string installRoot, RecoveryDecision decision = RecoveryDecision.Automatic, CancellationToken ct = default)
     {
         var inspection = await InspectAsync(installRoot, ct).ConfigureAwait(false);
@@ -367,7 +367,7 @@ public sealed partial class GameInstaller
                 {
                     var extra = await RunDownloadPhaseAsync(
                         fallback, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-                    await RunCheckPhaseAsync(fallback, [], request.FileUrlPrefix, staging, pump, ct)
+                    await RunCheckPhaseAsync(fallback, [], request.FileUrlPrefix, pump, ct)
                         .ConfigureAwait(false);
                     downloaded = new DownloadTally(
                         downloaded.Files + extra.Files,
@@ -377,7 +377,7 @@ public sealed partial class GameInstaller
             }
             else
             {
-                await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, staging, pump, ct)
+                await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
                     .ConfigureAwait(false);
                 Fault(InstallFaultPoint.CheckComplete, root);
 
@@ -418,8 +418,8 @@ public sealed partial class GameInstaller
 
     public async Task<UpdatePlan> PlanUpdateAsync(
         UpdateRequest request,
-        CancellationToken ct = default,
-        IProgress<InstallProgress>? progress = null)
+        IProgress<InstallProgress>? progress = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireCleanManifest(request.TargetManifest);
@@ -502,8 +502,8 @@ public sealed partial class GameInstaller
     public UpdatePlan PlanManifestDelta(
         GameManifest baseManifest,
         GameManifest targetManifest,
-        CancellationToken ct = default,
-        IProgress<InstallProgress>? progress = null)
+        IProgress<InstallProgress>? progress = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(baseManifest);
         ArgumentNullException.ThrowIfNull(targetManifest);
@@ -573,7 +573,7 @@ public sealed partial class GameInstaller
                 request, root, staging, store, state, started, progress, ct).ConfigureAwait(false);
         }
 
-        var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct).ConfigureAwait(false);
+        var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct: ct).ConfigureAwait(false);
         var packages = request.Packages ?? [];
         Preflight(staging, root, plan.StagingBytes + packages.Sum(p => p.Size));
 
@@ -614,7 +614,7 @@ public sealed partial class GameInstaller
                 request.PatchUrlPrefix).ConfigureAwait(false);
             Fault(InstallFaultPoint.DownloadComplete, root);
 
-            await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, staging, pump, ct)
+            await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
                 .ConfigureAwait(false);
             Fault(InstallFaultPoint.CheckComplete, root);
 
@@ -818,7 +818,7 @@ public sealed partial class GameInstaller
 
             var downloaded = await RunDownloadPhaseAsync(
                 tasks, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-            await RunCheckPhaseAsync(tasks, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+            await RunCheckPhaseAsync(tasks, [], request.FileUrlPrefix, pump, ct).ConfigureAwait(false);
             pump.Begin(DownloadPhase.Decompress, 0);
             pump.Complete();
             var placed = await RunCopyPhaseAsync(tasks, [], journal, pump, FaultHook, ct).ConfigureAwait(false);
@@ -867,7 +867,7 @@ public sealed partial class GameInstaller
             : request.PreservePathPrefixes ?? InstallDefaults.UserDataPrefixes;
 
         var victims = manifest is not null
-            ? manifest.Files.Select(f => f.Path).ToArray()
+            ? [.. manifest.Files.Select(f => f.Path)]
             : EnumerateRelativeFiles(root);
 
         var pump = new ProgressPump(this, progress, InstallOperation.Uninstall, _options.ProgressInterval);
@@ -1142,7 +1142,7 @@ public sealed partial class GameInstaller
             try
             {
                 total = checked(total + ArchiveExtractor.UncompressedSize(
-                    group.Select(static package => package.StagedPath).ToArray()));
+                    [.. group.Select(static package => package.StagedPath)]));
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
             {
@@ -1157,7 +1157,7 @@ public sealed partial class GameInstaller
         foreach (var group in groups)
         {
             var report = await ArchiveExtractor.ExtractAsync(
-                group.Select(static package => package.StagedPath).ToArray(),
+                [.. group.Select(static package => package.StagedPath)],
                 InstallPaths.PayloadDirectory(staging),
                 _options.ZipSlipPolicy,
                 new Progress<ArchiveEntryProgress>(entry => pump.Add(entry.EntrySize, entry.EntryName)),
@@ -1193,11 +1193,8 @@ public sealed partial class GameInstaller
             group.Add(package);
         }
 
-        return groups.Values
-            .Select(static group => (IReadOnlyList<StagedPackage>)group
-                .OrderBy(package => ArchiveVolumeNumber(package.Entry.Path))
-                .ToArray())
-            .ToArray();
+        return [.. groups.Values
+            .Select(static group => (IReadOnlyList<StagedPackage>)[.. group.OrderBy(package => ArchiveVolumeNumber(package.Entry.Path))])];
     }
 
     private static string ArchiveGroupKey(string path)
@@ -1405,7 +1402,6 @@ public sealed partial class GameInstaller
         IReadOnlyList<FileTask> tasks,
         IReadOnlyList<StagedPackage> packages,
         Uri fileUrlPrefix,
-        string staging,
         ProgressPump pump,
         CancellationToken ct)
     {
@@ -1607,14 +1603,14 @@ public sealed partial class GameInstaller
 
     private static async Task<int> RunCopyPhaseAsync(
         IReadOnlyList<FileTask> tasks,
-        IReadOnlyList<string> removals,
+        string[] removals,
         InstallJournal journal,
         ProgressPump pump,
         Action<InstallFaultPoint, string?>? faultHook,
         CancellationToken ct)
     {
         var subjects = tasks.Where(t => t.NeedsCopy).ToArray();
-        pump.Begin(DownloadPhase.Copy, subjects.Length + removals.Count);
+        pump.Begin(DownloadPhase.Copy, subjects.Length + removals.Length);
 
         var placed = 0;
         foreach (var task in subjects)

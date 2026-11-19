@@ -114,7 +114,7 @@ public sealed class FakeGameRegistry : IGameRegistry
 
 public sealed class FakeGameSelectionService(IGameCatalogService catalog) : IGameSelectionService
 {
-    private readonly StateSignal<Game?> _current = new(catalog.Current.FirstOrDefault());
+    private readonly StateSignal<Game?> _current = new(catalog.Current is [var game, ..] ? game : null);
     private readonly IGameCatalogService _catalog = catalog;
 
     public IObservable<Game?> Current => _current;

@@ -5,7 +5,7 @@ using HyperSDK.Platform.Interop;
 
 namespace HyperSDK.Platform;
 
-public sealed class MicrocodeService : IMicrocodeService
+public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetry? telemetry = null) : IMicrocodeService
 {
 
     public const uint FixedRevision = 0x12B;
@@ -14,16 +14,10 @@ public sealed class MicrocodeService : IMicrocodeService
 
     private const string MarkerFileName = "microcode-notice.marker";
 
-    private readonly ITelemetry? _telemetry;
-    private readonly string? _markerPath;
+    private readonly ITelemetry? _telemetry = telemetry;
+    private readonly string? _markerPath = BuildMarkerPath(context);
 
     private Task<MicrocodeInfo?>? _cached;
-
-    public MicrocodeService(BootstrapContext? context = null, ITelemetry? telemetry = null)
-    {
-        _telemetry = telemetry;
-        _markerPath = BuildMarkerPath(context);
-    }
 
     public Uri AdvisoryUri { get; } = new(
         "https://community.intel.com/t5/Mobile-and-Desktop-Processors/" +

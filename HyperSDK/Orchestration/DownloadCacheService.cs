@@ -10,14 +10,12 @@ public sealed class DownloadCacheService : IDownloadCacheService
     private readonly IGameRegistry _registry;
     private readonly IGameCatalogService? _catalog;
     private readonly ISettingsService? _settings;
-    private readonly BootstrapContext? _bootstrap;
     private readonly IReadOnlyList<IStagedDataOwner> _owners;
 
     public DownloadCacheService(
         IGameRegistry registry,
         IGameCatalogService? catalog = null,
         ISettingsService? settings = null,
-        BootstrapContext? bootstrap = null,
         IReadOnlyList<IStagedDataOwner>? owners = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -25,7 +23,6 @@ public sealed class DownloadCacheService : IDownloadCacheService
         _registry = registry;
         _catalog = catalog;
         _settings = settings;
-        _bootstrap = bootstrap;
         _owners = owners ?? [];
     }
 
@@ -42,11 +39,17 @@ public sealed class DownloadCacheService : IDownloadCacheService
         }
     }
 
-    public async Task<long> MeasureAsync(CancellationToken cancellationToken = default)
+    public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
+        MeasureAsync(null, cancellationToken);
+
+    public Task<long> MeasureGameAsync(string appCode, CancellationToken cancellationToken = default) =>
+        MeasureAsync(appCode, cancellationToken);
+
+    private async Task<long> MeasureAsync(string? appCode, CancellationToken cancellationToken)
     {
         long total = 0;
 
-        foreach (var directory in StagedDirectories())
+        foreach (var directory in Roots(appCode).SelectMany(InstallLocations.StagedDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
             total += await DirectorySize.MeasureAsync(directory, cancellationToken).ConfigureAwait(false);
@@ -55,57 +58,85 @@ public sealed class DownloadCacheService : IDownloadCacheService
         return total;
     }
 
-    public async Task<long> ClearAsync(CancellationToken cancellationToken = default)
+    public Task<long> ClearAsync(CancellationToken cancellationToken = default) =>
+        ClearAsync(null, cancellationToken);
+
+    public Task<long> ClearGameAsync(string appCode, CancellationToken cancellationToken = default) =>
+        ClearAsync(appCode, cancellationToken);
+
+    private async Task<long> ClearAsync(string? appCode, CancellationToken cancellationToken)
     {
-        if (IsBusy) return 0;
+        bool HasWork() => _owners.Any(owner => appCode is null ? owner.IsBusy : owner.IsBusyFor(appCode));
+        if (HasWork()) return 0;
 
         foreach (var owner in _owners)
         {
-            await owner.AbandonStagedWorkAsync(cancellationToken).ConfigureAwait(false);
+            await owner.AbandonStagedWorkAsync(appCode, cancellationToken).ConfigureAwait(false);
         }
 
         long freed = 0;
 
-        foreach (var directory in StagedDirectories())
+        foreach (var root in Roots(appCode))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (HasWork()) break;
 
-            var size = await DirectorySize.MeasureAsync(directory, cancellationToken).ConfigureAwait(false);
-            if (size == 0 && !DurableFile.DirectoryExists(directory)) continue;
+            var directories = InstallLocations.StagedDirectories(root);
+            if (!directories.Any(DurableFile.DirectoryExists)) continue;
 
-            if (DurableFile.TryDeleteDirectory(directory)) freed += size;
+            var store = new InstallStateStore(root);
+            using var installLock = store.TryAcquireLock();
+            if (installLock is null) continue;
+            var state = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
+            // 未完成事务可能仍需要暂存文件及备份才能回滚。
+            if (state?.Pending is not null || state is null && DurableFile.Exists(store.StateFile)) continue;
+
+            foreach (var directory in directories)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var size = await DirectorySize.MeasureAsync(directory, cancellationToken).ConfigureAwait(false);
+                if (DurableFile.TryDeleteDirectory(directory)) freed += size;
+            }
         }
 
-        foreach (var preDownload in _owners.OfType<IPreDownloadService>())
+        foreach (var owner in _owners)
         {
-            await preDownload.RefreshAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            await owner.RefreshAsync(appCode, cancellationToken).ConfigureAwait(false);
         }
 
         return freed;
     }
 
-    public IReadOnlyList<string> StagedDirectories()
+    public IReadOnlyList<string> StagedDirectories() => [.. Roots(null).SelectMany(InstallLocations.StagedDirectories)];
+
+    private HashSet<string> Roots(string? appCode)
     {
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (appCode is not null)
+        {
+            var game = _catalog?.Find(appCode) ?? new Game { AppCode = appCode };
+            Add(roots, InstallLocations.Resolve(game, _registry, _settings));
+            return roots;
+        }
 
         foreach (var installed in _registry.Current)
         {
             if (installed.InstallPath is { Length: > 0 } path) Add(roots, path);
+            foreach (var alternative in installed.Installations) Add(roots, alternative.InstallPath);
         }
 
         foreach (var game in _catalog?.Current ?? [])
         {
-            Add(roots, InstallLocations.Resolve(game, _registry, _settings, _bootstrap));
+            Add(roots, InstallLocations.Resolve(game, _registry, _settings));
         }
 
-        foreach (var discovered in InstallLocations.DiscoverRoots(_settings, _bootstrap))
+        foreach (var discovered in InstallLocations.DiscoverRoots(_settings))
         {
             Add(roots, discovered);
         }
 
-        var directories = new List<string>(roots.Count * 3);
-        foreach (var root in roots) directories.AddRange(InstallLocations.StagedDirectories(root));
-        return directories;
+        return roots;
     }
 
     private static void Add(HashSet<string> roots, string? path)

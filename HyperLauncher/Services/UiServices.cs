@@ -100,6 +100,7 @@ public enum AppDialog
     Login,
     PersonalCenter,
     UserCenter,
+    AccountRestricted,
     LauncherSettings,
     GameSettings,
     InjectionSettings,

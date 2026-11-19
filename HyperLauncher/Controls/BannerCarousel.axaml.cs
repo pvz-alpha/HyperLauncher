@@ -4,15 +4,15 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
+using HyperLauncher.Composition;
 using HyperLauncher.ViewModels;
-using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
 /// <summary>主页轮播图视图，只负责把轮播 ViewModel 投影为水平滑动视觉。</summary>
 public partial class BannerCarousel : UserControl
 {
-    private readonly MultipleDisposable _windowHooks = new();
+    private readonly MultipleDisposable _windowHooks = [];
 
     private IDisposable? _activation;
     private BannerCarouselViewModel? _motionViewModel;
@@ -22,7 +22,7 @@ public partial class BannerCarousel : UserControl
     {
         InitializeComponent();
 
-        DataContext = new BannerCarouselViewModel();
+        DataContext = AppHost.GetForDesign<BannerCarouselViewModel>();
     }
 
     private BannerCarouselViewModel? ViewModel => DataContext as BannerCarouselViewModel;
@@ -121,11 +121,8 @@ public partial class BannerCarousel : UserControl
 
     private void Deactivate()
     {
-        if (_motionViewModel is not null)
-        {
-            _motionViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            _motionViewModel = null;
-        }
+        _motionViewModel?.PropertyChanged -= OnViewModelPropertyChanged;
+        _motionViewModel = null;
 
         _activation?.Dispose();
         _activation = null;

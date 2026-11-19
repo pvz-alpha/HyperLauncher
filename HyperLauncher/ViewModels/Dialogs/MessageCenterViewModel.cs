@@ -4,35 +4,25 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-public sealed class MessageItem : ReactiveObject
+public sealed class MessageItem(string id, string category, string content, DateTimeOffset? at, string? jumpUrl, bool pinned, bool needsToken) : ReactiveObject
 {
     private bool _isRead;
 
-    public MessageItem(string id, string category, string content, DateTimeOffset? at, string? jumpUrl, bool pinned)
-    {
-        Id = id;
-        Category = category;
-        Content = content;
-        At = at;
-        JumpUrl = jumpUrl;
-        IsPinned = pinned;
-    }
+    public string Id { get; } = id;
 
-    public string Id { get; }
+    public string Category { get; } = category;
 
-    public string Category { get; }
+    public string Content { get; } = content;
 
-    public string Content { get; }
+    public DateTimeOffset? At { get; } = at;
 
-    public DateTimeOffset? At { get; }
+    public string? JumpUrl { get; } = jumpUrl;
 
-    public string? JumpUrl { get; }
-
-    public bool IsPinned { get; }
+    public bool IsPinned { get; } = pinned;
+    public bool NeedsToken { get; } = needsToken;
 
     public bool HasLink => !string.IsNullOrWhiteSpace(JumpUrl);
 
@@ -55,25 +45,22 @@ public sealed class MessageItem : ReactiveObject
 public sealed class MessageCenterViewModel : DialogViewModelBase
 {
 
-    private static readonly HashSet<string> ReadThisSession = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> ReadThisSession = [with(StringComparer.Ordinal)];
 
     private readonly IContentService _content;
-    private readonly IGameSelectionService _selection;
-    private readonly IDialogPlatform _platform;
+    private readonly ContentLinkService _links;
 
     public MessageCenterViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
         IContentService content,
-        IGameSelectionService selection,
-        IDialogPlatform platform)
+        ContentLinkService links)
         : base(dialogs, localization)
     {
         _content = content;
-        _selection = selection;
-        _platform = platform;
+        _links = links;
 
-        Open = ReactiveCommand.Create<MessageItem>(OpenMessage);
+        Open = ReactiveCommand.CreateFromTask<MessageItem>(OpenMessageAsync);
         MarkAllRead = ReactiveCommand.Create(MarkEverythingRead);
     }
 
@@ -82,8 +69,7 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
             AppHost.GetForDesign<IDialogService>(),
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IContentService>(),
-            AppHost.GetForDesign<IGameSelectionService>(),
-            NullDialogPlatform.Instance)
+            AppHost.GetForDesign<ContentLinkService>())
     {
     }
 
@@ -124,13 +110,6 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
             .Subscribe(Rebuild)
             .DisposeWith(disposables);
 
-        var appCode = _selection.CurrentGame?.AppCode;
-        if (string.IsNullOrEmpty(appCode)) return;
-
-        Signal.FromAsync(ct => _content.LoadAsync(appCode, ct))
-            .ObserveOn(AvaloniaScheduler.Instance)
-            .Subscribe(static _ => { }, static _ => { })
-            .DisposeWith(disposables);
     }
 
     private void Rebuild(MainContent? content)
@@ -154,7 +133,8 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
                     text,
                     announcement.StartsAt,
                     announcement.JumpUrl,
-                    announcement.Pin == true)
+                    announcement.Pin == true,
+                    announcement.NeedToken == true)
                 {
                     IsRead = ReadThisSession.Contains(id),
                 });
@@ -164,7 +144,7 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
         RaiseCounts();
     }
 
-    private void OpenMessage(MessageItem message)
+    private Task OpenMessageAsync(MessageItem message)
     {
         if (!message.IsRead)
         {
@@ -173,10 +153,7 @@ public sealed class MessageCenterViewModel : DialogViewModelBase
             RaiseCounts();
         }
 
-        if (string.IsNullOrWhiteSpace(message.JumpUrl)) return;
-        if (!Uri.TryCreate(message.JumpUrl, UriKind.Absolute, out var uri)) return;
-
-        _platform.OpenUrl(uri);
+        return _links.OpenAsync(message.JumpUrl, message.NeedsToken);
     }
 
     private void MarkEverythingRead()

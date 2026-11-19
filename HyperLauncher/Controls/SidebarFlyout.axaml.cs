@@ -4,11 +4,11 @@ using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using HyperLauncher.Composition;
+using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
-using ReactiveUI;
 
 namespace HyperLauncher.Controls;
 
@@ -22,7 +22,7 @@ public partial class SidebarFlyout : UserControl
 
     private CancellationTokenSource? _imageLoads;
     private bool _attached;
-    private Border? _contentRoot;
+    private readonly Border? _contentRoot;
 
     public SidebarFlyout()
     {
@@ -87,7 +87,7 @@ public partial class SidebarFlyout : UserControl
     {
         Width = model.PreferredWidth;
         Height = model.PreferredHeight;
-        if (_contentRoot is not null) _contentRoot.DataContext = model;
+        _contentRoot?.DataContext = model;
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
@@ -101,7 +101,8 @@ public sealed class SidebarFlyoutModel : ReactiveObject
     private SidebarFlyoutModel(
         SidebarItem item,
         ILocalizationService loc,
-        MediaFileCache mediaCache)
+        MediaFileCache mediaCache,
+        ContentLinkService links)
     {
         _mediaCache = mediaCache;
         Channel = item.Media?.Trim() ?? "";
@@ -118,20 +119,23 @@ public sealed class SidebarFlyoutModel : ReactiveObject
         {
             var content = label.Content?.Trim();
             if (string.IsNullOrEmpty(content) && string.IsNullOrEmpty(label.PicUrl)) continue;
-            labels.Add(new SidebarFlyoutLabel(content ?? "", label.JumpUrl, label.PicUrl, mediaCache));
+            labels.Add(new SidebarFlyoutLabel(content ?? "", label.JumpUrl, label.PicUrl, label.NeedToken == true, mediaCache));
         }
 
         Labels = labels;
 
-        Open = ReactiveCommand.Create<string?>(url => { SafeLink.Open(url); });
+        Open = ReactiveCommand.CreateFromTask(() => links.OpenAsync(JumpUrl, item.NeedToken == true));
+        OpenLabel = ReactiveCommand.CreateFromTask<SidebarFlyoutLabel>(label => links.OpenAsync(label.JumpUrl, label.NeedsToken));
         Open.ThrownExceptions.Subscribe(static ex => Trace.WriteLine($"[media] open failed: {ex}"));
+        OpenLabel.ThrownExceptions.Subscribe(static ex => Trace.WriteLine($"[media] open failed: {ex}"));
     }
 
     public static SidebarFlyoutModel From(SidebarItem? item) =>
         new(
             item ?? new SidebarItem(),
             Resolve<ILocalizationService>(),
-            Resolve<MediaFileCache>());
+            Resolve<MediaFileCache>(),
+            Resolve<ContentLinkService>());
 
     public string Channel { get; }
 
@@ -147,7 +151,8 @@ public sealed class SidebarFlyoutModel : ReactiveObject
 
     public IReadOnlyList<SidebarFlyoutLabel> Labels { get; }
 
-    public ReactiveCommand<string?, RxVoid> Open { get; }
+    public ReactiveCommand<RxVoid, RxVoid> Open { get; }
+    public ReactiveCommand<SidebarFlyoutLabel, RxVoid> OpenLabel { get; }
 
     public bool IsGrid => string.Equals(DisplayType, SidebarDisplayTypes.Grid, StringComparison.Ordinal);
 
@@ -225,28 +230,22 @@ public sealed class SidebarFlyoutModel : ReactiveObject
         AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
 }
 
-public sealed class SidebarFlyoutLabel : ReactiveObject
+public sealed class SidebarFlyoutLabel(
+    string content,
+    string? jumpUrl,
+    string? pictureUrl,
+    bool needsToken,
+    MediaFileCache mediaCache) : ReactiveObject
 {
-    private readonly MediaFileCache _mediaCache;
+    private readonly MediaFileCache _mediaCache = mediaCache;
     private Bitmap? _thumbnail;
 
-    public SidebarFlyoutLabel(
-        string content,
-        string? jumpUrl,
-        string? pictureUrl,
-        MediaFileCache mediaCache)
-    {
-        _mediaCache = mediaCache;
-        Content = content;
-        JumpUrl = jumpUrl;
-        PictureUrl = pictureUrl;
-    }
+    public string Content { get; } = content;
 
-    public string Content { get; }
+    public string? JumpUrl { get; } = jumpUrl;
 
-    public string? JumpUrl { get; }
-
-    public string? PictureUrl { get; }
+    public string? PictureUrl { get; } = pictureUrl;
+    public bool NeedsToken { get; } = needsToken;
 
     public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
 

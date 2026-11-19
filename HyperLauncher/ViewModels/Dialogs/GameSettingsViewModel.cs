@@ -6,7 +6,6 @@ using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
@@ -21,10 +20,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private readonly ISettingsService _settings;
     private readonly IGameRegistry _registry;
     private readonly IGameActionService _actions;
-    private readonly IShortcutService _shortcuts;
+    private readonly LauncherShortcutService _shortcuts;
     private readonly IToastService _toasts;
     private readonly IChannelSwitchService _channels;
     private readonly IDialogPlatform _platform;
+    private readonly RunningGameGuard _runningGame;
 
     private bool _applying;
     private readonly string _appCode;
@@ -47,10 +47,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IGameCatalogService catalog,
         IGameRegistry registry,
         IGameActionService actions,
-        IShortcutService shortcuts,
+        LauncherShortcutService shortcuts,
         IToastService toasts,
         IChannelSwitchService channels,
         IDialogPlatform platform,
+        RunningGameGuard runningGame,
         string? appCode = null)
         : base(dialogs, localization)
     {
@@ -61,6 +62,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         _toasts = toasts;
         _channels = channels;
         _platform = platform;
+        _runningGame = runningGame;
 
         var selected = selection.CurrentGame;
         _appCode = appCode ?? selected?.AppCode ?? "";
@@ -92,10 +94,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             AppHost.GetForDesign<IGameCatalogService>(),
             AppHost.GetForDesign<IGameRegistry>(),
             AppHost.GetForDesign<IGameActionService>(),
-            AppHost.GetForDesign<IShortcutService>(),
+            AppHost.GetForDesign<LauncherShortcutService>(),
             AppHost.GetForDesign<IToastService>(),
             AppHost.GetForDesign<IChannelSwitchService>(),
-            NullDialogPlatform.Instance)
+            NullDialogPlatform.Instance,
+            AppHost.GetForDesign<RunningGameGuard>())
     {
     }
 
@@ -570,6 +573,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private async Task RepairAsync()
     {
         RequestClose();
+        if (!await _runningGame.ConfirmClosedAsync(_appCode)) return;
         var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
         if (report is not null)
         {
@@ -582,6 +586,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private async Task VerifyAsync()
     {
         RequestClose();
+        if (!await _runningGame.ConfirmClosedAsync(_appCode)) return;
         var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
         if (report is not null)
             Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_appCode, Report: report));
@@ -589,20 +594,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private async Task CreateShortcutAsync()
     {
-        var target = _installed?.ExecutablePath;
-        if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
-        {
-            _toasts.Show(Tr("game.network_data_exception_start_game_failed"), ToastKind.Error);
-            return;
-        }
-
         var name = string.IsNullOrEmpty(GameName) ? _appCode : GameName;
         var created = await _shortcuts
-            .CreateDesktopShortcutAsync(name, target, LaunchArguments)
+            .CreateAsync(name, _appCode)
             .ConfigureAwait(true);
 
         _toasts.Show(
-            created ? Tr("webdata.create_game_shortcut_successful") : Tr("game.network_data_exception_start_game_failed"),
+            created ? Tr("webdata.create_game_shortcut_successful") : Tr("mainBtn.toast.shortcutFailed"),
             created ? ToastKind.Success : ToastKind.Error);
     }
 
@@ -620,7 +618,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             Tr("gameresource.cancel"),
             destructive: true).ConfigureAwait(true);
 
-        if (!confirmed) return;
+        if (!confirmed || !await _runningGame.ConfirmClosedAsync(_appCode)) return;
 
         IsBusy = true;
         try

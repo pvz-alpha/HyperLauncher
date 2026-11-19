@@ -3,15 +3,12 @@ using System.Diagnostics;
 using System.Globalization;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
-using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-public sealed class LocalizedStrings : INotifyPropertyChanged
+public sealed class LocalizedStrings(ILocalizationService localization) : INotifyPropertyChanged
 {
-    private readonly ILocalizationService _localization;
-
-    public LocalizedStrings(ILocalizationService localization) => _localization = localization;
+    private readonly ILocalizationService _localization = localization;
 
     public string this[string key] => _localization[key];
 

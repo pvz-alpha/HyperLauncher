@@ -27,6 +27,13 @@ public sealed record GameVersionInfo
     public bool IsPreDownload { get; init; }
 }
 
+public enum GameUpdateStatus
+{
+    Unknown,
+    Current,
+    UpdateAvailable,
+}
+
 /// <summary>把生产更新接口解析为安装、更新和预下载计划。</summary>
 public interface IGameContentResolver
 {
@@ -34,11 +41,22 @@ public interface IGameContentResolver
     /// <summary>获取指定游戏与当前安装版本对应的正式目标版本。</summary>
     Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default);
 
+    /// <summary>判定指定安装版本是否需要正式更新。</summary>
+    async Task<GameUpdateStatus> CheckUpdateAsync(
+        string appCode, string installedVersion, CancellationToken cancellationToken = default)
+    {
+        var latest = await GetLatestAsync(appCode, cancellationToken).ConfigureAwait(false);
+        if (latest is null) return GameUpdateStatus.Unknown;
+        return string.Equals(installedVersion, latest.Version, StringComparison.Ordinal)
+            ? GameUpdateStatus.Current
+            : GameUpdateStatus.UpdateAvailable;
+    }
+
     /// <summary>获取指定游戏的预下载计划，并可强制刷新短时效元数据。</summary>
     Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
-        CancellationToken cancellationToken = default,
-        bool forceRefresh = false);
+        bool forceRefresh = false,
+        CancellationToken cancellationToken = default);
 
     /// <summary>下载并解析目标版本的完整文件清单。</summary>
     Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default);
@@ -53,8 +71,8 @@ public sealed class UnavailableContentResolver : IGameContentResolver
 
     public Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
-        CancellationToken cancellationToken = default,
-        bool forceRefresh = false) =>
+        bool forceRefresh = false,
+        CancellationToken cancellationToken = default) =>
         Task.FromResult<GameVersionInfo?>(null);
 
     public Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default) =>
@@ -64,10 +82,10 @@ public sealed class UnavailableContentResolver : IGameContentResolver
 public sealed class StaticGameContentResolver : IGameContentResolver
 {
     private readonly Dictionary<string, (GameVersionInfo Version, GameManifest Manifest)> _latest =
-        new(StringComparer.Ordinal);
+        [with(StringComparer.Ordinal)];
 
     private readonly Dictionary<string, (GameVersionInfo Version, GameManifest Manifest)> _preload =
-        new(StringComparer.Ordinal);
+        [with(StringComparer.Ordinal)];
 
     public StaticGameContentResolver Add(GameVersionInfo version, GameManifest manifest)
     {
@@ -90,8 +108,8 @@ public sealed class StaticGameContentResolver : IGameContentResolver
 
     public Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
-        CancellationToken cancellationToken = default,
-        bool forceRefresh = false) =>
+        bool forceRefresh = false,
+        CancellationToken cancellationToken = default) =>
         Task.FromResult(_preload.TryGetValue(appCode, out var entry) ? entry.Version : null);
 
     public Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default)

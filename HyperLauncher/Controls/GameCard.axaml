@@ -81,7 +81,7 @@
             BorderBrush="{DynamicResource HlBorderBrush}"
             CornerRadius="{StaticResource HlCornerRadiusLarge}" />
 
-    <Border IsVisible="{Binding IsSelected}"
+    <Border IsVisible="{Binding IsPreviewed}"
             IsHitTestVisible="False"
             BorderThickness="{StaticResource HlBorderThicknessRing}"
             BorderBrush="{Binding Accent}"

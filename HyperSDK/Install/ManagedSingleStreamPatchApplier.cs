@@ -299,15 +299,12 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
         }
     }
 
-    private sealed class RleZeroReader
+    private sealed class RleZeroReader(byte[] source, int offset, int count)
     {
-        private readonly BufferReader _reader;
+        private readonly BufferReader _reader = new(source, offset, count);
         private long _zeros;
         private long _values;
         private bool _readZeros = true;
-
-        public RleZeroReader(byte[] source, int offset, int count) =>
-            _reader = new BufferReader(source, offset, count);
 
         public void AddTo(Span<byte> destination)
         {
@@ -345,18 +342,11 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
         }
     }
 
-    private sealed class LimitedReadStream : Stream
+    private sealed class LimitedReadStream(Stream inner, long length) : Stream
     {
-        private readonly Stream _inner;
-        private readonly long _length;
-        private long _remaining;
-
-        public LimitedReadStream(Stream inner, long length)
-        {
-            _inner = inner;
-            _length = length;
-            _remaining = length;
-        }
+        private readonly Stream _inner = inner;
+        private readonly long _length = length;
+        private long _remaining = length;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;

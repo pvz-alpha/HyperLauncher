@@ -164,10 +164,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         ReportPlanStep(appCode, 1);
         var supportedTarget = GameChannel.Supported.FirstOrDefault(channel => channel == target ||
             (string.Equals(channel.Id, target.Id, StringComparison.Ordinal) &&
-             string.Equals(channel.LauncherAppCode, target.LauncherAppCode, StringComparison.OrdinalIgnoreCase)));
-        if (supportedTarget is null)
-            throw new ChannelSwitchException("The requested channel is not supported by this launcher.");
-
+             string.Equals(channel.LauncherAppCode, target.LauncherAppCode, StringComparison.OrdinalIgnoreCase))) ?? throw new ChannelSwitchException("The requested channel is not supported by this launcher.");
         if (string.Equals(current.Id, supportedTarget.Id, StringComparison.Ordinal))
             throw new ChannelSwitchException("The game is already using this channel.");
 
@@ -203,8 +200,8 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         var update = installer.PlanManifestDelta(
             currentManifest,
             targetManifest,
-            cancellationToken,
-            new InstallProgressForwarder(this, appCode, ChannelSwitchStage.Verifying));
+            new InstallProgressForwarder(this, appCode, ChannelSwitchStage.Verifying),
+            cancellationToken);
 
         ReportPlanStep(appCode, 5);
 
@@ -251,7 +248,6 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
 
         BeginOperation(plan.AppCode, ChannelSwitchStage.Downloading,
             ProgressState(DownloadPhase.Download, 0, plan.Update.BytesToTransfer));
-        var paused = false;
         ChannelSwitchProgress? pausedProgress = null;
         try
         {
@@ -305,7 +301,8 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         }
         catch (OperationCanceledException ex)
         {
-            var cancelled = false;
+            bool paused;
+            bool cancelled;
             lock (_operationGate)
             {
                 paused = _pauseRequested && string.Equals(_activeAppCode, plan.AppCode, StringComparison.Ordinal);
@@ -444,7 +441,6 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
 
     private void BeginOperation(string appCode, ChannelSwitchStage stage, DownloadState state)
     {
-        CancellationTokenSource cancellation;
         lock (_operationGate)
         {
             if (_activeAppCode is not null)
@@ -453,7 +449,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                 throw new ChannelSwitchException("Resume or cancel the paused channel operation first.");
 
             _activeAppCode = appCode;
-            _operationCancellation = cancellation = new CancellationTokenSource();
+            _operationCancellation = new CancellationTokenSource();
             _activeDownloader = null;
             _pausedPlan = null;
             _pauseRequested = false;

@@ -17,7 +17,6 @@ public sealed class IntegrityService : IIntegrityService
     private readonly IGameSelectionService? _selection;
     private readonly ISettingsService? _settings;
     private readonly ITelemetry? _telemetry;
-    private readonly BootstrapContext? _bootstrap;
 
     public IntegrityService(
         IGameRegistry registry,
@@ -25,8 +24,7 @@ public sealed class IntegrityService : IIntegrityService
         IGameContentResolver? content = null,
         IGameSelectionService? selection = null,
         ISettingsService? settings = null,
-        ITelemetry? telemetry = null,
-        BootstrapContext? bootstrap = null)
+        ITelemetry? telemetry = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(host);
@@ -37,7 +35,6 @@ public sealed class IntegrityService : IIntegrityService
         _selection = selection;
         _settings = settings;
         _telemetry = telemetry;
-        _bootstrap = bootstrap;
     }
 
     public bool SizeOnly { get; init; }
@@ -167,7 +164,7 @@ public sealed class IntegrityService : IIntegrityService
         if (_registry.Find(appCode)?.InstallPath is { Length: > 0 } recorded) return Path.GetFullPath(recorded);
 
         var game = _selection?.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode };
-        return InstallLocations.Resolve(game, _registry, _settings, _bootstrap);
+        return InstallLocations.Resolve(game, _registry, _settings);
     }
 
     private async Task<GameManifest?> LoadManifestAsync(string appCode, string root, CancellationToken ct)

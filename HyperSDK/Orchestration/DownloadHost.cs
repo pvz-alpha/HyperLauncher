@@ -21,6 +21,8 @@ public sealed record OrchestrationOptions
     public TimeSpan ClickDebounce { get; init; } = TimeSpan.FromMilliseconds(400);
 
     public HttpClient? HttpClient { get; init; }
+
+    public bool ScheduleGameDownloads { get; init; }
 }
 
 /// <summary>
@@ -38,6 +40,7 @@ public sealed class DownloadHost : IDisposable
     {
         Options = options ?? new OrchestrationOptions();
         Options.Download.Validate();
+        GameQueue = Options.ScheduleGameDownloads ? new BackgroundDownloadQueue() : null;
 
         _ownsHttp = Options.HttpClient is null;
         Http = Options.HttpClient ?? DownloadEngine.CreateHttpClient(Options.Download);
@@ -75,6 +78,8 @@ public sealed class DownloadHost : IDisposable
     }
 
     internal DownloadTransferBudget TransferBudget => _transferBudget;
+
+    internal BackgroundDownloadQueue? GameQueue { get; }
 
     public void BindSettings(ISettingsService settings)
     {
@@ -247,8 +252,7 @@ public static class InstallLocations
     public static string? Resolve(
         Game game,
         IGameRegistry? registry = null,
-        ISettingsService? settings = null,
-        BootstrapContext? bootstrap = null)
+        ISettingsService? settings = null)
     {
         ArgumentNullException.ThrowIfNull(game);
 
@@ -258,22 +262,20 @@ public static class InstallLocations
         if (settings?.GetGame(game.AppCode).InstallPath is { Length: > 0 } configured)
             return Path.GetFullPath(configured);
 
-        var root = ParentRoot(settings, bootstrap);
-        return root is null ? null : Path.GetFullPath(Path.Combine(root, FolderNameFor(game)));
+        return Path.GetFullPath(Path.Combine(ParentRoot(settings), FolderNameFor(game)));
     }
 
-    public static string? ParentRoot(ISettingsService? settings = null, BootstrapContext? bootstrap = null)
+    public static string ParentRoot(ISettingsService? settings = null)
     {
         if (settings?.Launcher.InstallRoot is { Length: > 0 } configured) return Path.GetFullPath(configured);
 
         return DefaultParentRoot;
     }
 
-    public static IReadOnlyList<string> DiscoverRoots(
-        ISettingsService? settings = null, BootstrapContext? bootstrap = null)
+    public static IReadOnlyList<string> DiscoverRoots(ISettingsService? settings = null)
     {
-        var parent = ParentRoot(settings, bootstrap);
-        if (parent is null || !Directory.Exists(LongPath.Io(parent))) return [];
+        var parent = ParentRoot(settings);
+        if (!Directory.Exists(LongPath.Io(parent))) return [];
 
         try
         {
