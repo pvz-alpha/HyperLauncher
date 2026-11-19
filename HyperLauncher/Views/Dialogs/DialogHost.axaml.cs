@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
+using HyperLauncher.ViewModels;
 using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
@@ -494,7 +495,8 @@ public partial class DialogHost : UserControl, IDialogPlatform
             _localization,
             Resolve<IAccountService>(),
             Resolve<IToastService>(),
-            this),
+            this,
+            Resolve<BootstrapContext>()),
 
         AppDialog.MessageCenter => new MessageCenterViewModel(
             _dialogs,
@@ -636,19 +638,19 @@ public partial class DialogHost : UserControl, IDialogPlatform
             .ToArray();
     }
 
-    public void OpenUrl(Uri uri)
-    {
-        if (uri.Scheme is not ("http" or "https")) return;
+    public Task<AccountSecurityProof?> VerifyAccountAsync(AccountSecurityChallenge challenge, CancellationToken cancellationToken) =>
+        TopLevel.GetTopLevel(this) is Window owner
+            ? AccountVerificationWindow.VerifyAsync(owner, _localization, Resolve<BootstrapContext>().DataDirectory,
+                challenge, cancellationToken)
+            : Task.FromResult<AccountSecurityProof?>(null);
 
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[dialogs] could not open {uri}: {ex.Message}");
-        }
+    public async Task OpenAccountPageAsync(Uri uri)
+    {
+        var link = await Resolve<IAccountService>().CreateBrowserSignInLinkAsync(uri, _localization.Language).ConfigureAwait(true);
+        OpenUrl(link);
     }
+
+    public void OpenUrl(Uri uri) => SafeLink.Open(uri);
 
     public void OpenFolder(string path)
     {

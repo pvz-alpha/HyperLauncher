@@ -97,13 +97,15 @@ public sealed class FakeAccountService : IAccountService
 
     public Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null) =>
         Task.FromResult(new PhoneCodeResult { Sent = true });
 
     public async Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null)
     {
         var user = new UserInfo { UserId = "10000000", Token = "design-token", Phone = phone };
         await SetUserAsync(user, cancellationToken).ConfigureAwait(false);
@@ -113,8 +115,18 @@ public sealed class FakeAccountService : IAccountService
     public Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null) =>
         SignInWithPasswordAsync(phone, code, cancellationToken);
+
+    public Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ScanLoginTicket("design-scan", "https://example.invalid/"));
+
+    public Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken = default) =>
+        Task.FromResult<ScanLoginResult>(ScanLoginProgress.Waiting);
+
+    public Task<Uri> CreateBrowserSignInLinkAsync(Uri destination, string language, CancellationToken cancellationToken = default) =>
+        Task.FromResult(destination);
 
     private Task SetUserAsync(UserInfo user, CancellationToken cancellationToken)
     {

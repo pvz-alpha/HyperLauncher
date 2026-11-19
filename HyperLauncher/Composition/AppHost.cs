@@ -79,7 +79,13 @@ public static class AppHost
             sp.GetRequiredService<IResponseCache>()));
 
         services.AddSingleton<ITokenStore, TokenStore>();
-        services.AddSingleton<IAccountService, AccountService>();
+        services.AddKeyedSingleton(nameof(AccountService), (_, _) =>
+            LauncherHttpClientFactory.Create(LauncherApiOptions.Default, allowAutoRedirect: false));
+        services.AddSingleton<IAccountService>(sp => new AccountService(
+            sp.GetRequiredService<LauncherApiClient>(),
+            sp.GetRequiredKeyedService<HttpClient>(nameof(AccountService)),
+            sp.GetRequiredService<ITokenStore>(),
+            sp.GetRequiredService<BootstrapContext>()));
         services.AddSingleton<IContentService, ContentService>();
         services.AddSingleton<IGameRegistry, GameRegistry>();
         services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();

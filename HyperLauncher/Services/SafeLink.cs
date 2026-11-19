@@ -26,10 +26,16 @@ public static class SafeLink
     {
         if (!TryParse(url, out var uri))
         {
-            if (!string.IsNullOrWhiteSpace(url)) Trace.WriteLine($"[link] rejected non-http(s) target: {url}");
+            if (!string.IsNullOrWhiteSpace(url)) Trace.WriteLine("[link] rejected non-http(s) target.");
             return false;
         }
 
+        return Open(uri);
+    }
+
+    public static bool Open(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https")) return false;
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
@@ -37,7 +43,7 @@ public static class SafeLink
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Trace.WriteLine($"[link] could not open {uri}: {ex.Message}");
+            Trace.WriteLine($"[link] could not open external link ({ex.GetType().Name}).");
             return false;
         }
     }

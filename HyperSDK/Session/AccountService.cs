@@ -13,6 +13,7 @@ namespace HyperSDK.Session;
 public sealed class AccountService : IAccountService, IDisposable
 {
     private static readonly TimeSpan ValidationInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan BrowserCodeTimeout = TimeSpan.FromSeconds(3);
 
     private readonly LauncherApiClient _api;
     private readonly AccountApiClient _authentication;
@@ -50,16 +51,18 @@ public sealed class AccountService : IAccountService, IDisposable
 
     public Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default) =>
-        _authentication.SendPhoneCodeAsync(phone, cancellationToken);
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null) =>
+        _authentication.SendPhoneCodeAsync(phone, cancellationToken, verify);
 
     public async Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null)
     {
         var user = await _authentication
-            .SignInWithPasswordAsync(phone, password, cancellationToken)
+            .SignInWithPasswordAsync(phone, password, cancellationToken, verify)
             .ConfigureAwait(false);
         await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
         return user;
@@ -68,13 +71,78 @@ public sealed class AccountService : IAccountService, IDisposable
     public async Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null)
     {
         var user = await _authentication
-            .SignInWithPhoneCodeAsync(phone, code, cancellationToken)
+            .SignInWithPhoneCodeAsync(phone, code, cancellationToken, verify)
             .ConfigureAwait(false);
         await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
         return user;
+    }
+
+    public Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default) =>
+        _authentication.CreateScanLoginAsync(cancellationToken);
+
+    public async Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken = default)
+    {
+        var result = await _authentication.PollScanLoginAsync(ticket, cancellationToken).ConfigureAwait(false);
+        if (result is UserInfo user)
+            await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    public async Task<Uri> CreateBrowserSignInLinkAsync(
+        Uri destination,
+        string language,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 换码只用于已核对的国服通行证与充值路径。
+        if (!destination.IsAbsoluteUri || destination.Scheme != Uri.UriSchemeHttps
+            || destination.IdnHost != "user.hypergryph.com"
+            || !destination.IsDefaultPort || destination.UserInfo.Length != 0
+            || destination.AbsolutePath is not ("/" or "/payment/arknights/" or "/payment/arknights_endfield/"))
+        {
+            return destination;
+        }
+
+        List<string> query = [];
+        var hasLanguage = false;
+        foreach (var item in destination.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var key = Uri.UnescapeDataString(item.Split('=', 2)[0]).ToLowerInvariant();
+            if (key is "token" or "hg_token" or "gl_token" or "x_session_code") continue;
+            hasLanguage |= key == "i18n_lang";
+            query.Add(item);
+        }
+
+        if (!hasLanguage && !string.IsNullOrWhiteSpace(language))
+            query.Add("i18n_lang=" + Uri.EscapeDataString(language));
+
+        var session = _api.Session;
+        if (_region == LauncherRegion.China && session is not null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(BrowserCodeTimeout);
+            try
+            {
+                var code = await _authentication.CreateBrowserSessionCodeAsync(session.Token, timeout.Token).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(code) && ReferenceEquals(session, _api.Session))
+                    query.Add("x_session_code=" + Uri.EscapeDataString(code));
+            }
+            catch (AccountAuthenticationException)
+            {
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return new UriBuilder(destination) { Query = string.Join('&', query) }.Uri;
     }
 
     public async Task RestoreAsync(CancellationToken cancellationToken = default)

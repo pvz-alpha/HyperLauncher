@@ -1,3 +1,5 @@
+using HyperSDK.Models;
+
 namespace HyperLauncher.ViewModels.Dialogs;
 
 /// <summary>封装对话框 ViewModel 所需的桌面平台操作。</summary>
@@ -20,11 +22,17 @@ public interface IDialogPlatform
     /// <summary>使用系统默认程序打开 HTTP(S) 地址。</summary>
     void OpenUrl(Uri uri);
 
+    /// <summary>打开支持启动器会话交换的官方账号页面。</summary>
+    Task OpenAccountPageAsync(Uri uri);
+
     /// <summary>在文件资源管理器中打开文件夹。</summary>
     void OpenFolder(string path);
 
     /// <summary>把文本写入系统剪贴板。</summary>
     Task CopyToClipboardAsync(string text, CancellationToken cancellationToken = default);
+
+    /// <summary>等待用户完成当前账号请求下发的交互验证。</summary>
+    Task<AccountSecurityProof?> VerifyAccountAsync(AccountSecurityChallenge challenge, CancellationToken cancellationToken);
 }
 
 public sealed class NullDialogPlatform : IDialogPlatform
@@ -51,10 +59,15 @@ public sealed class NullDialogPlatform : IDialogPlatform
     {
     }
 
+    public Task OpenAccountPageAsync(Uri uri) => Task.CompletedTask;
+
     public void OpenFolder(string path)
     {
     }
 
     public Task CopyToClipboardAsync(string text, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
+
+    public Task<AccountSecurityProof?> VerifyAccountAsync(AccountSecurityChallenge challenge, CancellationToken cancellationToken) =>
+        Task.FromResult<AccountSecurityProof?>(null);
 }

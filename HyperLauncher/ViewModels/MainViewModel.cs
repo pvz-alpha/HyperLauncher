@@ -18,6 +18,7 @@ public class MainViewModel : ViewModelBase
     private readonly IDialogService _dialogs;
     private readonly ISettingsService _settings;
     private readonly IContentService _content;
+    private readonly IGameSelectionService _selection;
 
     private readonly ObservableAsPropertyHelper<AppPage> _currentPage;
     private readonly ObservableAsPropertyHelper<Game?> _currentGame;
@@ -38,6 +39,7 @@ public class MainViewModel : ViewModelBase
         _dialogs = dialogs;
         _settings = settings;
         _content = content;
+        _selection = selection;
 
         _isImmersion = settings.Launcher.ImmersionMode;
 
@@ -60,6 +62,13 @@ public class MainViewModel : ViewModelBase
 
         ShowAccount = ReactiveCommand.Create(() =>
             _dialogs.Show(User is null ? AppDialog.Login : AppDialog.PersonalCenter));
+
+        OpenTopUp = ReactiveCommand.CreateFromTask(async () =>
+        {
+            if (TopUpDestination is not { } destination) return;
+            var link = await account.CreateBrowserSignInLinkAsync(destination, localization.Language).ConfigureAwait(true);
+            SafeLink.Open(link);
+        });
 
         ShowMessageCenter = ReactiveCommand.Create(() => _dialogs.Show(AppDialog.MessageCenter));
 
@@ -95,7 +104,16 @@ public class MainViewModel : ViewModelBase
                 .DisposeWith(disposables);
 
             Signal.Merge(
+                    _content.Updates.Select(_ => RxVoid.Default),
+                    selection.Current.Select(_ => RxVoid.Default),
+                    navigation.Current.Select(_ => RxVoid.Default))
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(_ => this.RaisePropertyChanged(nameof(HasTopUp)))
+                .DisposeWith(disposables);
+
+            Signal.Merge(
                     ShowAccount.ThrownExceptions,
+                    OpenTopUp.ThrownExceptions,
                     ShowMessageCenter.ThrownExceptions,
                     ShowSettings.ThrownExceptions,
                     ToggleAllGames.ThrownExceptions,
@@ -130,6 +148,10 @@ public class MainViewModel : ViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> ShowAccount { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> OpenTopUp { get; }
+
+    public bool HasTopUp => TopUpDestination is not null;
+
     public ReactiveCommand<RxVoid, RxVoid> ShowMessageCenter { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> ShowSettings { get; }
@@ -154,12 +176,29 @@ public class MainViewModel : ViewModelBase
 
     private static void LaunchBrowser(string? url) => SafeLink.Open(url);
 
+    private Uri? TopUpDestination
+    {
+        get
+        {
+            var update = _content.CurrentUpdate;
+            if (_navigation.CurrentPage != AppPage.GameHome
+                || _selection.CurrentGame?.AppCode != update.AppCode
+                || !SafeLink.TryParse(update.Content?.UrlConfig?.PaymentUrl, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps || uri.IdnHost != "user.hypergryph.com"
+                || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
+            {
+                return null;
+            }
 
+            return uri;
+        }
+    }
 }
 
 /// <summary>窗口标题栏需要随语言切换刷新的文本快照。</summary>
 public sealed record ChromeStrings(
     string SignIn,
+    string TopUp,
     string MessageCenter,
     string Settings,
     string EnterImmersion,
@@ -171,6 +210,7 @@ public sealed record ChromeStrings(
 {
     public static ChromeStrings From(ILocalizationService l) => new(
         l["header.login"],
+        l["header.topup_center"],
         l["header.message_center"],
         l["header.settings"],
         l["header.immersion_enter"],

@@ -68,6 +68,13 @@
                             ToolTip.Tip="{Binding Strings.SignIn}"
                             Content="&#xE77B;"/>
                     <Button Classes="caption"
+                            Command="{Binding OpenTopUp}"
+                            IsVisible="{Binding HasTopUp}"
+                            ToolTip.Tip="{Binding Strings.TopUp}"
+                            AutomationProperties.Name="{Binding Strings.TopUp}">
+                        <Image Width="20" Height="20" Source="{DynamicResource IconArtHeaderTopupCard}"/>
+                    </Button>
+                    <Button Classes="caption"
                             Command="{Binding ShowMessageCenter}"
                             ToolTip.Tip="{Binding Strings.MessageCenter}"
                             Content="&#xE7E7;"/>

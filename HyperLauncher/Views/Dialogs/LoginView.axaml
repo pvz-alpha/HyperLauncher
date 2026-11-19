@@ -152,6 +152,29 @@
                       IsEnabled="{Binding CanSignInWithPhoneCode}" />
             </StackPanel>
           </TabItem>
+
+          <TabItem Classes="login-tab login-tab-scan" IsVisible="{Binding CanScan}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabScanQr}" Width="28" Height="28" />
+                <TextBlock Text="{Binding ScanModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel HorizontalAlignment="Center" Spacing="10" Margin="0,12,0,0">
+              <Border Width="164" Height="164" CornerRadius="{DynamicResource HlCornerRadiusMedium}" ClipToBounds="True"
+                      Background="{DynamicResource HlOverlay08Brush}">
+                <Grid>
+                  <Image Source="{Binding ScanImage}" RenderOptions.BitmapInterpolationMode="None"
+                         AutomationProperties.Name="{Binding ScanModeLabel}" />
+                  <Button Classes="dialog-secondary" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          IsVisible="{Binding CanRefreshScan}"
+                          Content="{Binding RefreshScanLabel}" Command="{Binding RefreshScan}" />
+                </Grid>
+              </Border>
+              <TextBlock Classes="dialog-label" TextAlignment="Center" Text="{Binding ScanStatus}" TextWrapping="Wrap" />
+              <TextBlock Classes="login-note" TextAlignment="Center" Text="{Binding ScanHelp}" />
+            </StackPanel>
+          </TabItem>
         </TabControl>
 
         <TextBlock Classes="login-note"

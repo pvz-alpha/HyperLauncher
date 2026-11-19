@@ -18,6 +18,7 @@ This product bundles the following third-party components. The full license text
 
 - **Avalonia.Angle.Windows.Natives** 2.1.27548.20260419 — BSD-3-Clause — Copyright 2013-2026 © The AvaloniaUI Project
 - **Avalonia** 12.1.1 — MIT — Copyright 2013-2026 © The AvaloniaUI Project
+- **Avalonia.Controls.WebView** 12.1.2 — MIT — Copyright 2019-2026 © AvaloniaUI OÜ
 - **Avalonia.BuildServices** 11.3.2 — MIT — Copyright 2023-2025 © The AvaloniaUI Project
 - **Avalonia.Desktop** 12.1.1 — MIT — Copyright 2013-2026 © The AvaloniaUI Project
 - **Avalonia.Fonts.Inter** 12.1.1 — MIT — Copyright 2013-2026 © The AvaloniaUI Project
@@ -38,6 +39,7 @@ This product bundles the following third-party components. The full license text
 - **HarfBuzzSharp.NativeAssets.WebAssembly** 8.3.1.3 — MIT — © Microsoft Corporation. All rights reserved.
 - **HarfBuzzSharp.NativeAssets.Win32** 8.3.1.3 — MIT — © Microsoft Corporation. All rights reserved.
 - **MicroCom.Runtime** 0.11.6 — MIT — Copyright 2021 © Nikita Tsukanov
+- **QRCoder** 1.8.1 — MIT — Copyright © 2013-2025 Raffael Herrmann and © 2024-2025 Shane Krueger
 - **Microsoft.Extensions.DependencyInjection** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.DependencyInjection.Abstractions** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.Logging.Abstractions** 8.0.0 — MIT — © Microsoft Corporation. All rights reserved.

@@ -205,8 +205,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             ToggleRenderModeAsync,
             states.Select(ActionPolicy.IsInstalledAndIdle));
 
-        GoToStore = ReactiveCommand.Create(OpenStore);
-
         PreDownload = ReactiveCommand.CreateFromTask(
             () => _preDownload.InvokeAsync(),
             preDownloadStates.Select(static state => state != PreDownloadState.None));
@@ -294,7 +292,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                     CheckGameComplete.ThrownExceptions,
                     AddDesktopShortcut.ThrownExceptions,
                     ToggleRenderMode.ThrownExceptions,
-                    GoToStore.ThrownExceptions,
                     PreDownload.ThrownExceptions)
                 .Subscribe(static ex => Trace.WriteLine($"[action-button] command failed: {ex}"))
                 .DisposeWith(disposables);
@@ -362,8 +359,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public string MenuTooltip => _localization["mainBtn.gameSettings"];
 
-    public string? StoreUrl { get; set; }
-
     public DownloadCardModel MainDownloadCard
     {
         get => _mainDownloadCard;
@@ -401,8 +396,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RxVoid, RxVoid> ToggleRenderMode { get; }
 
-    public ReactiveCommand<RxVoid, RxVoid> GoToStore { get; }
-
     public ReactiveCommand<RxVoid, RxVoid> PreDownload { get; }
 
     public void Dispose()
@@ -418,7 +411,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         CheckGameComplete.Dispose();
         AddDesktopShortcut.Dispose();
         ToggleRenderMode.Dispose();
-        GoToStore.Dispose();
         PreDownload.Dispose();
 
         _stateChanges.Dispose();
@@ -655,10 +647,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                     IsChecked = _settings.GetGame(CurrentAppCode).RenderMode == RenderMode.DirectX11,
                 });
             }
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.goToStore"], GoToStore)
-            {
-                StartsGroup = true,
-            });
         }
 
         return entries;
@@ -777,21 +765,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         await _settings.UpdateGameAsync(appCode, g => g with { RenderMode = next }).ConfigureAwait(true);
         Refresh();
     }
-
-    private void OpenStore()
-    {
-        if (string.IsNullOrWhiteSpace(StoreUrl) ||
-            !Uri.TryCreate(StoreUrl, UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https"))
-        {
-            _toasts.Show(_localization["mainBtn.toast.storeUnavailable"], ToastKind.Warning);
-            return;
-        }
-
-        Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true })?.Dispose();
-    }
-
-
 }
 
 public static class ActionPolicy

@@ -16,7 +16,7 @@
 - **明日方舟和终末地角色看板**查 `Temp/scratch/dashboard-160-source/` 的 1.6.0 官方 JS、CSS、图案和定位记录。弧形凸起、进度条、分隔线、游戏标志和图案要核对原始坐标和裁剪；开关状态要验证 A 游戏展开 → B 游戏收起或保持它自己上次的状态 → A 游戏保持展开，并检查入场、退场和进度条动效。
 - **右侧媒体栏**从官方 SVG 查画布和图形本身的尺寸。官方 `30×30` 画布常含留白，按裁紧的图形边界缩放会让部分图标忽大忽小。
 - **左栏与全部游戏页**查 `Temp/findings/R27-catalogue-artwork.md`。全部游戏页保留本项目的横向网格、快捷操作和排序，专用背景按官方 `get_game_image` 批量接口获取。
-- **账号凭据**查 `Temp/findings/R20-account-login.md` 和 `Temp/findings/R26-account-session-expiry.md`。后者记录了 IDA 中的恢复、激活、定时校验和退出通知链路，以及用合成凭据核对的接口状态。
+- **账号凭据**查 `Temp/findings/R20-account-login.md`、`Temp/findings/R26-account-session-expiry.md` 和 `Temp/findings/R29-account-interactive.md`。三份记录分别覆盖基础登录、会话过期、极验与扫码及浏览器换码。
 
 ## 1. 信息优先级
 
@@ -88,7 +88,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 
 - `HyperSDK/Api/`：启动器生产 HTTP API、DTO、源生成 JSON 和缓存键。
 - `HyperSDK/Content/`：接口响应缓存、媒体文件缓存及主页内容解析。
-- `HyperSDK/Session/`：账号密码/短信验证码流程、会话和 DPAPI 存储。
+- `HyperSDK/Session/`：国服密码、短信、扫码、浏览器会话换码和 DPAPI 存储。极验网页宿主位于 `HyperLauncher/Views/Dialogs/AccountVerificationWindow.cs`。
 - `HyperSDK/Games/`：官方安装探测、游戏注册、进程启动和 Windows DLL 注入。
 - `HyperSDK/Download/`：分块下载、恢复、限速及任务状态。
 - `HyperSDK/Install/`：清单解析、安装、更新、校验和文件提交。
@@ -207,8 +207,13 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   已处理量，复制按文件数计数；同一阶段内收到 0/0 进度时保留上一次有效值。浮窗进度条为官方斜纹轨道（`HatchedProgressBar`）。
 - 主按钮和预下载按钮的活动进度使用官方 `320px` 悬浮下载卡，显示百分比、已处理量、速度和剩余时间；暂停、排队、
   错误态保留最后进度并把速度显示为 `0 MB/S`、剩余时间显示为 `--:--:--`。
-- 国内账号密码和短信验证码接口、令牌后的 `/user/info/v1/basic` 用户初始化、会话恢复和 DPAPI 存储。basic 响应按
-  官方 `data.hgId` 及 camelCase 字段解析，登录接口的 HTTP 200 业务失败状态会被识别；真实安全验证挑战仍未接入。
+- 国内支持密码、短信及 App 扫码登录，均通过 `/user/info/v1/basic` 初始化用户并写入 DPAPI 会话。扫码只在对应页签
+  查询，手机确认后才兑换令牌。二维码过期可以刷新，切换页签或关闭对话框会取消旧轮询。
+- 密码登录、短信发送及短信登录的极验 V3 挑战使用独立 WebView2 窗口。验证结果只返回触发挑战的原请求，续发一次，
+  取消后终止该操作。账号 HTTP 客户端禁用重定向，避免带凭据的请求被转发。
+- 通行证账号中心和已核对的国服充值路径使用服务端下发的 `x_session_code`。三秒超时、服务失败、会话退出或切换
+  均回退到普通页面链接。顶栏充值入口使用当前游戏内容的 `payment_url`，页面切换后不复用旧游戏链接。
+  主按钮的展开菜单只承载游戏操作和设置，充值入口由顶栏统一提供。
 - 国服会话按官方 1.6.0 在启动恢复、窗口重新激活和登录后每 30 分钟调用 basic 接口。该接口确认 `status=3`
   后清除内存及本地会话并提示重新登录；在后台或托盘过期时，提示在窗口重新激活后显示。网络异常保留会话，
   迟到的过期响应只能清理发出请求时的会话。证据见 `Temp/findings/R26-account-session-expiry.md`。
@@ -221,7 +226,9 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 
 ### 仍需谨慎声明
 
-- 真实账号登录受安全验证挑战和服务端策略影响，不能只用模拟数据证明成功。
+- 扫码申请和未扫描状态已用国服生产接口验证。极验桥接、扫码状态和浏览器换码已做隔离验证，真实账号授权完成后
+  的生产登录及浏览器接收短时码仍待验证。WebView2 宿主已用普通用户权限的 Native AOT 隔离程序验证，管理员模式
+  待实测。活动链接携带登录态及账号特殊状态处理尚未还原。
 - 国际服账号流程尚未完整实现和验证。
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
 - 官方 v2 更新已有三份真实终末地文件的 patch 和隔离事务验证，但完整多 GB 更新安装、预下载到正式更新复用、

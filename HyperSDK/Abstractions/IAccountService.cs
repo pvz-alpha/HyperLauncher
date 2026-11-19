@@ -26,19 +26,31 @@ public interface IAccountService
     /// <summary>向指定手机号发送登录验证码。</summary>
     Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null);
 
     /// <summary>使用手机号和密码登录。</summary>
     Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null);
 
     /// <summary>使用手机号和短信验证码登录。</summary>
     Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        AccountSecurityVerifier? verify = null);
+
+    /// <summary>申请一个待用户扫码授权的国服登录二维码。</summary>
+    Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>查询二维码状态，用户确认后换取并保存登录会话。</summary>
+    Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken = default);
+
+    /// <summary>为受支持的官方账号页面生成浏览器登录链接，短时交换失败时返回普通链接。</summary>
+    Task<Uri> CreateBrowserSignInLinkAsync(Uri destination, string language, CancellationToken cancellationToken = default);
 
     /// <summary>清除当前账号和持久化会话。</summary>
     Task SignOutAsync(CancellationToken cancellationToken = default);

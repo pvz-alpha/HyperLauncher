@@ -51,7 +51,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         CopyCharacterUid = ReactiveCommand.CreateFromTask(CopyCharacterUidAsync);
         SignOut = ReactiveCommand.CreateFromTask(SignOutAsync);
         SignIn = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.Login));
-        OpenAccountCentre = ReactiveCommand.Create(() => _platform.OpenUrl(AccountCentreUri));
+        OpenAccountCentre = ReactiveCommand.CreateFromTask(() => _platform.OpenAccountPageAsync(AccountCentreUri));
         RetryCharacterLoad = ReactiveCommand.Create(() => BeginCharacterLoad(_selection.CurrentGame, force: true));
     }
 

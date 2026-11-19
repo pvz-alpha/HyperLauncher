@@ -28,23 +28,23 @@ internal sealed class AccountApiClient
 
     public async Task<PhoneCodeResult> SendPhoneCodeAsync(
         string phone,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AccountSecurityVerifier? verify = null)
     {
         EnsureChinaRegion();
 
-        var response = await PostAsync(
+        var response = await PostWithVerificationAsync(
                 "/general/v1/send_phone_code",
-                new SendPhoneCodeRequest { Phone = phone },
+                proof => new SendPhoneCodeRequest { Phone = phone, Captcha = proof },
                 AccountJsonContext.Default.SendPhoneCodeRequest,
                 AccountJsonContext.Default.PhoneCodeResponse,
+                verify,
                 cancellationToken)
             .ConfigureAwait(false);
 
         var requiresVerification = response.HasSecurityVerification;
-        if (response.Status != 0 && !requiresVerification)
-        {
-            ThrowIfRejected(response, response.Data?.Captcha);
-        }
+        if (!requiresVerification || verify is not null)
+            ThrowIfRejected(response);
 
         return new PhoneCodeResult
         {
@@ -56,15 +56,17 @@ internal sealed class AccountApiClient
     public async Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AccountSecurityVerifier? verify = null)
     {
         EnsureChinaRegion();
 
-        var response = await PostAsync(
+        var response = await PostWithVerificationAsync(
                 "/user/auth/v1/token_by_phone_password",
-                new PasswordLoginRequest { Phone = phone, Password = password },
+                proof => new PasswordLoginRequest { Phone = phone, Password = password, Captcha = proof },
                 AccountJsonContext.Default.PasswordLoginRequest,
                 AccountJsonContext.Default.AccountLoginResponse,
+                verify,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -74,19 +76,115 @@ internal sealed class AccountApiClient
     public async Task<UserInfo> SignInWithPhoneCodeAsync(
         string phone,
         string code,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AccountSecurityVerifier? verify = null)
     {
         EnsureChinaRegion();
 
-        var response = await PostAsync(
+        var response = await PostWithVerificationAsync(
                 "/user/auth/v2/token_by_phone_code",
-                new PhoneCodeLoginRequest { Phone = phone, Code = code },
+                proof => new PhoneCodeLoginRequest { Phone = phone, Code = code, Captcha = proof },
                 AccountJsonContext.Default.PhoneCodeLoginRequest,
                 AccountJsonContext.Default.AccountLoginResponse,
+                verify,
                 cancellationToken)
             .ConfigureAwait(false);
 
         return await ReadUserAsync(response, phone, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken)
+    {
+        EnsureChinaRegion();
+        var response = await PostAsync(
+                "/general/v1/gen_scan/login",
+                new CreateScanLoginRequest(),
+                AccountJsonContext.Default.CreateScanLoginRequest,
+                AccountJsonContext.Default.ScanLoginResponse,
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfRejected(response);
+
+        if (response.Data is not { ScanId: { Length: > 0 } scanId, ScanUrl: { Length: > 0 and <= 2048 } scanUrl }
+            || !Uri.TryCreate(scanUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != "hypergryph")
+        {
+            throw new AccountAuthenticationException("账号服务未返回有效的登录二维码。");
+        }
+
+        var apps = response.Data.EnabledApps?
+            .Select(app => app?.Name)
+            .OfType<string>()
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .ToArray();
+        return new ScanLoginTicket(scanId, scanUrl, apps);
+    }
+
+    public async Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken)
+    {
+        EnsureChinaRegion();
+        ArgumentNullException.ThrowIfNull(ticket);
+        var response = await GetAsync(
+                "/general/v1/scan_status?scanId=" + Uri.EscapeDataString(ticket.ScanId),
+                AccountJsonContext.Default.ScanLoginResponse,
+                cancellationToken)
+            .ConfigureAwait(false);
+        switch (response.Status)
+        {
+            case 100: return ScanLoginProgress.Waiting;
+            case 101: return ScanLoginProgress.AwaitingConfirmation;
+            case 102: return ScanLoginProgress.Expired;
+        }
+
+        ThrowIfRejected(response);
+        if (response is not { Status: 0, Data.ScanCode: { Length: > 0 } code })
+            throw new AccountAuthenticationException("账号服务未返回扫码登录授权。");
+
+        var login = await PostAsync(
+                "/user/auth/v1/token_by_scan_code",
+                new ScanCodeLoginRequest { ScanCode = code },
+                AccountJsonContext.Default.ScanCodeLoginRequest,
+                AccountJsonContext.Default.AccountLoginResponse,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return await ReadUserAsync(login, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<string?> CreateBrowserSessionCodeAsync(string token, CancellationToken cancellationToken)
+    {
+        EnsureChinaRegion();
+        var response = await PostAsync(
+                "/user/info/v1/exchange_code_by_token",
+                new BrowserSessionCodeRequest { Token = token },
+                AccountJsonContext.Default.BrowserSessionCodeRequest,
+                AccountJsonContext.Default.BrowserSessionCodeResponse,
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfRejected(response);
+        return response.Status == 0 ? response.Data?.Code : null;
+    }
+
+    private async Task<TResponse> PostWithVerificationAsync<TRequest, TResponse>(
+        string path,
+        Func<AccountSecurityProof?, TRequest> createPayload,
+        JsonTypeInfo<TRequest> requestType,
+        JsonTypeInfo<TResponse> responseType,
+        AccountSecurityVerifier? verify,
+        CancellationToken cancellationToken)
+        where TResponse : AccountResponse
+    {
+        var response = await PostAsync(path, createPayload(null), requestType, responseType, cancellationToken,
+            returnChallenge: verify is not null).ConfigureAwait(false);
+        if (verify is null || response.SecurityChallenge is not { Gt: { Length: > 0 } siteKey, Challenge: { Length: > 0 } challenge } data)
+            return response;
+
+        var proof = await verify(new AccountSecurityChallenge(siteKey, challenge, data.Success != 1, data.NewCaptcha), cancellationToken)
+            .ConfigureAwait(false);
+        if (proof is not { IsComplete: true })
+            throw new OperationCanceledException(cancellationToken);
+
+        return await PostAsync(path, createPayload(proof), requestType, responseType, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<TResponse> PostAsync<TRequest, TResponse>(
@@ -94,9 +192,11 @@ internal sealed class AccountApiClient
         TRequest payload,
         JsonTypeInfo<TRequest> requestType,
         JsonTypeInfo<TResponse> responseType,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool returnChallenge = false)
         where TResponse : AccountResponse
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, requestType);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ChinaBaseAddress, path))
@@ -109,7 +209,7 @@ internal sealed class AccountApiClient
         try
         {
             using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return await ReadResponseAsync(response, responseType, cancellationToken).ConfigureAwait(false);
+            return await ReadResponseAsync(response, responseType, cancellationToken, returnChallenge).ConfigureAwait(false);
         }
         finally
         {
@@ -117,11 +217,17 @@ internal sealed class AccountApiClient
         }
     }
 
-    private async Task<UserBasicResponse> GetBasicInfoAsync(
+    private Task<UserBasicResponse> GetBasicInfoAsync(
         string token,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        GetAsync("/user/info/v1/basic?token=" + Uri.EscapeDataString(token),
+            AccountJsonContext.Default.UserBasicResponse, cancellationToken);
+
+    private async Task<TResponse> GetAsync<TResponse>(
+        string path,
+        JsonTypeInfo<TResponse> responseType,
+        CancellationToken cancellationToken) where TResponse : AccountResponse
     {
-        var path = "/user/info/v1/basic?token=" + Uri.EscapeDataString(token);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ChinaBaseAddress, path))
         {
             Version = HttpVersion.Version20,
@@ -130,11 +236,7 @@ internal sealed class AccountApiClient
         SetHeaders(request);
 
         using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
-        return await ReadResponseAsync(
-                response,
-                AccountJsonContext.Default.UserBasicResponse,
-                cancellationToken)
-            .ConfigureAwait(false);
+        return await ReadResponseAsync(response, responseType, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task<bool> IsSessionExpiredAsync(string token, CancellationToken cancellationToken)
@@ -147,7 +249,7 @@ internal sealed class AccountApiClient
             if (basic.Status == TokenExpiredStatus && !basic.HasSecurityVerification)
                 return true;
 
-            ThrowIfRejected(basic, basic.Captcha);
+            ThrowIfRejected(basic);
             return false;
         }
         catch (AccountAuthenticationException ex) when (ex.HttpStatus == HttpStatusCode.Unauthorized
@@ -160,10 +262,10 @@ internal sealed class AccountApiClient
 
     private async Task<UserInfo> ReadUserAsync(
         AccountLoginResponse response,
-        string phone,
+        string? phone,
         CancellationToken cancellationToken)
     {
-        ThrowIfRejected(response, response.Data?.Captcha);
+        ThrowIfRejected(response);
 
         var data = response.EffectiveData;
         if (string.IsNullOrWhiteSpace(data.Token))
@@ -172,7 +274,7 @@ internal sealed class AccountApiClient
         }
 
         var basic = await GetBasicInfoAsync(data.Token, cancellationToken).ConfigureAwait(false);
-        ThrowIfRejected(basic, basic.Captcha);
+        ThrowIfRejected(basic);
 
         var basicData = basic.Data;
         if (basicData is null || string.IsNullOrWhiteSpace(basicData.HgId))
@@ -198,16 +300,16 @@ internal sealed class AccountApiClient
         };
     }
 
-    private static void ThrowIfRejected(AccountResponse response, CaptchaData? captcha)
+    private static void ThrowIfRejected(AccountResponse response)
     {
-        var requiresVerification = captcha?.HasChallenge == true || response.Captcha?.HasChallenge == true;
+        var requiresVerification = response.HasSecurityVerification;
         var rejected = response.Status is { } status && status != 0
                        || response.StatusCode is { } statusCode && statusCode != 0
                        || response.CustomStatus is { } customStatus && customStatus != 0;
         if (!rejected && !requiresVerification) return;
 
         var message = requiresVerification
-            ? "账号服务要求先完成安全验证，当前版本暂不支持该验证流程。"
+            ? "账号服务仍要求进行安全验证，请重新发起操作。"
             : string.IsNullOrWhiteSpace(response.ErrorMessage)
                 ? "账号验证失败，请稍后重试。"
                 : response.ErrorMessage;
@@ -267,7 +369,8 @@ internal sealed class AccountApiClient
     private static async Task<TResponse> ReadResponseAsync<TResponse>(
         HttpResponseMessage response,
         JsonTypeInfo<TResponse> responseType,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool returnChallenge = false)
         where TResponse : AccountResponse
     {
         TResponse? envelope;
@@ -287,6 +390,9 @@ internal sealed class AccountApiClient
 
         if (!response.IsSuccessStatusCode)
         {
+            if (returnChallenge && envelope?.HasSecurityVerification == true)
+                return envelope;
+
             var message = string.IsNullOrWhiteSpace(envelope?.ErrorMessage)
                 ? $"账号服务暂时不可用（HTTP {(int)response.StatusCode}）。"
                 : envelope.ErrorMessage;
@@ -323,14 +429,18 @@ internal abstract record AccountResponse
     [JsonIgnore]
     public string? ErrorMessage => string.IsNullOrWhiteSpace(Message) ? AlternateMessage : Message;
 
-    [JsonIgnore] public abstract bool HasSecurityVerification { get; }
+    [JsonIgnore] public virtual CaptchaData? SecurityChallenge => Captcha is { HasChallenge: true } ? Captcha : null;
+
+    [JsonIgnore] public bool HasSecurityVerification => SecurityChallenge is not null;
 }
 
 internal sealed record PhoneCodeResponse : AccountResponse
 {
     [JsonPropertyName("data")] public PhoneCodeData? Data { get; init; }
 
-    public override bool HasSecurityVerification => Data?.Captcha?.HasChallenge == true || Captcha?.HasChallenge == true;
+    [JsonIgnore]
+    public override CaptchaData? SecurityChallenge =>
+        Data?.Captcha is { HasChallenge: true } nested ? nested : base.SecurityChallenge;
 }
 
 internal sealed record AccountLoginResponse : AccountResponse
@@ -367,14 +477,42 @@ internal sealed record AccountLoginResponse : AccountResponse
             Captcha = Captcha,
         };
 
-    public override bool HasSecurityVerification => EffectiveData.Captcha?.HasChallenge == true;
+    [JsonIgnore]
+    public override CaptchaData? SecurityChallenge =>
+        Data?.Captcha is { HasChallenge: true } nested ? nested : base.SecurityChallenge;
 }
 
 internal sealed record UserBasicResponse : AccountResponse
 {
     [JsonPropertyName("data")] public UserBasicData? Data { get; init; }
+}
 
-    public override bool HasSecurityVerification => Captcha?.HasChallenge == true;
+internal sealed record ScanLoginResponse : AccountResponse
+{
+    [JsonPropertyName("data")] public ScanLoginData? Data { get; init; }
+}
+
+internal sealed record ScanLoginData
+{
+    [JsonPropertyName("scanId")] public string? ScanId { get; init; }
+    [JsonPropertyName("scanUrl")] public string? ScanUrl { get; init; }
+    [JsonPropertyName("scanCode")] public string? ScanCode { get; init; }
+    [JsonPropertyName("enableScanAppList")] public ScanLoginApp?[]? EnabledApps { get; init; }
+}
+
+internal sealed record ScanLoginApp
+{
+    [JsonPropertyName("name")] public string? Name { get; init; }
+}
+
+internal sealed record BrowserSessionCodeResponse : AccountResponse
+{
+    [JsonPropertyName("data")] public BrowserSessionCodeData? Data { get; init; }
+}
+
+internal sealed record BrowserSessionCodeData
+{
+    [JsonPropertyName("code")] public string? Code { get; init; }
 }
 
 internal sealed record UserBasicData
@@ -445,25 +583,47 @@ internal sealed record CaptchaData
         || !string.IsNullOrWhiteSpace(RiskType);
 }
 
-internal sealed record SendPhoneCodeRequest
+internal abstract record VerifiedAccountRequest
+{
+    [JsonPropertyName("captcha")] public AccountSecurityProof? Captcha { get; init; }
+}
+
+internal sealed record SendPhoneCodeRequest : VerifiedAccountRequest
 {
     [JsonPropertyName("phone")] public required string Phone { get; init; }
 
     [JsonPropertyName("type")] public int Type { get; init; } = 2;
 }
 
-internal sealed record PasswordLoginRequest
+internal sealed record PasswordLoginRequest : VerifiedAccountRequest
 {
     [JsonPropertyName("phone")] public required string Phone { get; init; }
 
     [JsonPropertyName("password")] public required string Password { get; init; }
 }
 
-internal sealed record PhoneCodeLoginRequest
+internal sealed record PhoneCodeLoginRequest : VerifiedAccountRequest
 {
     [JsonPropertyName("phone")] public required string Phone { get; init; }
 
     [JsonPropertyName("code")] public required string Code { get; init; }
+}
+
+internal sealed record CreateScanLoginRequest
+{
+    [JsonPropertyName("code")] public string Code { get; init; } = "";
+}
+
+internal sealed record ScanCodeLoginRequest
+{
+    [JsonPropertyName("scanCode")] public required string ScanCode { get; init; }
+    [JsonPropertyName("from")] public int From { get; init; }
+}
+
+internal sealed record BrowserSessionCodeRequest
+{
+    [JsonPropertyName("token")] public required string Token { get; init; }
+    [JsonPropertyName("source")] public string Source => "launcher";
 }
 
 [JsonSourceGenerationOptions(
@@ -473,7 +633,12 @@ internal sealed record PhoneCodeLoginRequest
 [JsonSerializable(typeof(SendPhoneCodeRequest))]
 [JsonSerializable(typeof(PasswordLoginRequest))]
 [JsonSerializable(typeof(PhoneCodeLoginRequest))]
+[JsonSerializable(typeof(CreateScanLoginRequest))]
+[JsonSerializable(typeof(ScanCodeLoginRequest))]
+[JsonSerializable(typeof(BrowserSessionCodeRequest))]
 [JsonSerializable(typeof(PhoneCodeResponse))]
 [JsonSerializable(typeof(AccountLoginResponse))]
 [JsonSerializable(typeof(UserBasicResponse))]
+[JsonSerializable(typeof(ScanLoginResponse))]
+[JsonSerializable(typeof(BrowserSessionCodeResponse))]
 internal sealed partial class AccountJsonContext : JsonSerializerContext;

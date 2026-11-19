@@ -1,15 +1,20 @@
+using Avalonia.Media.Imaging;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
+using QRCoder;
 using ReactiveUI;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-/// <summary>密码和短信验证码登录流程的短生命周期状态，敏感输入不持久化到设置。</summary>
+/// <summary>登录流程的短生命周期状态，敏感输入只在当前操作中保留。</summary>
 public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ScanPollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ScanLifetime = TimeSpan.FromMinutes(5);
+    private const int ScanMode = 2;
     private const int CodeCooldownSeconds = 60;
 
     private readonly IAccountService _account;
@@ -18,30 +23,36 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     private CancellationTokenSource? _operation;
     private CancellationTokenSource? _countdown;
+    private CancellationTokenSource? _scan;
     private UserInfo? _user;
     private string _phone = "";
     private string _password = "";
     private string _phoneCode = "";
     private string _activityText = "";
+    private IReadOnlyList<string> _scanApps = [];
     private bool _disposed;
+    private bool _active;
 
     public LoginViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
         IAccountService account,
         IToastService toasts,
-        IDialogPlatform platform)
+        IDialogPlatform platform,
+        BootstrapContext context)
         : base(dialogs, localization)
     {
         _account = account;
         _toasts = toasts;
         _platform = platform;
         _user = account.CurrentUser;
+        CanScan = context.Region == LauncherRegion.China;
 
         SignInWithPassword = ReactiveCommand.CreateFromTask(SignInWithPasswordAsync);
         RequestPhoneCode = ReactiveCommand.CreateFromTask(RequestPhoneCodeAsync);
         SignInWithPhoneCode = ReactiveCommand.CreateFromTask(SignInWithPhoneCodeAsync);
-        OpenAccountCentre = ReactiveCommand.Create(() => _platform.OpenUrl(AccountCentreUri));
+        RefreshScan = ReactiveCommand.CreateFromTask(LoadScanLoginAsync);
+        OpenAccountCentre = ReactiveCommand.CreateFromTask(() => _platform.OpenAccountPageAsync(AccountCentreUri));
         ShowPersonalCentre = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.PersonalCenter));
         SignOut = ReactiveCommand.CreateFromTask(SignOutAsync);
     }
@@ -52,7 +63,8 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IAccountService>(),
             AppHost.GetForDesign<IToastService>(),
-            NullDialogPlatform.Instance)
+            NullDialogPlatform.Instance,
+            AppHost.GetForDesign<BootstrapContext>())
     {
     }
 
@@ -67,6 +79,12 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     public string PasswordModeLabel => S["login.account_login"];
 
     public string PhoneCodeModeLabel => S["login.phone_code_login"];
+    public string ScanModeLabel => S["login.qr.scan_qr_login"];
+    public string ScanHelp => _scanApps.Count == 0
+        ? S["hyperlauncher.login.scan_help"]
+        : Localization.Format("hyperlauncher.login.scan_help_apps", string.Join(" · ", _scanApps));
+    public string RefreshScanLabel => S["hyperlauncher.login.scan_refresh"];
+    public bool CanScan { get; }
 
     public string PhoneLabel => S["login.phone.input_phone"];
 
@@ -87,7 +105,38 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     public int SelectedMode
     {
         get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            StopScanLogin();
+            Error = null;
+            if (_active && value == ScanMode && CanScan)
+                _ = LoadScanLoginAsync();
+        }
+    }
+
+    public Bitmap? ScanImage
+    {
+        get;
+        private set
+        {
+            var previous = field;
+            this.RaiseAndSetIfChanged(ref field, value);
+            previous?.Dispose();
+        }
+    }
+
+    public string ScanStatus
+    {
+        get => S[field];
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "hyperlauncher.login.scan_loading";
+
+    public bool CanRefreshScan
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string Phone
@@ -188,6 +237,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     public ReactiveCommand<RxVoid, RxVoid> RequestPhoneCode { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> SignInWithPhoneCode { get; }
+    public ReactiveCommand<RxVoid, RxVoid> RefreshScan { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
 
@@ -200,6 +250,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         SignInWithPassword.ThrownExceptions,
         RequestPhoneCode.ThrownExceptions,
         SignInWithPhoneCode.ThrownExceptions,
+        RefreshScan.ThrownExceptions,
         OpenAccountCentre.ThrownExceptions,
         ShowPersonalCentre.ThrownExceptions,
         SignOut.ThrownExceptions,
@@ -207,6 +258,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     protected override void OnActivated(MultipleDisposable disposables)
     {
+        _active = true;
         _account.User
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(user =>
@@ -216,7 +268,14 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             })
             .DisposeWith(disposables);
 
-        new ActionDisposable(CancelPendingWork).DisposeWith(disposables);
+        new ActionDisposable(() =>
+        {
+            _active = false;
+            CancelPendingWork();
+        }).DisposeWith(disposables);
+
+        if (CanScan && SelectedMode == ScanMode)
+            _ = LoadScanLoginAsync();
     }
 
     public void Dispose()
@@ -241,9 +300,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             return;
         }
 
+        var password = Password;
         await RunAsync(
             "正在登录…",
-            token => _account.SignInWithPasswordAsync(phone, Password, token),
+            (token, verify) => _account.SignInWithPasswordAsync(phone, password, token, verify),
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
@@ -258,16 +318,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
         var result = await RunAsync(
             "正在发送验证码…",
-            token => _account.SendPhoneCodeAsync(phone, token),
+            (token, verify) => _account.SendPhoneCodeAsync(phone, token, verify),
             closeOnSuccess: false).ConfigureAwait(true);
 
         if (result is null) return;
-        if (result.RequiresSecurityVerification)
-        {
-            Error = "账号服务要求先完成安全验证，当前版本暂不支持该验证流程。";
-            return;
-        }
-
         if (result.Sent)
         {
             StartCountdown();
@@ -290,15 +344,16 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             return;
         }
 
+        var code = PhoneCode.Trim();
         await RunAsync(
             "正在登录…",
-            token => _account.SignInWithPhoneCodeAsync(phone, PhoneCode.Trim(), token),
+            (token, verify) => _account.SignInWithPhoneCodeAsync(phone, code, token, verify),
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
     private async Task<T?> RunAsync<T>(
         string activity,
-        Func<CancellationToken, Task<T>> action,
+        Func<CancellationToken, AccountSecurityVerifier, Task<T>> action,
         bool closeOnSuccess)
         where T : class
     {
@@ -308,43 +363,145 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         ActivityText = activity;
         IsBusy = true;
 
-        _operation?.Cancel();
-        _operation?.Dispose();
-        _operation = new CancellationTokenSource(RequestTimeout);
+        using var source = new CancellationTokenSource(RequestTimeout);
+        _operation = source;
 
         try
         {
-            var result = await action(_operation.Token).ConfigureAwait(true);
+            var result = await action(source.Token, VerifyAsync).ConfigureAwait(true);
+            if (!ReferenceEquals(_operation, source) || source.IsCancellationRequested)
+                return null;
+
             if (closeOnSuccess)
-            {
-                Password = "";
-                PhoneCode = "";
-                _toasts.Show("登录成功", ToastKind.Success);
-                RequestClose();
-            }
+                FinishSignIn();
 
             return result;
         }
-        catch (AccountAuthenticationException ex)
+        catch (AccountAuthenticationException ex) when (ReferenceEquals(_operation, source))
         {
-            Error = ex.Message;
+            Error = ex.RequiresSecurityVerification ? S["hyperlauncher.login.verify_rejected"] : ex.Message;
         }
-        catch (OperationCanceledException) when (!_disposed)
+        catch (OperationCanceledException)
         {
-            Error = "请求超时，请检查网络后重试。";
+            if (ReferenceEquals(_operation, source) && source.IsCancellationRequested)
+                Error = "请求超时，请检查网络后重试。";
         }
         catch (Exception)
         {
-            Error = S["login.mgr.unknown_error"];
+            if (ReferenceEquals(_operation, source))
+                Error = S["login.mgr.unknown_error"];
         }
         finally
         {
-            _operation?.Dispose();
-            _operation = null;
-            IsBusy = false;
+            if (ReferenceEquals(_operation, source))
+            {
+                _operation = null;
+                IsBusy = false;
+            }
         }
 
         return null;
+
+        async Task<AccountSecurityProof?> VerifyAsync(AccountSecurityChallenge challenge, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            source.CancelAfter(Timeout.InfiniteTimeSpan);
+            try
+            {
+                return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                    () => _platform.VerifyAccountAsync(challenge, token)).ConfigureAwait(false);
+            }
+            finally
+            {
+                source.CancelAfter(RequestTimeout);
+            }
+        }
+    }
+
+    private async Task LoadScanLoginAsync()
+    {
+        if (!_active || !CanScan || IsSignedIn || IsBusy || SelectedMode != ScanMode) return;
+        StopScanLogin();
+        using var source = new CancellationTokenSource(ScanLifetime);
+        _scan = source;
+        CanRefreshScan = false;
+        ScanStatus = "hyperlauncher.login.scan_loading";
+        Error = null;
+        try
+        {
+            var ticket = await _account.CreateScanLoginAsync(source.Token).ConfigureAwait(true);
+            if (!ReferenceEquals(_scan, source)) return;
+
+            using (var generator = new QRCodeGenerator())
+            using (var data = generator.CreateQrCode(ticket.ScanUrl, QRCodeGenerator.ECCLevel.M))
+            using (var png = new PngByteQRCode(data))
+            using (var image = new MemoryStream(png.GetGraphic(8), writable: false))
+            {
+                ScanImage = new Bitmap(image);
+            }
+
+            _scanApps = ticket.SupportedApps;
+            this.RaisePropertyChanged(nameof(ScanHelp));
+            ScanStatus = "hyperlauncher.login.scan_waiting";
+
+            while (true)
+            {
+                await Task.Delay(ScanPollInterval, source.Token).ConfigureAwait(true);
+                var result = await _account.PollScanLoginAsync(ticket, source.Token).ConfigureAwait(true);
+                if (!ReferenceEquals(_scan, source)) return;
+
+                switch (result)
+                {
+                    case UserInfo:
+                        FinishSignIn();
+                        return;
+                    case ScanLoginProgress.Expired:
+                        ScanStatus = "hyperlauncher.login.scan_expired";
+                        return;
+                    case ScanLoginProgress.AwaitingConfirmation:
+                        ScanStatus = "hyperlauncher.login.scan_confirm";
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_scan, source))
+                ScanStatus = "hyperlauncher.login.scan_expired";
+        }
+        catch (Exception)
+        {
+            if (ReferenceEquals(_scan, source))
+                ScanStatus = "hyperlauncher.login.scan_failed";
+        }
+        finally
+        {
+            if (ReferenceEquals(_scan, source))
+            {
+                _scan = null;
+                ScanImage = null;
+                CanRefreshScan = true;
+            }
+        }
+    }
+
+    private void StopScanLogin()
+    {
+        var source = _scan;
+        _scan = null;
+        source?.Cancel();
+        ScanImage = null;
+        CanRefreshScan = false;
+        _scanApps = [];
+        this.RaisePropertyChanged(nameof(ScanHelp));
+    }
+
+    private void FinishSignIn()
+    {
+        Password = "";
+        PhoneCode = "";
+        _toasts.Show("登录成功", ToastKind.Success);
+        RequestClose();
     }
 
     private async Task SignOutAsync()
@@ -383,9 +540,11 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     private void CancelPendingWork()
     {
-        _operation?.Cancel();
-        _operation?.Dispose();
+        var operation = _operation;
         _operation = null;
+        operation?.Cancel();
+        IsBusy = false;
+        StopScanLogin();
 
         _countdown?.Cancel();
         _countdown?.Dispose();
