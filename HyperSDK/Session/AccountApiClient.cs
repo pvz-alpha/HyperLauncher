@@ -13,9 +13,11 @@ internal sealed class AccountApiClient
 {
     private const int TokenExpiredStatus = 3;
     private static readonly Uri ChinaBaseAddress = new("https://as.hypergryph.com");
+    private static readonly Uri GlobalBaseAddress = new("https://as.gryphline.com");
 
     private readonly HttpClient _http;
     private readonly BootstrapContext _context;
+    private Uri BaseAddress => _context.Region == LauncherRegion.Global ? GlobalBaseAddress : ChinaBaseAddress;
 
     public AccountApiClient(HttpClient http, BootstrapContext context)
     {
@@ -59,7 +61,17 @@ internal sealed class AccountApiClient
         AccountSecurityVerifier? verify,
         CancellationToken cancellationToken)
     {
-        EnsureChinaRegion();
+        if (_context.Region == LauncherRegion.Global)
+        {
+            var emailResponse = await PostAsync(
+                    "/user/auth/v1/token_by_email_password",
+                    new EmailLoginRequest { Email = phone, Password = password },
+                    AccountJsonContext.Default.EmailLoginRequest,
+                    AccountJsonContext.Default.AccountLoginResponse,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return await ReadUserAsync(emailResponse, null, cancellationToken, phone).ConfigureAwait(false);
+        }
 
         var response = await PostWithVerificationAsync(
                 "/user/auth/v1/token_by_phone_password",
@@ -199,7 +211,7 @@ internal sealed class AccountApiClient
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, requestType);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ChinaBaseAddress, path))
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(BaseAddress, path))
         {
             Content = new ByteArrayContent(bytes),
             Version = HttpVersion.Version20,
@@ -228,7 +240,7 @@ internal sealed class AccountApiClient
         JsonTypeInfo<TResponse> responseType,
         CancellationToken cancellationToken) where TResponse : AccountResponse
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ChinaBaseAddress, path))
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseAddress, path))
         {
             Version = HttpVersion.Version20,
             VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
@@ -241,8 +253,6 @@ internal sealed class AccountApiClient
 
     internal async Task<bool> IsSessionExpiredAsync(string token, CancellationToken cancellationToken)
     {
-        EnsureChinaRegion();
-
         try
         {
             var basic = await GetBasicInfoAsync(token, cancellationToken).ConfigureAwait(false);
@@ -263,7 +273,8 @@ internal sealed class AccountApiClient
     private async Task<UserInfo> ReadUserAsync(
         AccountLoginResponse response,
         string? phone,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? email = null)
     {
         ThrowIfRejected(response);
 
@@ -287,7 +298,7 @@ internal sealed class AccountApiClient
             UserId = basicData.HgId,
             Token = data.Token,
             Phone = basicData.Phone ?? phone,
-            Email = basicData.Email ?? data.Email,
+            Email = basicData.Email ?? data.Email ?? email,
             DeviceToken = data.DeviceToken,
             IdentityNum = basicData.IdentityNum,
             IdentityName = basicData.IdentityName,
@@ -357,7 +368,7 @@ internal sealed class AccountApiClient
     {
         if (_context.Region != LauncherRegion.China)
         {
-            throw new AccountAuthenticationException("当前版本暂不支持国际服账号登录。");
+            throw new AccountAuthenticationException("该操作仅适用于 Hypergryph 账号。");
         }
     }
 
@@ -369,7 +380,7 @@ internal sealed class AccountApiClient
             };
 
         request.Headers.TryAddWithoutValidation("x-hg-launcher-device-id", _context.DeviceId);
-        request.Headers.TryAddWithoutValidation("X-Language", "zh-cn");
+        request.Headers.TryAddWithoutValidation("X-Language", _context.Region == LauncherRegion.Global ? "en-us" : "zh-cn");
     }
 
     private async Task<HttpResponseMessage> SendAsync(
@@ -652,6 +663,13 @@ internal sealed record PasswordLoginRequest : VerifiedAccountRequest
     [JsonPropertyName("password")] public required string Password { get; init; }
 }
 
+internal sealed record EmailLoginRequest
+{
+    [JsonPropertyName("email")] public required string Email { get; init; }
+    [JsonPropertyName("password")] public required string Password { get; init; }
+    [JsonPropertyName("from")] public int From { get; init; }
+}
+
 internal sealed record PhoneCodeLoginRequest : VerifiedAccountRequest
 {
     [JsonPropertyName("phone")] public required string Phone { get; init; }
@@ -682,6 +700,7 @@ internal sealed record BrowserSessionCodeRequest
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(SendPhoneCodeRequest))]
 [JsonSerializable(typeof(PasswordLoginRequest))]
+[JsonSerializable(typeof(EmailLoginRequest))]
 [JsonSerializable(typeof(PhoneCodeLoginRequest))]
 [JsonSerializable(typeof(CreateScanLoginRequest))]
 [JsonSerializable(typeof(ScanCodeLoginRequest))]

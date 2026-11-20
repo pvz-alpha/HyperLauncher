@@ -487,15 +487,16 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IContentService>(),
             Resolve<IGameSelectionService>(),
             Resolve<IToastService>(),
-            this),
+            this,
+            Resolve<ISettingsService>()),
 
         AppDialog.Login or AppDialog.UserCenter => new LoginViewModel(
             _dialogs,
             _localization,
-            Resolve<IAccountService>(),
+            Resolve<RegionalAccountService>().Active,
             Resolve<IToastService>(),
             this,
-            Resolve<BootstrapContext>()),
+            Resolve<ISettingsService>().Launcher.Publisher),
 
         AppDialog.AccountRestricted when parameter is AccountRestriction restriction => new AccountRestrictionViewModel(
             _dialogs,

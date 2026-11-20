@@ -522,7 +522,7 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     private static string ChannelKey(string channelId)
     {
-        var known = GameChannel.Supported.FirstOrDefault(channel =>
+        var known = GameChannel.Known.FirstOrDefault(channel =>
             string.Equals(channel.Id, channelId, StringComparison.OrdinalIgnoreCase));
         return known is null ? channelId : $"{known.Channel}:{known.SubChannel}";
     }

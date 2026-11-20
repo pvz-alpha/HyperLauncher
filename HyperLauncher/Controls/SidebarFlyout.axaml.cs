@@ -9,6 +9,7 @@ using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
+using HyperSDK.Models;
 
 namespace HyperLauncher.Controls;
 
@@ -85,8 +86,8 @@ public partial class SidebarFlyout : UserControl
 
     private void SetModel(SidebarFlyoutModel model)
     {
+        // 描述换行和标签行数随内容变化，浮窗高度交给布局测量。
         Width = model.PreferredWidth;
-        Height = model.PreferredHeight;
         _contentRoot?.DataContext = model;
     }
 
@@ -102,9 +103,11 @@ public sealed class SidebarFlyoutModel : ReactiveObject
         SidebarItem item,
         ILocalizationService loc,
         MediaFileCache mediaCache,
-        ContentLinkService links)
+        ContentLinkService links,
+        LauncherRegion publisher)
     {
         _mediaCache = mediaCache;
+        IsForeign = publisher == LauncherRegion.Global;
         Channel = item.Media?.Trim() ?? "";
         DisplayType = item.DisplayType ?? SidebarDisplayTypes.Default;
         JumpUrl = item.JumpUrl;
@@ -135,7 +138,8 @@ public sealed class SidebarFlyoutModel : ReactiveObject
             item ?? new SidebarItem(),
             Resolve<ILocalizationService>(),
             Resolve<MediaFileCache>(),
-            Resolve<ContentLinkService>());
+            Resolve<ContentLinkService>(),
+            Resolve<ISettingsService>().Launcher.Publisher);
 
     public string Channel { get; }
 
@@ -155,6 +159,8 @@ public sealed class SidebarFlyoutModel : ReactiveObject
     public ReactiveCommand<SidebarFlyoutLabel, RxVoid> OpenLabel { get; }
 
     public bool IsGrid => string.Equals(DisplayType, SidebarDisplayTypes.Grid, StringComparison.Ordinal);
+
+    public bool IsForeign { get; }
 
     public bool IsList => !IsGrid;
 
@@ -176,27 +182,8 @@ public sealed class SidebarFlyoutModel : ReactiveObject
     };
 
     public double PreferredWidth => IsGrid
-        ? 20 + (GridColumns * 68)
+        ? 20 + (GridColumns * (IsForeign ? 104 : 68))
         : 180;
-
-    public double PreferredHeight
-    {
-        get
-        {
-            if (IsGrid)
-            {
-                var rows = (int)Math.Ceiling(Labels.Count / (double)GridColumns);
-                return 20 + (Math.Max(1, rows) * 78);
-            }
-
-            if (IsBare) return 46;
-
-            var pictureHeight = HasPicture ? 178 : 0;
-            var labelsHeight = HasLabels ? Labels.Count * 30 : 0;
-            var gap = HasPicture && HasLabels ? 8 : 0;
-            return 16 + pictureHeight + labelsHeight + gap;
-        }
-    }
 
     public Bitmap? Picture
     {

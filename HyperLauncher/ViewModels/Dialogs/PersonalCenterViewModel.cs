@@ -22,6 +22,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     private readonly IGameSelectionService _selection;
     private readonly IToastService _toasts;
     private readonly IDialogPlatform _platform;
+    private readonly ISettingsService _settings;
 
     private UserInfo? _user;
     private CharacterLoadState _characterState = new CharacterLoadState.Idle();
@@ -37,7 +38,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         IContentService content,
         IGameSelectionService selection,
         IToastService toasts,
-        IDialogPlatform platform)
+        IDialogPlatform platform,
+        ISettingsService settings)
         : base(dialogs, localization)
     {
         _account = account;
@@ -45,6 +47,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         _selection = selection;
         _toasts = toasts;
         _platform = platform;
+        _settings = settings;
         _user = account.CurrentUser;
 
         CopyCharacterUid = ReactiveCommand.CreateFromTask(CopyCharacterUidAsync);
@@ -62,7 +65,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
             AppHost.GetForDesign<IContentService>(),
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<IToastService>(),
-            NullDialogPlatform.Instance)
+            NullDialogPlatform.Instance,
+            AppHost.GetForDesign<ISettingsService>())
     {
     }
 
@@ -110,7 +114,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public bool ShowCharacterLoadError => _characterState is CharacterLoadState.Failed;
 
-    public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");
+    public Uri AccountCentreUri => new(_settings.Launcher.Publisher == LauncherRegion.Global
+        ? "https://user.gryphline.com/" : "https://user.hypergryph.com/");
 
     public ReactiveCommand<RxVoid, RxVoid> CopyCharacterUid { get; }
 

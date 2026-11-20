@@ -142,15 +142,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string RenderModeLabel => S["gameresource.game_render_mode"];
 
-    public string RenderModeHint => S["gameresource.if_startup_abnormal_try_switching_options"];
-
     public string VulkanLabel => S["gameresource.vulkan"];
 
     public string DirectX11Label => S["gameresource.directx_11"];
 
     public string ArgumentsLabel => S["gamesetting.endfield.startup_command_line"];
-
-    public string ArgumentsPlaceholder => S["gamesetting.endfield.leave_field_empty_unless_absolutely_necessary"];
 
     public bool UseDirectX11
     {
@@ -200,6 +196,10 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string ChannelHeader => S["gamesetting.channel.header"];
 
+    public string PublisherUnavailable => S["gamesetting.publisher.unavailable"];
+
+    public bool IsPublisherUnavailable => GameChannel.ForPublisher(_appCode, _settings.Launcher.Publisher).Count == 0;
+
     public string CurrentChannelText => Fill(
         "gamesetting.channel.current",
         _currentChannel is null ? S["gamesetting.channel.unknown"] : ChannelName(_currentChannel));
@@ -212,7 +212,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public bool HasPendingChannelPlan => _pendingChannelPlan is not null;
 
-    public bool ShowChannelSelector => !HasPendingChannelPlan;
+    public bool ShowChannelSelector => !HasPendingChannelPlan && !IsPublisherUnavailable;
 
     public bool CanApplyChannelSwitch => HasPendingChannelPlan && !IsBusy && !_channelOperationActive;
 
@@ -392,17 +392,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         {
             // 当前渠道只读取本地 config.ini；可切换渠道来自代码内置列表，不做联网探测。
             _currentChannel = await _channels.GetCurrentAsync(_appCode).ConfigureAwait(true);
-            var available = await _channels.GetAvailableChannelsAsync(_appCode).ConfigureAwait(true);
-            var choices = available
-                .Select(channel => new ChannelChoice(channel, ChannelName(channel)))
-                .ToList();
-            if (_currentChannel is { } detected &&
-                choices.All(choice => !string.Equals(choice.Channel.Id, detected.Id, StringComparison.Ordinal)))
-            {
-                choices.Insert(0, new ChannelChoice(detected, ChannelName(detected)));
-            }
-
-            SetAvailableChannels(choices);
+            RefreshChannelChoices();
             RaiseChannelProperties();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ChannelSwitchException)
@@ -413,6 +403,18 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         }
     }
 
+    private void RefreshChannelChoices()
+    {
+        var publisher = _settings.Launcher.Publisher;
+        var choices = IsInstalled
+            ? GameChannel.ForPublisher(_appCode, publisher).Select(channel => new ChannelChoice(channel, ChannelName(channel))).ToList()
+            : [];
+        if (_currentChannel is { } detected && detected.Region == publisher &&
+            choices.All(choice => choice.Channel.Id != detected.Id))
+            choices.Insert(0, new ChannelChoice(detected, ChannelName(detected)));
+        SetAvailableChannels(choices);
+    }
+
     private void SetAvailableChannels(IReadOnlyList<ChannelChoice> choices)
     {
         // 必须先发布列表再发布选中项，否则 ComboBox 会按旧的空列表把选中项回写成 null。
@@ -421,7 +423,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         this.RaisePropertyChanged(nameof(AvailableChannels));
 
         _selectedChannel = choices.FirstOrDefault(choice =>
-            string.Equals(choice.Channel.Id, _currentChannel?.Id, StringComparison.Ordinal));
+            string.Equals(choice.Channel.Id, _currentChannel?.Id, StringComparison.Ordinal)) ?? choices.FirstOrDefault();
         this.RaisePropertyChanged(nameof(SelectedChannel));
         this.RaisePropertyChanged(nameof(CanSwitchChannel));
     }
@@ -431,6 +433,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         this.RaisePropertyChanged(nameof(CurrentChannelText));
         this.RaisePropertyChanged(nameof(CanSwitchChannel));
         this.RaisePropertyChanged(nameof(HasPendingChannelPlan));
+        this.RaisePropertyChanged(nameof(IsPublisherUnavailable));
         this.RaisePropertyChanged(nameof(ShowChannelSelector));
         this.RaisePropertyChanged(nameof(ChannelDifferences));
         this.RaisePropertyChanged(nameof(ChannelDifferencesSummary));
@@ -452,6 +455,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
                     StringComparison.OrdinalIgnoreCase));
             if (installedTarget is not null)
             {
+                if (_currentChannel?.Region != selected.Channel.Region && !await Dialogs.ConfirmAsync(
+                        ChannelSwitchLabel, Fill("gamesetting.publisher.confirm_installed", ChannelName(selected.Channel)),
+                        ChannelSwitchLabel, Tr("gameresource.cancel")).ConfigureAwait(true))
+                    return;
+
                 if (!await _registry
                         .SelectInstallationAsync(_appCode, selected.Channel.Id)
                         .ConfigureAwait(true))
@@ -476,6 +484,10 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
                     Humanise.Bytes(d.Size),
                     d.Reason))];
             RaiseChannelProperties();
+        }
+        catch (PublisherSourceVersionException)
+        {
+            _toasts.Show(S["gamesetting.publisher.update_source"], ToastKind.Warning);
         }
         catch (Exception ex) when (ex is ChannelSwitchException or HttpRequestException or IOException)
         {
@@ -526,13 +538,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
             _toasts.Show(Fill("gamesetting.channel.success", ChannelName(plan.Target)), ToastKind.Success);
             ClearPendingChannelPlan();
-            await _registry.RefreshAsync().ConfigureAwait(true);
+            Reload();
             await RefreshChannelAsync().ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is ChannelSwitchException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is InstallException or HttpRequestException or IOException)
         {
             _toasts.Show(
-                ex is ChannelSwitchException
+                ex is InstallException
                     ? ChannelSwitchWarning
                     : S["gamesetting.channel.network_error"],
                 ToastKind.Error);

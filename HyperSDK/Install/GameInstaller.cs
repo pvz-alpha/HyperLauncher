@@ -519,7 +519,7 @@ public sealed partial class GameInstaller
             ct.ThrowIfCancellationRequested();
 
             var current = baseManifest.Find(file.Path);
-            var same = current is not null &&
+            var same = current is { HasHash: true } && file.HasHash &&
                        current.Size == file.Size &&
                        string.Equals(current.Md5, file.Md5, StringComparison.OrdinalIgnoreCase);
 
@@ -566,6 +566,10 @@ public sealed partial class GameInstaller
         using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
         var state = await store.LoadAsync(ct).ConfigureAwait(false);
         RequireResumableOrClean(root, state, InstallOperation.Update, request.TargetVersion);
+
+        if (request.ExpectedSourceConfig is { } expected &&
+            await Games.GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false) != expected)
+            throw new InstallException("The installed channel or version changed after the switch was planned.");
 
         if (request.OfficialPatch is not null)
         {

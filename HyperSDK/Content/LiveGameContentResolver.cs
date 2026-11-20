@@ -7,6 +7,7 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Download;
 using HyperSDK.Games;
+using HyperSDK.Models;
 using HyperSDK.Install;
 using HyperSDK.Orchestration;
 
@@ -321,6 +322,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         }
 
         var requestContext = await ResolveRequestContextAsync(appCode, cancellationToken).ConfigureAwait(false);
+        if (requestContext.Options.Region == LauncherRegion.Global)
+            resolvedAppCode = KnownGames.PublisherAppCode(resolvedAppCode, LauncherRegion.Global) ?? resolvedAppCode;
         var response = await AskAsync(resolvedAppCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
         // 空版本补查只用于补齐文件清单，不能替代已安装版本的更新判定。
         var updateStatus = installedVersion.Length > 0 &&
@@ -389,7 +392,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         };
 
         var body = JsonSerializer.Serialize(envelope, GameContentJsonContext.Default.NativeProxyEnvelope);
-        var json = await PostAsync(BatchProxyPath, body, cancellationToken).ConfigureAwait(false);
+        var json = await PostAsync(BatchProxyPath, body, requestContext.Options, cancellationToken).ConfigureAwait(false);
         if (json is null) return null;
 
         try
@@ -415,19 +418,33 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         if (string.IsNullOrWhiteSpace(installRoot)) return new RequestContext(options, bootstrap);
 
         var config = await GameConfigReader.TryReadAsync(installRoot, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(config?.Channel) || string.IsNullOrWhiteSpace(config.SubChannel))
+        var channelId = config?.Channel ?? install?.Channel;
+        var subChannel = config?.SubChannel ?? install?.SubChannel;
+        if (string.IsNullOrWhiteSpace(channelId) || string.IsNullOrWhiteSpace(subChannel))
             return new RequestContext(options, bootstrap);
+
+        var channel = GameChannel.Find(channelId, subChannel);
+        if (channel is not null && channel.Region != options.Region)
+        {
+            var regionOptions = LauncherApiOptions.ForRegion(channel.Region);
+            options = options with
+            {
+                Region = regionOptions.Region,
+                BaseAddress = regionOptions.BaseAddress,
+                Language = regionOptions.Language,
+            };
+        }
 
         options = options with
         {
-            Channel = config.Channel,
-            SubChannel = config.SubChannel,
+            Channel = channelId,
+            SubChannel = subChannel,
         };
-        var channel = GameChannel.Find(config.Channel, config.SubChannel);
         bootstrap = (bootstrap ?? new BootstrapContext()) with
         {
             AppCode = channel?.LauncherAppCode ?? bootstrap?.AppCode ?? "",
-            SubChannel = channel?.LauncherSubChannel ?? config.SubChannel,
+            SubChannel = channel?.LauncherSubChannel ?? subChannel,
+            Region = options.Region,
         };
         return new RequestContext(options, bootstrap);
     }
@@ -746,9 +763,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         }
     }
 
-    private async Task<string?> PostAsync(string path, string body, CancellationToken cancellationToken)
+    private async Task<string?> PostAsync(string path, string body, LauncherApiOptions options, CancellationToken cancellationToken)
     {
-        var uri = new Uri(_options.BaseAddress, path);
+        var uri = new Uri(options.BaseAddress, path);
 
         for (var attempt = 0; ; attempt++)
         {

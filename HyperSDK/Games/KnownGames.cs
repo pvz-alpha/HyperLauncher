@@ -1,9 +1,12 @@
+using HyperSDK.Models;
+
 namespace HyperSDK.Games;
 
 public sealed record KnownGame
 {
     /// <summary>跨渠道稳定的官方 appcode。</summary>
     public required string AppCode { get; init; }
+    public string? GlobalAppCode { get; init; }
 
     public required string ProductName { get; init; }
 
@@ -29,6 +32,7 @@ public static class KnownGames
         new KnownGame
         {
             AppCode = "6LL0KJuqHBVz33WK",
+            GlobalAppCode = "YDUTE5gscDZ229CW",
             LegacyId = "endfield",
             ProductName = "Endfield",
             OfficialFolderName = "Endfield Game",
@@ -46,7 +50,7 @@ public static class KnownGames
     public static KnownGame? ByIdentifier(string? identifier) =>
         identifier is null
             ? null
-            : All.FirstOrDefault(g => string.Equals(g.AppCode, identifier, StringComparison.OrdinalIgnoreCase) ||
+            : ByAppCode(identifier) ?? All.FirstOrDefault(g =>
                                       string.Equals(g.LegacyId, identifier, StringComparison.OrdinalIgnoreCase) ||
                                       string.Equals(g.ProductName, identifier, StringComparison.OrdinalIgnoreCase));
 
@@ -58,7 +62,12 @@ public static class KnownGames
     public static KnownGame? ByAppCode(string? appCode) =>
         appCode is null
             ? null
-            : All.FirstOrDefault(g => string.Equals(g.AppCode, appCode, StringComparison.OrdinalIgnoreCase));
+            : All.FirstOrDefault(g => string.Equals(g.AppCode, appCode, StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(g.GlobalAppCode, appCode, StringComparison.OrdinalIgnoreCase));
+
+    public static string? PublisherAppCode(string appCode, LauncherRegion publisher) => publisher == LauncherRegion.Global
+        ? ByAppCode(appCode)?.GlobalAppCode
+        : ByAppCode(appCode)?.AppCode ?? appCode;
 
     public static bool SupportsRenderMode(string? identifier) =>
         ByIdentifier(identifier)?.SupportsRenderMode == true;

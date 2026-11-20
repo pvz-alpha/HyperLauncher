@@ -2,7 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:dlg="using:HyperLauncher.Views.Dialogs"
              xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
-             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              x:Class="HyperLauncher.Views.Dialogs.GameSettingsView"
              x:DataType="vm:GameSettingsViewModel"
              x:CompileBindings="True">
@@ -21,20 +20,22 @@
 
     <StackPanel Spacing="2">
 
-      <TextBlock Classes="dialog-section" Text="{Binding LocationHeader}" Margin="0,0,0,0" />
+      <TextBlock Classes="settings-section" Text="{Binding LocationHeader}" Margin="0" />
 
-      <Border Classes="dialog-row" IsVisible="{Binding IsNotInstalled}">
+      <Border Classes="dialog-row last" IsVisible="{Binding IsNotInstalled}">
         <TextBlock Classes="dialog-hint" Text="{Binding NotInstalledText}" />
       </Border>
 
-      <Border Classes="dialog-row" IsVisible="{Binding IsInstalled}">
+      <Border Classes="dialog-row last" IsVisible="{Binding IsInstalled}">
         <StackPanel Spacing="8">
           <TextBlock Classes="dialog-mono" Text="{Binding InstallPath}" />
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="4">
-            <TextBlock Grid.Row="0" Grid.Column="0" Classes="dialog-hint" Text="{Binding VersionText}" />
-            <TextBlock Grid.Row="1" Grid.Column="0" Classes="dialog-hint" Text="{Binding SizeOnDiskLabel}" />
-            <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding SizeOnDiskText}" />
-          </Grid>
+          <WrapPanel>
+            <TextBlock Classes="dialog-hint" Text="{Binding VersionText}" Margin="0,0,16,0" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="dialog-hint" Text="{Binding SizeOnDiskLabel}" />
+              <TextBlock Classes="dialog-hint" Text="{Binding SizeOnDiskText}" />
+            </StackPanel>
+          </WrapPanel>
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Classes="dialog-inline"
                     Content="{Binding ChangePathLabel}"
@@ -46,13 +47,14 @@
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding LaunchHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding LaunchHeader}" />
 
       <Border Classes="dialog-row" IsVisible="{Binding SupportsRenderMode}">
         <StackPanel Spacing="8">
           <TextBlock Classes="dialog-label" Text="{Binding RenderModeLabel}" />
-          <StackPanel Spacing="6">
+          <WrapPanel>
             <RadioButton Classes="dialog"
+                         Margin="0,0,16,0"
                          GroupName="RenderMode"
                          Content="{Binding VulkanLabel}"
                          IsChecked="{Binding UseVulkan, Mode=TwoWay}" />
@@ -60,8 +62,7 @@
                          GroupName="RenderMode"
                          Content="{Binding DirectX11Label}"
                          IsChecked="{Binding UseDirectX11, Mode=TwoWay}" />
-          </StackPanel>
-          <TextBlock Classes="dialog-hint" Text="{Binding RenderModeHint}" />
+          </WrapPanel>
         </StackPanel>
       </Border>
 
@@ -70,20 +71,22 @@
           <TextBlock Classes="dialog-label" Text="{Binding ArgumentsLabel}" />
           <TextBox Classes="dialog"
                    Text="{Binding LaunchArguments, Mode=TwoWay}"
-                   PlaceholderText="{Binding ArgumentsPlaceholder}"
                    AutomationProperties.Name="{Binding ArgumentsLabel}" />
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding MaintenanceHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding MaintenanceHeader}" />
 
       <Border Classes="dialog-row" IsVisible="{Binding IsInstalled}">
         <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding ChannelHeader}" />
-          <TextBlock Classes="dialog-hint" Text="{Binding CurrentChannelText}" />
+          <TextBlock Classes="dialog-label" Text="{Binding CurrentChannelText}" />
+          <TextBlock Classes="dialog-hint"
+                     IsVisible="{Binding IsPublisherUnavailable}"
+                     Text="{Binding PublisherUnavailable}" />
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowChannelSelector}">
             <ComboBox Width="180"
                       Classes="dialog"
+                      AutomationProperties.Name="{Binding ChannelHeader}"
                       ItemsSource="{Binding AvailableChannels}"
                       SelectedItem="{Binding SelectedChannel, Mode=TwoWay}">
               <ComboBox.ItemTemplate>

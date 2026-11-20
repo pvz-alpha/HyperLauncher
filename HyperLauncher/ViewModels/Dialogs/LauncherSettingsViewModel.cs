@@ -3,6 +3,7 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Content;
+using HyperSDK.Models;
 using HyperSDK.Orchestration;
 
 namespace HyperLauncher.ViewModels.Dialogs;
@@ -81,11 +82,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public override string Title => S["settings.common_setting"];
 
-    public string LanguageHeader => S["settings.common.launguage_setting"];
+    public string LanguageLabel => S["settings.common.launguage_setting"];
 
-    public string LanguageHint => S["settings.common.language_hint"];
-
-    public string InstallHeader => S["gamepath.game_installation_path"];
+    public string PublisherLabel => S["settings.common.publisher"];
 
     public string DownloadHeader => S["settings.common.download_setting"];
 
@@ -111,6 +110,21 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
             _ = Localization.SetLanguageAsync(value.Tag);
             Persist(s => s with { Language = value.Tag });
+        }
+    }
+
+    public IReadOnlyList<PublisherChoice> Publishers { get; } =
+        [new(LauncherRegion.China, "Hypergryph"), new(LauncherRegion.Global, "GRYPHLINE")];
+
+    public PublisherChoice? SelectedPublisher
+    {
+        get;
+        set
+        {
+            if (value is null || field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+
+            if (!_applying) Persist(s => s with { Publisher = value.Region });
         }
     }
 
@@ -196,8 +210,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         }
     }
 
-    public string SpeedLimitText =>
-        IsSpeedLimited ? Humanise.Rate(SpeedLimitMegabytes * BytesPerMegabyte) : UnlimitedLabel;
+    public string SpeedLimitText => Humanise.Rate(SpeedLimitMegabytes * BytesPerMegabyte);
 
     public string CloseBehaviourLabel => S["settings.common.close_setting"];
 
@@ -206,8 +219,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     public string ExitLabel => S["settings.common.exit_app"];
 
     public string RunAtLoginLabel => S["settings.common.auto_startup"];
-
-    public string RunAtLoginHint => S["settings.common.starter_run_automatically_after_machine_turned"];
 
     public bool CloseToTray
     {
@@ -304,8 +315,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string CacheSizeLabel => S["settings.common.cache_size"];
 
-    public string CacheLocationLabel => S["settings.common.cache_location"];
-
     public string CacheSizeText => _cacheBytes < 0 ? "—" : Humanise.Bytes(_cacheBytes);
 
     public bool IsBusy
@@ -320,7 +329,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string VersionValue => _bootstrap.LauncherVersion;
 
-    public string AboutLabel => S["settings.launcher_info"];
+    public string AboutLabel => S["common.more"];
 
     public ReactiveCommand<RxVoid, RxVoid> ShowAbout { get; }
 
@@ -360,6 +369,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             SelectedLanguage =
                 Languages.FirstOrDefault(l => string.Equals(l.Tag, settings.Language, StringComparison.OrdinalIgnoreCase))
                 ?? (Languages.Count > 0 ? Languages[0] : null);
+            SelectedPublisher = Publishers.FirstOrDefault(choice => choice.Region == settings.Publisher) ?? Publishers[0];
 
             InstallRoot = settings.InstallRoot;
             MaxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);
@@ -490,6 +500,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         return checked(download + media + response);
     }
 }
+
+public sealed record PublisherChoice(LauncherRegion Region, string DisplayName);
 
 internal static class DestructiveMessage
 {

@@ -340,15 +340,12 @@
               <Border Width="2"
                       CornerRadius="{StaticResource HlCornerRadiusXSmall}"
                       Background="{DynamicResource HlOverlay20Brush}" />
-              <StackPanel Spacing="4" VerticalAlignment="Center" MaxWidth="340">
-                <TextBlock Theme="{StaticResource HlTextLabel}"
-                           Foreground="{DynamicResource HlTextPrimaryBrush}"
-                           Text="{Binding Strings.NoContent}" />
-                <TextBlock Theme="{StaticResource HlTextCaption}"
-                           Foreground="{DynamicResource HlTextSubtleBrush}"
-                           TextWrapping="Wrap"
-                           Text="{Binding Strings.NoContentHint}" />
-              </StackPanel>
+              <TextBlock Theme="{StaticResource HlTextLabel}"
+                         Foreground="{DynamicResource HlTextPrimaryBrush}"
+                         VerticalAlignment="Center"
+                         MaxWidth="340"
+                         TextWrapping="Wrap"
+                         Text="{Binding Strings.NoContent}" />
             </StackPanel>
           </Border>
         </Panel>

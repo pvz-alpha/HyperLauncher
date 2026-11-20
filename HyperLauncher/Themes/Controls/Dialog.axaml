@@ -253,6 +253,13 @@
     <Setter Property="Margin" Value="0,8,0,0" />
   </Style>
 
+  <Style Selector="TextBlock.settings-section">
+    <Setter Property="Theme" Value="{DynamicResource HlTextSectionHeader}" />
+    <Setter Property="TextTrimming" Value="None" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,10,0,0" />
+  </Style>
+
   <Style Selector="TextBlock.dialog-label">
     <Setter Property="Theme" Value="{DynamicResource HlTextBody}" />
     <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />

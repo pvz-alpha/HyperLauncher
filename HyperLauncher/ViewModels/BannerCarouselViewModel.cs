@@ -10,6 +10,7 @@ using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
+using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels;
 
@@ -82,7 +83,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         this.WhenActivated(disposables =>
         {
 
-            (string AppCode, string Language) source = default;
+            (string AppCode, string Language, LauncherRegion Publisher) source = default;
             IReadOnlyList<Banner> previous = [];
             var imagesReady = true;
             _content.Updates
@@ -90,7 +91,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
                 .Where(update => update == _content.CurrentUpdate)
                 .Select(update =>
                 {
-                    var identity = (update.AppCode, update.Language);
+                    var identity = (update.AppCode, update.Language, update.Publisher);
                     var banners = update.Content?.Banners.Take(LauncherImageSet.MaxVisibleBanners).ToArray() ?? [];
                     var gameChanged = identity != source;
                     if (gameChanged)

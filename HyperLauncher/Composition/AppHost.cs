@@ -3,6 +3,7 @@ using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Games;
 using HyperSDK.Localization;
+using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Platform;
 using HyperSDK.Selection;
@@ -78,12 +79,35 @@ public static class AppHost
             LauncherApiOptions.ForRegion(bootstrap.Region) with { DeviceId = bootstrap.DeviceId, SubChannel = bootstrap.SubChannel },
             sp.GetRequiredService<IResponseCache>()));
 
+        services.AddKeyedSingleton(LauncherRegion.Global, (sp, _) => new LauncherApiClient(
+            sp.GetRequiredService<HttpClient>(),
+            LauncherApiOptions.ForRegion(LauncherRegion.Global) with { DeviceId = bootstrap.DeviceId },
+            sp.GetRequiredService<IResponseCache>()));
+
         services.AddSingleton<ITokenStore, TokenStore>();
         services.AddKeyedSingleton(nameof(AccountService), (_, _) =>
             LauncherHttpClientFactory.Create(LauncherApiOptions.Default, allowAutoRedirect: false));
-        services.AddSingleton<IAccountService, AccountService>();
+        services.AddSingleton<AccountService>();
+        services.AddKeyedSingleton(LauncherRegion.Global, (sp, _) =>
+        {
+            var global = bootstrap with
+            {
+                Region = LauncherRegion.Global,
+                AppCode = GameChannel.Gryphline.LauncherAppCode,
+                SubChannel = GameChannel.Gryphline.SubChannel,
+            };
+            return new AccountService(
+                sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global),
+                sp.GetRequiredKeyedService<HttpClient>(nameof(AccountService)),
+                new TokenStore(global), global);
+        });
+        services.AddSingleton<Services.RegionalAccountService>();
+        services.AddSingleton<IAccountService>(sp => sp.GetRequiredService<Services.RegionalAccountService>());
         services.AddSingleton<Services.ContentLinkService>();
-        services.AddSingleton<IContentService, ContentService>();
+        services.AddSingleton<IContentService>(sp => new ContentService(
+            sp.GetRequiredService<LauncherApiClient>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global)));
         services.AddSingleton<IGameRegistry, GameRegistry>();
         services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
         services.AddSingleton<IGameProcessLauncher, GameProcessLauncher>();
@@ -103,7 +127,9 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(),
             sp.GetRequiredService<ITelemetry>()));
 
-        services.AddSingleton<IGameCatalogSource, OfficialGameCatalogSource>();
+        services.AddSingleton<IGameCatalogSource>(sp => new OfficialGameCatalogSource(
+            sp.GetRequiredService<LauncherApiClient>(), bootstrap, sp.GetRequiredService<IGameRegistry>(),
+            sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global)));
         services.AddSingleton<GameCatalogService>();
         services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
         services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());

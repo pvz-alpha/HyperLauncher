@@ -28,6 +28,8 @@ public sealed record Game
 
     public LauncherGameAccess? LauncherAccess { get; init; }
 
+    public LauncherRegion AvailabilityPublisher { get; init; }
+
     public bool? IsGame { get; init; }
 }
 

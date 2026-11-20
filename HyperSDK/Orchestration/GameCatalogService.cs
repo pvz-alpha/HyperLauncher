@@ -122,7 +122,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             {
                 var previous = _offered.ToDictionary(static game => game.AppCode, StringComparer.OrdinalIgnoreCase);
                 next = [.. NormalizeCatalog(fetched).Select(game =>
-                    previous.TryGetValue(game.AppCode, out var old) ? game with
+                    previous.TryGetValue(game.AppCode, out var old) && old.AvailabilityPublisher == game.AvailabilityPublisher ? game with
                     {
                         ServiceStopped = game.ServiceStopped ?? old.ServiceStopped,
                         LauncherAccess = game.LauncherAccess ?? old.LauncherAccess,
@@ -184,6 +184,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             var appCode = CanonicalAppCode(game.AppCode, game.AppCode);
             if (appCode is null) continue;
             var installed = _registry.Find(appCode);
+            var publisher = GameChannel.Find(installed?.Channel, installed?.SubChannel)?.Region ?? LauncherRegion.China;
             var hasLive = live.TryGetValue((appCode, false), out var reading);
             if (live.TryGetValue((appCode, true), out var preDownload) &&
                 (!hasLive || (preDownload.State is GameState.Queue or GameState.Download &&
@@ -200,6 +201,8 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             merged.Add(game with
             {
                 AppCode = appCode,
+                ServiceStopped = game.AvailabilityPublisher == publisher ? game.ServiceStopped : null,
+                LauncherAccess = game.AvailabilityPublisher == publisher ? game.LauncherAccess : null,
                 State = state,
                 DownloadState = hasLive ? reading.Download : null,
                 IsPreDownload = hasLive && reading.IsPreDownload ? true : null,

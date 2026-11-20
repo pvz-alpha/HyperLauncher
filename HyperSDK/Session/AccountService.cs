@@ -209,8 +209,6 @@ public sealed class AccountService : IAccountService, IDisposable
 
     public async Task ValidateSessionAsync(CancellationToken cancellationToken = default)
     {
-        if (_region != LauncherRegion.China) return;
-
         LauncherSession session;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -315,7 +313,7 @@ public sealed class AccountService : IAccountService, IDisposable
     {
         _api.Session = LauncherSession.FromUserInfo(user);
         _validationTimer?.Dispose();
-        _validationTimer = _api.Session is not null && _region == LauncherRegion.China
+        _validationTimer = _api.Session is not null
             ? Signal.Interval(ValidationInterval, TaskPoolSequencer.Instance).Subscribe(tick =>
             {
                 _ = ValidateSessionAsync();

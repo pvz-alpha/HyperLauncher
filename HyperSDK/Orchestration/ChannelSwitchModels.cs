@@ -1,3 +1,4 @@
+using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
 
@@ -17,6 +18,7 @@ public sealed record GameChannel
     public string LauncherSubChannel { get; init; } = "1";
 
     public string? DisplayNameKey { get; init; }
+    public LauncherRegion Region { get; init; } = LauncherRegion.China;
 
     public static GameChannel Official { get; } = CreateKnown(
         "official", "1", "1", "abYeZZ16BPluCFyT", "gamesetting.channel.official");
@@ -24,9 +26,20 @@ public sealed record GameChannel
     public static GameChannel Bilibili { get; } = CreateKnown(
         "bilibili", "2", "2", "Ae1Pa3Oi2PRHpLAP", "gamesetting.channel.bilibili");
 
-    private static IReadOnlyList<GameChannel> Known => [Official, Bilibili];
+    public static GameChannel Gryphline { get; } = CreateKnown(
+        "gryphline", "6", "6", "TiaytKBUIEdoEwRT", "gamesetting.channel.gryphline") with
+        { Region = LauncherRegion.Global, LauncherSubChannel = "6" };
 
-    public static IReadOnlyList<GameChannel> Supported => Known;
+    public static IReadOnlyList<GameChannel> Supported { get; } = [Official, Bilibili];
+
+    internal static IReadOnlyList<GameChannel> Known { get; } = [Official, Bilibili, Gryphline];
+
+    public static IReadOnlyList<GameChannel> ForPublisher(string appCode, LauncherRegion publisher) => publisher switch
+    {
+        LauncherRegion.China when KnownGames.ByAppCode(appCode) is not null => Supported,
+        LauncherRegion.Global when KnownGames.PublisherAppCode(appCode, publisher) is not null => [Gryphline],
+        _ => [],
+    };
 
     public static GameChannel? Find(string? channel, string? subChannel) =>
         string.IsNullOrWhiteSpace(channel) || string.IsNullOrWhiteSpace(subChannel)
@@ -107,6 +120,7 @@ public sealed record ChannelSwitchPlan
     public required GameManifest CurrentManifest { get; init; }
 
     public required GameManifest TargetManifest { get; init; }
+    internal GameConfigIni? SourceConfig { get; init; }
 
     public required Install.UpdatePlan Update { get; init; }
 
@@ -160,3 +174,6 @@ public sealed class ChannelSwitchException : InstallException
     public ChannelSwitchException(string message, Exception innerException)
         : base(message, innerException) { }
 }
+
+public sealed class PublisherSourceVersionException()
+    : InstallException("Update the currently installed edition before switching publishers.");

@@ -20,35 +20,45 @@
 
     <StackPanel Spacing="2">
 
-      <TextBlock Classes="dialog-section" Text="{Binding LanguageHeader}" Margin="0,0,0,0" />
-
-      <Border Classes="dialog-row last">
+      <Border Classes="dialog-row">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Grid.Column="0" Classes="dialog-hint" Text="{Binding LanguageHint}" />
+          <TextBlock Classes="dialog-label" Text="{Binding LanguageLabel}" />
           <ComboBox Grid.Column="1"
+                    MinWidth="160"
                     Classes="dialog"
                     ItemsSource="{Binding Languages}"
                     SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                    AutomationProperties.Name="{Binding LanguageHeader}">
+                    AutomationProperties.Name="{Binding LanguageLabel}">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="abs:LocaleInfo">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="{Binding NativeName}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Tag}"
-                             VerticalAlignment="Center"
-                             FontSize="{DynamicResource HlFontSizeCaption}"
-                             Foreground="{DynamicResource HlTextMutedBrush}" />
-                </StackPanel>
+                <TextBlock Text="{Binding NativeName}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding InstallHeader}" />
+      <Border Classes="dialog-row">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <TextBlock Classes="dialog-label" Text="{Binding PublisherLabel}" />
+          <ComboBox Grid.Column="1"
+                    MinWidth="160"
+                    Classes="dialog"
+                    ItemsSource="{Binding Publishers}"
+                    SelectedItem="{Binding SelectedPublisher, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding PublisherLabel}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:PublisherChoice">
+                <TextBlock Text="{Binding DisplayName}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+      </Border>
 
       <Border Classes="dialog-row last">
         <StackPanel Spacing="8">
+          <TextBlock Classes="dialog-label" Text="{Binding InstallRootLabel}" />
           <TextBlock Classes="dialog-mono" Text="{Binding EffectiveInstallRoot}" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Classes="dialog-inline"
@@ -61,7 +71,7 @@
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding DownloadHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding DownloadHeader}" />
 
       <Border Classes="dialog-row">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -82,11 +92,11 @@
         </Grid>
       </Border>
 
-      <Border Classes="dialog-row">
+      <Border Classes="dialog-row last">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
             <TextBlock Classes="dialog-label" Text="{Binding SpeedLimitLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding SpeedLimitText}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding SpeedLimitText}" IsVisible="{Binding IsSpeedLimited}" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
             <CheckBox Classes="dialog"
@@ -103,14 +113,11 @@
         </Grid>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding StartupHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding StartupHeader}" />
 
       <Border Classes="dialog-row">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
-            <TextBlock Classes="dialog-label" Text="{Binding RunAtLoginLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding RunAtLoginHint}" />
-          </StackPanel>
+          <TextBlock Classes="dialog-label" Text="{Binding RunAtLoginLabel}" />
           <ToggleSwitch Grid.Column="1"
                         Classes="dialog"
                         IsEnabled="{Binding !IsRunAtLoginBusy}"
@@ -122,8 +129,9 @@
       <Border Classes="dialog-row last">
         <StackPanel Spacing="8">
           <TextBlock Classes="dialog-label" Text="{Binding CloseBehaviourLabel}" />
-          <StackPanel Spacing="6">
+          <WrapPanel>
             <RadioButton Classes="dialog"
+                         Margin="0,0,16,0"
                          GroupName="CloseBehaviour"
                          Content="{Binding MinimiseToTrayLabel}"
                          IsChecked="{Binding CloseToTray, Mode=TwoWay}" />
@@ -131,11 +139,11 @@
                          GroupName="CloseBehaviour"
                          Content="{Binding ExitLabel}"
                          IsChecked="{Binding CloseToExit, Mode=TwoWay}" />
-          </StackPanel>
+          </WrapPanel>
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding AppearanceHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding AppearanceHeader}" />
 
       <Border Classes="dialog-row">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -173,16 +181,13 @@
         </Grid>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding StorageHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding StorageHeader}" />
 
       <Border Classes="dialog-row last">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
-            <TextBlock Classes="dialog-label" Text="{Binding ClearCacheLabel}" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Classes="dialog-hint" Text="{Binding CacheSizeLabel}" />
-              <TextBlock Classes="dialog-hint" Text="{Binding CacheSizeText}" />
-            </StackPanel>
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="dialog-label" Text="{Binding CacheSizeLabel}" />
+            <TextBlock Classes="dialog-hint" Text="{Binding CacheSizeText}" />
           </StackPanel>
           <Button Grid.Column="1"
                   Classes="dialog-danger"
@@ -192,11 +197,11 @@
         </Grid>
       </Border>
 
-      <TextBlock Classes="dialog-section" Text="{Binding InfoHeader}" />
+      <TextBlock Classes="settings-section" Text="{Binding InfoHeader}" />
 
       <Border Classes="dialog-row last">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
             <TextBlock Classes="dialog-label" Text="{Binding VersionLabel}" />
             <TextBlock Classes="dialog-hint" Text="{Binding VersionValue}" />
           </StackPanel>

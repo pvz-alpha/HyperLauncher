@@ -18,7 +18,6 @@ public sealed record HomeStrings(
     string DynamicWallpaper,
     string StaticWallpaper,
     string NoContent,
-    string NoContentHint,
     string OpenHotspot,
     string OpenDashboard,
     string CloseDashboard)
@@ -27,7 +26,6 @@ public sealed record HomeStrings(
         localization["home.wallpaper_dynamic"],
         localization["home.wallpaper_static"],
         localization["home.no_content"],
-        localization["home.no_content_hint"],
         localization["home.hotspot_open"],
         localization["dashboard.open_character_dashboard"],
         localization["dashboard.close_character_dashboard"]);
@@ -216,6 +214,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             Game? requestedGame = null;
             var requestedAppCode = string.Empty;
             var requestedLanguage = string.Empty;
+            var requestedPublisher = _settings.Launcher.Publisher;
             var presentation = new StateSignal<(Game? Game, MainContent? Content)>((null, null));
             presentation.DisposeWith(disposables);
             new ActionDisposable(() =>
@@ -275,6 +274,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 {
                     if (string.Equals(update.AppCode, requestedAppCode, StringComparison.Ordinal) &&
                         string.Equals(update.Language, requestedLanguage, StringComparison.Ordinal) &&
+                        update.Publisher == requestedPublisher && update.Publisher == _settings.Launcher.Publisher &&
                         update == _content.CurrentUpdate &&
                         !ReferenceEquals(presentation.Value.Content, update.Content))
                     {
@@ -283,18 +283,21 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 })
                 .DisposeWith(disposables);
 
+            var publishers = _settings.LauncherChanged.Select(static value => value.Publisher).DistinctUntilChanged();
             selection.Current
-                .CombineLatest(_localization.LanguageChanged, static (game, language) =>
-                    (Game: game, Language: language.ToLowerInvariant()))
-                .DistinctUntilChangedBy(static request => (request.Game?.AppCode, request.Language))
+                .CombineLatest(_localization.LanguageChanged, publishers, static (game, language, publisher) =>
+                    (Game: game, Language: language.ToLowerInvariant(), Publisher: publisher))
+                .DistinctUntilChangedBy(static request => (request.Game?.AppCode, request.Language, request.Publisher))
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Select(request =>
                 {
+                    if (request.Publisher != _settings.Launcher.Publisher) return Signal.Empty<MainContent?>();
                     var appCode = request.Game?.AppCode ?? string.Empty;
-                    var gameChanged = requestedAppCode != appCode;
+                    var gameChanged = requestedAppCode != appCode || requestedPublisher != request.Publisher;
                     requestedGame = request.Game;
                     requestedAppCode = appCode;
                     requestedLanguage = request.Language;
+                    requestedPublisher = request.Publisher;
                     if (gameChanged)
                     {
                         // 选择变化时先切换身份，网络读取与控件入场并行。

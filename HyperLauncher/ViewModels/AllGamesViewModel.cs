@@ -100,7 +100,7 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
                     }
 
                     PreviewSelectedGame();
-                    return ObserveBackground(catalog, content, mediaCache, localization, artwork.OnNext);
+                    return ObserveBackground(catalog, content, mediaCache, localization, settings, artwork.OnNext);
                 })
                 .SwitchTo()
                 .Subscribe(
@@ -190,6 +190,7 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
         IContentService content,
         MediaFileCache mediaCache,
         ILocalizationService localization,
+        ISettingsService settings,
         Action<IReadOnlyList<GameImageEntry>> publishArtwork)
     {
         var images = catalog.Games
@@ -199,7 +200,9 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
                 .Distinct(StringComparer.Ordinal)
                 .ToArray())
             .DistinctUntilChangedBy(static codes => string.Join(',', codes), StringComparer.Ordinal)
-            .CombineLatest(localization.LanguageChanged, static (codes, language) => (codes, language))
+            .CombineLatest(localization.LanguageChanged,
+                settings.LauncherChanged.Select(static value => value.Publisher).DistinctUntilChanged(),
+                static (codes, language, publisher) => (codes, language, publisher))
             .Select(request => ObserveImageList(content, request.codes, request.language.ToLowerInvariant())
                 .StartWith((IReadOnlyList<GameImageEntry>)[])
                 .ObserveOn(AvaloniaScheduler.Instance))

@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Avalonia.Media.Imaging;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
@@ -38,14 +39,15 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         IAccountService account,
         IToastService toasts,
         IDialogPlatform platform,
-        BootstrapContext context)
+        LauncherRegion region)
         : base(dialogs, localization)
     {
         _account = account;
         _toasts = toasts;
         _platform = platform;
         _user = account.CurrentUser;
-        CanScan = context.Region == LauncherRegion.China;
+        CanScan = region == LauncherRegion.China;
+        AccountCentreUri = new(CanScan ? "https://user.hypergryph.com/" : "https://user.gryphline.com/");
 
         SignInWithPassword = ReactiveCommand.CreateFromTask(SignInWithPasswordAsync);
         RequestPhoneCode = ReactiveCommand.CreateFromTask(RequestPhoneCodeAsync);
@@ -63,7 +65,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<IAccountService>(),
             AppHost.GetForDesign<IToastService>(),
             NullDialogPlatform.Instance,
-            AppHost.GetForDesign<BootstrapContext>())
+            LauncherRegion.China)
     {
     }
 
@@ -75,7 +77,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public bool IsSignedOut => !IsSignedIn;
 
-    public string PasswordModeLabel => S["login.account_login"];
+    public string PasswordModeLabel => S[CanScan ? "login.account_login" : "login.email.login"];
 
     public string PhoneCodeModeLabel => S["login.phone_code_login"];
     public string ScanModeLabel => S["login.qr.scan_qr_login"];
@@ -84,18 +86,22 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         : Localization.Format("hyperlauncher.login.scan_help_apps", string.Join(" · ", _scanApps));
     public string RefreshScanLabel => S["hyperlauncher.login.scan_refresh"];
     public bool CanScan { get; }
+    public bool UsesEmail => !CanScan;
+    public int AccountMaxLength => UsesEmail ? 254 : 14;
 
-    public string PhoneLabel => S["login.phone.input_phone"];
+    public string PhoneLabel => S[UsesEmail ? "login.email.enter_email_address" : "login.phone.input_phone"];
 
-    public string PasswordLabel => S["login.account.input_password"];
+    public string PasswordLabel => S[UsesEmail ? "login.email.enter_password" : "login.account.input_password"];
 
     public string PhoneCodeLabel => S["login.phone.input_code"];
 
-    public string PasswordSignInLabel => S["login.account.login"];
+    public string PasswordSignInLabel => S[UsesEmail ? "login.email.login" : "login.account.login"];
 
     public string PhoneCodeSignInLabel => S["login.phone.login_regist"];
 
-    public string PrivacyNoteText => S["login.account.logging_here_not_affect_game_account_login"];
+    public string PrivacyNoteText => S[UsesEmail
+        ? "login.email.logging_here_not_affect_game_account_login"
+        : "login.account.logging_here_not_affect_game_account_login"];
 
     public string RequestCodeLabel => RemainingSeconds > 0
         ? $"{RemainingSeconds}{S["login.phone.seconds_later_resend"]}"
@@ -199,7 +205,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         }
     }
 
-    public bool CanSignInWithPassword => IsIdle && IsValidPhone(Phone) && !string.IsNullOrWhiteSpace(Password);
+    public bool CanSignInWithPassword => IsIdle && IsValidIdentifier(Phone) && !string.IsNullOrWhiteSpace(Password);
 
     public bool CanRequestPhoneCode => IsIdle && RemainingSeconds == 0 && IsValidPhone(Phone);
 
@@ -229,7 +235,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public string SignOutLabel => S["header.logout"];
 
-    public Uri AccountCentreUri { get; } = new("https://user.hypergryph.com/");
+    public Uri AccountCentreUri { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> SignInWithPassword { get; }
 
@@ -286,23 +292,23 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     private async Task SignInWithPasswordAsync()
     {
-        var phone = NormalizePhone(Phone);
-        if (!IsValidPhone(phone))
+        var identifier = UsesEmail ? Phone.Trim() : NormalizePhone(Phone);
+        if (!IsValidIdentifier(identifier))
         {
-            Error = S["login.phone.phone_error_format"];
+            Error = S[UsesEmail ? "login.email.incorrect_email_format" : "login.phone.phone_error_format"];
             return;
         }
 
         if (string.IsNullOrWhiteSpace(Password))
         {
-            Error = S["login.account.passwd_not_allowed_empty"];
+            Error = S[UsesEmail ? "login.email.password_required" : "login.account.passwd_not_allowed_empty"];
             return;
         }
 
         var password = Password;
         await RunAsync(
             "正在登录…",
-            (token, verify) => _account.SignInWithPasswordAsync(phone, password, verify, token),
+            (token, verify) => _account.SignInWithPasswordAsync(identifier, password, verify, token),
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
@@ -576,6 +582,10 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         var phone = NormalizePhone(value);
         return phone.Length == 11 && phone[0] == '1' && phone.All(char.IsAsciiDigit);
     }
+
+    private bool IsValidIdentifier(string value) => UsesEmail
+        ? MailAddress.TryCreate(value.Trim(), out var email) && email.Address == value.Trim()
+        : IsValidPhone(value);
 
     private static bool IsValidCode(string value)
     {

@@ -32,7 +32,7 @@ public interface IAccountService
         AccountSecurityVerifier? verify = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>使用手机号和密码登录。</summary>
+    /// <summary>使用当前发行方支持的账号标识和密码登录。</summary>
     Task<UserInfo> SignInWithPasswordAsync(
         string phone,
         string password,
@@ -119,4 +119,5 @@ public interface IContentService
         CancellationToken cancellationToken = default);
 }
 
-public readonly record struct ContentUpdate(string AppCode, string Language, MainContent? Content);
+public readonly record struct ContentUpdate(
+    string AppCode, string Language, MainContent? Content, LauncherRegion Publisher = LauncherRegion.China);

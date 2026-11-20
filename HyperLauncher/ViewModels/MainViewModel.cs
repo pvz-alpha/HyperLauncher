@@ -256,8 +256,10 @@ public class MainViewModel : ViewModelBase
             var update = _content.CurrentUpdate;
             if (_navigation.CurrentPage != AppPage.GameHome
                 || _selection.CurrentGame?.AppCode != update.AppCode
+                || _settings.Launcher.Publisher != update.Publisher
                 || !SafeLink.TryParse(update.Content?.UrlConfig?.PaymentUrl, out var uri)
-                || uri.Scheme != Uri.UriSchemeHttps || uri.IdnHost != "user.hypergryph.com"
+                || uri.Scheme != Uri.UriSchemeHttps
+                || uri.IdnHost != (update.Publisher == LauncherRegion.Global ? "user.gryphline.com" : "user.hypergryph.com")
                 || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
             {
                 return null;
@@ -330,13 +332,17 @@ public sealed class MediaLink : ReactiveObject
     {
         "BILIBILI" => "IconMediaBilibili",
         "CS" or "CS_GL" => "IconMediaCs",
+        "DISCORD" => "IconMediaDiscord",
         "DOUYIN" or "TIKTOK" => "IconMediaDouyin",
+        "FACEBOOK" => "IconMediaFacebook",
         "SKLAND" or "SKLAND_GL" => "IconMediaSkland",
         "SKLANDTOOL" => "IconMediaSklandTool",
         "TAPTAP" => "IconMediaTaptap",
         "WECHAT" => "IconMediaWechat",
         "WEIBO" => "IconMediaWeibo",
+        "X" => "IconMediaX",
         "XIAOHONGSHU" => "IconMediaXiaohongshu",
+        "YOUTUBE" => "IconMediaYouTube",
         _ => null,
     };
 

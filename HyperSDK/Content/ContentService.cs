@@ -4,6 +4,8 @@ using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Games;
+using HyperSDK.Models;
 
 namespace HyperSDK.Content;
 
@@ -16,6 +18,8 @@ public sealed class ContentService : IContentService, IDisposable
     private static readonly TimeSpan RevalidateThrottle = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PreloadFreshness = TimeSpan.FromMinutes(5);
     private readonly LauncherApiClient _api;
+    private readonly LauncherApiClient? _globalApi;
+    private readonly ISettingsService? _settings;
     private readonly StateSignal<MainContent?> _content = new(null);
     private readonly StateSignal<ContentUpdate> _updates = new(new("", "", null));
     private readonly ConcurrentDictionary<ContentKey, Lazy<Task<MainContent?>>> _inFlight = new();
@@ -25,13 +29,22 @@ public sealed class ContentService : IContentService, IDisposable
     private ContentKey _selected;
     private bool _disposed;
 
-    private readonly record struct ContentKey(string AppCode, string Language);
+    private readonly record struct ContentKey(string AppCode, string Language, LauncherRegion Publisher);
 
-    public ContentService(LauncherApiClient apiClient)
+    public ContentService(LauncherApiClient apiClient, ISettingsService? settings = null, LauncherApiClient? globalApi = null)
     {
         ArgumentNullException.ThrowIfNull(apiClient);
         _api = apiClient;
+        _globalApi = globalApi;
+        _settings = settings;
     }
+
+    private LauncherRegion Publisher => _globalApi is not null && _settings is not null
+        ? _settings.Launcher.Publisher
+        : _api.Options.Region;
+
+    private LauncherApiClient ApiFor(LauncherRegion publisher) =>
+        publisher == LauncherRegion.Global ? _globalApi ?? _api : _api;
 
     public IObservable<MainContent?> Content => _content.AsObservable();
 
@@ -45,7 +58,7 @@ public sealed class ContentService : IContentService, IDisposable
         string appCode, string language, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        var key = new ContentKey(appCode, language.ToLowerInvariant(), Publisher);
         lock (_publishLock)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -53,7 +66,7 @@ public sealed class ContentService : IContentService, IDisposable
             if (_selected != key)
             {
                 _selected = key;
-                _updates.OnNext(new(appCode, key.Language, null));
+                _updates.OnNext(new(appCode, key.Language, null, key.Publisher));
                 _content.OnNext(null);
             }
         }
@@ -73,7 +86,7 @@ public sealed class ContentService : IContentService, IDisposable
     public Task RefreshAsync(string appCode, string language, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        var key = new ContentKey(appCode, language.ToLowerInvariant(), Publisher);
         lock (_publishLock)
         {
             if (_disposed || _selected != key || appCode.Length == 0 || !ShouldRevalidate(key, RevalidateThrottle))
@@ -87,7 +100,7 @@ public sealed class ContentService : IContentService, IDisposable
         string appCode, string language, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(appCode)) return null;
-        var key = new ContentKey(appCode, language.ToLowerInvariant());
+        var key = new ContentKey(appCode, language.ToLowerInvariant(), Publisher);
         var cached = await ReadCacheAsync(key, cancellationToken).ConfigureAwait(false);
         if (cached is not null && !ShouldRevalidate(key, PreloadFreshness)) return cached;
         return await Fetch(key, preload: true).WaitAsync(cancellationToken).ConfigureAwait(false) ?? cached;
@@ -101,8 +114,12 @@ public sealed class ContentService : IContentService, IDisposable
     {
         try
         {
-            return await _api.GetGameImagesAsync(appCodes, language, cacheMode, cancellationToken)
-                .ConfigureAwait(false);
+            var publisher = Publisher;
+            var api = ApiFor(publisher);
+            var wireIds = appCodes.Select(code => KnownGames.PublisherAppCode(code, publisher)).OfType<string>().ToArray();
+            if (wireIds.Length == 0) return [];
+            var entries = await api.GetGameImagesAsync(wireIds, language, cacheMode, cancellationToken).ConfigureAwait(false);
+            return [.. entries.Select(entry => entry with { AppCode = KnownGames.ByAppCode(entry.AppCode)?.AppCode ?? entry.AppCode })];
         }
         catch (LauncherApiException ex)
         {
@@ -116,15 +133,18 @@ public sealed class ContentService : IContentService, IDisposable
         GameAccount? account = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(appCode) || !_api.IsSignedIn) return null;
+        var publisher = Publisher;
+        var api = ApiFor(publisher);
+        var wireCode = KnownGames.PublisherAppCode(appCode, publisher);
+        if (string.IsNullOrEmpty(wireCode) || !api.IsSignedIn) return null;
 
         try
         {
-            return await _api
+            return await api
                 .GetKanbanAsync(
                     new GetKanbanRequest
                     {
-                        GameAppCode = appCode,
+                        GameAppCode = wireCode,
                         Uid = account?.Uid,
                         RoleId = account?.RoleId,
                     },
@@ -146,11 +166,14 @@ public sealed class ContentService : IContentService, IDisposable
         string appCode,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(appCode) || !_api.IsSignedIn) return [];
+        var publisher = Publisher;
+        var api = ApiFor(publisher);
+        var wireCode = KnownGames.PublisherAppCode(appCode, publisher);
+        if (string.IsNullOrEmpty(wireCode) || !api.IsSignedIn) return [];
 
         try
         {
-            return await _api.GetGameAccountListAsync(appCode, cancellationToken).ConfigureAwait(false);
+            return await api.GetGameAccountListAsync(wireCode, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -167,11 +190,14 @@ public sealed class ContentService : IContentService, IDisposable
     public async Task<GetSurveyPotResponse?> LoadSurveyAsync(
         string appCode, long lastTime, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(appCode) || !_api.IsSignedIn) return null;
+        var publisher = Publisher;
+        var api = ApiFor(publisher);
+        var wireCode = KnownGames.PublisherAppCode(appCode, publisher);
+        if (string.IsNullOrEmpty(wireCode) || !api.IsSignedIn) return null;
 
         try
         {
-            return await _api.GetSurveyPotAsync(appCode, lastTime, cancellationToken).ConfigureAwait(false);
+            return await api.GetSurveyPotAsync(wireCode, lastTime, cancellationToken).ConfigureAwait(false);
         }
         catch (LauncherApiException ex)
         {
@@ -195,7 +221,9 @@ public sealed class ContentService : IContentService, IDisposable
     {
         try
         {
-            var cached = await _api.GetMainContentAsync(key.AppCode, key.Language, CacheMode.CacheOnly, cancellationToken)
+            var wireCode = KnownGames.PublisherAppCode(key.AppCode, key.Publisher);
+            if (wireCode is null) return null;
+            var cached = await ApiFor(key.Publisher).GetMainContentAsync(wireCode, key.Language, CacheMode.CacheOnly, cancellationToken)
                 .ConfigureAwait(false);
             return cached.FromCache ? cached : null;
         }
@@ -220,11 +248,12 @@ public sealed class ContentService : IContentService, IDisposable
 
         try
         {
-            var fetch = preload
-                ? _api.PreloadMainContentAsync(key.AppCode, key.Language)
-                : _api.GetMainContentAsync(key.AppCode, key.Language, CacheMode.Refresh);
-            var content = await fetch
-                .ConfigureAwait(false);
+            var wireCode = KnownGames.PublisherAppCode(key.AppCode, key.Publisher);
+            if (wireCode is null) return null;
+            var api = ApiFor(key.Publisher);
+            var content = await (preload
+                ? api.PreloadMainContentAsync(wireCode, key.Language)
+                : api.GetMainContentAsync(wireCode, key.Language, CacheMode.Refresh)).ConfigureAwait(false);
             Publish(key, content);
             return content;
         }
@@ -244,12 +273,13 @@ public sealed class ContentService : IContentService, IDisposable
 
     private void Publish(ContentKey key, MainContent content)
     {
+        if (key.Publisher != Publisher) return;
         lock (_publishLock)
         {
             if (_disposed || _selected != key) return;
             if (content.FromCache && _updates.Value.Content is not null) return;
 
-            _updates.OnNext(new(key.AppCode, key.Language, content));
+            _updates.OnNext(new(key.AppCode, key.Language, content, key.Publisher));
             _content.OnNext(content);
         }
     }

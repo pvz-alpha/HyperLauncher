@@ -156,21 +156,21 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             .ConfigureAwait(false)
             ?? throw new ChannelSwitchException("The installed game could not be identified.");
 
-        if (!string.Equals(detected.Config?.AppCode, knownGame.AppCode, StringComparison.OrdinalIgnoreCase))
+        if (detected.Config is not { } config || KnownGames.ByAppCode(config.AppCode) != knownGame)
             throw new ChannelSwitchException("The installed game app code is not supported.");
 
-        var current = GameChannel.Find(detected.Config?.Channel, detected.Config?.SubChannel)
-                      ?? GameChannel.CreateDetected(detected.Config?.Channel, detected.Config?.SubChannel);
+        var current = GameChannel.Find(config.Channel, config.SubChannel)
+                      ?? GameChannel.CreateDetected(config.Channel, config.SubChannel);
         ReportPlanStep(appCode, 1);
-        var supportedTarget = GameChannel.Supported.FirstOrDefault(channel => channel == target ||
+        var supportedTarget = GameChannel.ForPublisher(appCode, target.Region).FirstOrDefault(channel => channel == target ||
             (string.Equals(channel.Id, target.Id, StringComparison.Ordinal) &&
              string.Equals(channel.LauncherAppCode, target.LauncherAppCode, StringComparison.OrdinalIgnoreCase))) ?? throw new ChannelSwitchException("The requested channel is not supported by this launcher.");
         if (string.Equals(current.Id, supportedTarget.Id, StringComparison.Ordinal))
             throw new ChannelSwitchException("The game is already using this channel.");
 
         ReportPlanStep(appCode, 2);
-        var currentResolver = CreateResolver(current, knownGame.AppCode, appCode);
-        var targetResolver = CreateResolver(supportedTarget, knownGame.AppCode, appCode);
+        var currentResolver = CreateResolver(current, appCode);
+        var targetResolver = CreateResolver(supportedTarget, appCode);
 
         var currentVersion = await currentResolver.GetLatestAsync(appCode, cancellationToken)
             .ConfigureAwait(false)
@@ -178,6 +178,10 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         var targetVersion = await targetResolver.GetLatestAsync(appCode, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new ChannelSwitchException("The target channel version could not be retrieved.");
+
+        // 跨发行版时，只有源版本与清单匹配才能安全复用共同文件。
+        if (current.Region != supportedTarget.Region && currentVersion.Version != config.Version)
+            throw new PublisherSourceVersionException();
 
         ReportPlanStep(appCode, 3);
         var currentManifest = await currentResolver.GetManifestAsync(currentVersion, cancellationToken)
@@ -215,6 +219,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
             TargetVersion = targetVersion,
             CurrentManifest = currentManifest,
             TargetManifest = targetManifest,
+            SourceConfig = config,
             Update = update,
             Differences = [.. update.Files
                 .Where(file => file.Action != FileAction.Skip)
@@ -253,6 +258,8 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         {
             if (!DurableFile.DirectoryExists(plan.InstallRoot))
                 throw new ChannelSwitchException($"The installed directory no longer exists: '{plan.InstallRoot}'.");
+            if (!string.Equals(ResolveRoot(plan.AppCode), plan.InstallRoot, StringComparison.OrdinalIgnoreCase))
+                throw new ChannelSwitchException("The active installation changed after the switch was planned.");
 
             using var linked = LinkOperationToken(plan.AppCode, cancellationToken);
             using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(plan.InstallRoot));
@@ -275,6 +282,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                     RemoveObsoleteFiles = true,
                     Branch = plan.Target.Id,
                     PrecomputedPlan = plan.Update,
+                    ExpectedSourceConfig = plan.SourceConfig,
                 },
                 new CompositeInstallProgress(progress,
                     new InstallProgressForwarder(this, plan.AppCode, null)),
@@ -422,9 +430,9 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         return Task.CompletedTask;
     }
 
-    private LiveGameContentResolver CreateResolver(GameChannel channel, string appCode, string launcherAppCode)
+    private LiveGameContentResolver CreateResolver(GameChannel channel, string appCode)
     {
-        var options = LauncherApiOptions.Default with
+        var options = LauncherApiOptions.ForRegion(channel.Region) with
         {
             Channel = channel.Channel,
             SubChannel = channel.SubChannel,
@@ -433,9 +441,11 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
         {
             AppCode = channel.LauncherAppCode,
             SubChannel = channel.LauncherSubChannel,
+            Region = channel.Region,
         };
         var resolver = new LiveGameContentResolver(_http, options: options, bootstrap: bootstrap);
-        resolver.MapAppCode(appCode, launcherAppCode);
+        resolver.MapAppCode(appCode, KnownGames.PublisherAppCode(appCode, channel.Region)
+            ?? throw new ChannelSwitchException("The game is unavailable from this publisher."));
         return resolver;
     }
 

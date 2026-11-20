@@ -8,6 +8,8 @@ public sealed record LauncherSettings
 
     public string Language { get; init; } = "zh-CN";
 
+    public LauncherRegion Publisher { get; init; } = LauncherRegion.China;
+
     public string? InstallRoot { get; init; }
 
     public string? LastGameAppCode { get; init; }

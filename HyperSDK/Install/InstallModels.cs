@@ -137,6 +137,7 @@ public sealed record InstallRequest
 
 public sealed record UpdateRequest
 {
+    internal Games.GameConfigIni? ExpectedSourceConfig { get; init; }
     public required string InstallRoot { get; init; }
 
     public required GameManifest TargetManifest { get; init; }

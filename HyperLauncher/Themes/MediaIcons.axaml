@@ -74,4 +74,31 @@
     </DrawingGroup>
   </DrawingImage>
 
+  <DrawingImage x:Key="IconMediaX">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="{StaticResource MediaIconViewport}" />
+      <GeometryDrawing Brush="White" Geometry="F1 M19.745 7.543h2.53l-5.528 6.317 6.503 8.597h-5.092l-3.988-5.214-4.563 5.214H7.076l5.912-6.757L6.75 7.543h5.22l3.605 4.766 4.17-4.766Zm-.888 13.4h1.402l-9.05-11.965H9.705l9.152 11.965Z" />
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="IconMediaFacebook">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="{StaticResource MediaIconViewport}" />
+      <GeometryDrawing Brush="White" Geometry="F1 M24 15.055a9 9 0 1 0-10.407 8.89v-6.289H11.31v-2.602h2.284v-1.982c0-2.256 1.344-3.502 3.4-3.502.984 0 2.014.176 2.014.176v2.214h-1.134c-1.118 0-1.466.694-1.466 1.406v1.69h2.496l-.4 2.6h-2.096v6.29C20.709 23.27 24 19.546 24 15.055Z" />
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="IconMediaYouTube">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="{StaticResource MediaIconViewport}" />
+      <GeometryDrawing Brush="White" Geometry="F1 M24.343 10.29a2.45 2.45 0 0 0-1.724-1.735c-1.521-.41-7.619-.41-7.619-.41s-6.098 0-7.619.41a2.45 2.45 0 0 0-1.724 1.735c-.407 1.53-.407 4.724-.407 4.724s0 3.193.407 4.724a2.414 2.414 0 0 0 1.724 1.707c1.521.41 7.619.41 7.619.41s6.098 0 7.619-.41a2.414 2.414 0 0 0 1.724-1.707c.407-1.53.407-4.724.407-4.724s0-3.194-.407-4.724Zm-11.337 7.623v-5.799l5.096 2.9-5.096 2.9Z" />
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="IconMediaDiscord">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="{StaticResource MediaIconViewport}" />
+      <GeometryDrawing Brush="White" Geometry="F1 M21.261 9.301a.046.046 0 0 0-.023-.021 14.848 14.848 0 0 0-3.664-1.136.055.055 0 0 0-.059.028c-.168.304-.32.617-.456.936a13.71 13.71 0 0 0-4.115 0 9.468 9.468 0 0 0-.464-.936.057.057 0 0 0-.058-.028c-1.266.218-2.497.6-3.664 1.136a.052.052 0 0 0-.024.02C6.4 12.785 5.76 16.184 6.074 19.541a.062.062 0 0 0 .024.043 14.93 14.93 0 0 0 4.494 2.27.058.058 0 0 0 .064-.02c.347-.472.654-.972.92-1.495a.056.056 0 0 0 .001-.047.055.055 0 0 0-.033-.032 9.834 9.834 0 0 1-1.404-.67.058.058 0 0 1-.006-.095 7.72 7.72 0 0 0 .279-.219.056.056 0 0 1 .058-.007c2.946 1.344 6.135 1.344 9.046 0a.056.056 0 0 1 .059.007c.091.075.185.148.28.219a.057.057 0 0 1 .014.076.058.058 0 0 1-.02.02 9.227 9.227 0 0 1-1.404.668.056.056 0 0 0-.02.013.056.056 0 0 0-.017.044c0 .008.003.016.006.023.27.52.577 1.02.919 1.494a.057.057 0 0 0 .063.021 14.88 14.88 0 0 0 4.502-2.27.058.058 0 0 0 .023-.042c.376-3.88-.628-7.252-2.66-10.24Zm-9.246 8.196c-.887 0-1.618-.814-1.618-1.813 0-1 .717-1.814 1.618-1.814.908 0 1.632.821 1.618 1.814 0 1-.717 1.813-1.618 1.813Zm5.981 0c-.887 0-1.618-.814-1.618-1.813 0-1 .717-1.814 1.618-1.814.908 0 1.632.821 1.618 1.814 0 1-.71 1.813-1.618 1.813Z" />
+    </DrawingGroup>
+  </DrawingImage>
 </ResourceDictionary>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using HyperSDK.Abstractions;
+using HyperSDK.Models;
 
 namespace HyperSDK.Session;
 
@@ -157,6 +158,8 @@ public sealed class TokenStore : ITokenStore
                 "HyperLauncher")
             : context.DataDirectory;
 
-        return Path.Combine(directory, DefaultFileName);
+        return Path.Combine(directory, context.Region == LauncherRegion.Global
+            ? "session.gryphline.bin"
+            : DefaultFileName);
     }
 }
