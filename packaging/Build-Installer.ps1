@@ -19,6 +19,19 @@ if (-not $IsccPath) {
             }
         }
     }
+    if (-not $IsccPath) {
+        $uninstallKey = 'Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 7_is1'
+        foreach ($key in "HKCU:\Software\$uninstallKey", "HKLM:\Software\$uninstallKey", "HKLM:\Software\WOW6432Node\$uninstallKey") {
+            $directory = Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation -ErrorAction SilentlyContinue
+            if ([string]::IsNullOrWhiteSpace($directory)) { continue }
+
+            $candidate = Join-Path $directory 'ISCC.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $IsccPath = $candidate
+                break
+            }
+        }
+    }
 }
 
 if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {

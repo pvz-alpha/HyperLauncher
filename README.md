@@ -161,7 +161,7 @@ pwsh -File .\packaging\Build-Installer.ps1
 ```
 
 脚本发布 Windows x64 Native AOT GUI，再生成 `artifacts\installer\HyperLauncher-<版本>-win-x64-setup.exe` 并打印 SHA-256。
-默认使用项目版本。可传入 `-Version 1.2.0` 同时指定程序版号和安装包版号，或用 `-IsccPath` 指定 `ISCC.exe` 路径。
+默认使用项目版本。可传入 `-Version 1.2.0` 同时指定程序版号和安装包版号。脚本会从 PATH、默认安装目录和注册表查找 Inno Setup 7，也可用 `-IsccPath 'D:\Program Files\Inno Setup 7\ISCC.exe'` 显式指定编译器。
 
 安装需要管理员权限，默认路径为 `Program Files\HyperLauncher`，可在向导内修改。安装包创建开始菜单入口和可选桌面图标，
 包含 FFmpeg 原生库及第三方许可。卸载只清理由安装包部署的文件和快捷方式，保留用户设置与已下载游戏。

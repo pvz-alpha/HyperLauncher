@@ -22,7 +22,6 @@ public class MainViewModel : ViewModelBase
 
     private readonly ObservableAsPropertyHelper<AppPage> _currentPage;
     private readonly ObservableAsPropertyHelper<Game?> _currentGame;
-    private readonly ObservableAsPropertyHelper<UserInfo?> _user;
     private readonly ObservableAsPropertyHelper<ChromeStrings> _strings;
 
     private bool _isImmersion;
@@ -57,17 +56,16 @@ public class MainViewModel : ViewModelBase
             .ObserveOn(AvaloniaScheduler.Instance)
             .ToProperty(this, nameof(CurrentGame), selection.CurrentGame);
 
-        _user = account.User
+        var initialStrings = ChromeStrings.From(localization);
+        var chromeStrings = localization.LanguageChanged
+            .Select(_ => ChromeStrings.From(localization));
+        _strings = chromeStrings
             .ObserveOn(AvaloniaScheduler.Instance)
-            .ToProperty(this, nameof(User));
-
-        _strings = localization.LanguageChanged
-            .Select(_ => ChromeStrings.From(localization))
-            .ObserveOn(AvaloniaScheduler.Instance)
-            .ToProperty(this, nameof(Strings), ChromeStrings.From(localization));
+            .ToProperty(this, nameof(Strings), initialStrings);
+        AccountCaption = initialStrings.SignIn;
 
         ShowAccount = ReactiveCommand.Create(() =>
-            _dialogs.Show(User is null ? AppDialog.Login : AppDialog.PersonalCenter));
+            _dialogs.Show(account.CurrentUser?.IsSignedIn == true ? AppDialog.PersonalCenter : AppDialog.Login));
 
         OpenTopUp = ReactiveCommand.CreateFromTask(async () =>
         {
@@ -94,6 +92,42 @@ public class MainViewModel : ViewModelBase
 
         this.WhenActivated(disposables =>
         {
+            if (ShowAccountEntry)
+            {
+                Signal.Merge(
+                        account.User.Select(_ => RxVoid.Default),
+                        selection.Current.Select(_ => RxVoid.Default),
+                        settings.LauncherChanged.Select(s => s.Publisher).DistinctUntilChanged().Select(_ => RxVoid.Default))
+                    .StartWith(RxVoid.Default)
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .Select(_ => ReadAccountContext())
+                    .DistinctUntilChangedBy(context =>
+                        (context.Game?.AppCode, context.User?.UserId, context.User?.Token, context.Publisher))
+                    .Select(context =>
+                        (context.User is { IsSignedIn: true, Token.Length: > 0 } && context.Game is { } game
+                            ? Signal.FromAsync(token => LoadAccountUidAsync(content, game, token)).StartWith((string?)null)
+                            : Signal.Emit<string?>(null))
+                        .Select(uid => (Context: context, Uid: uid)))
+                    .SwitchTo()
+                    .CombineLatest(chromeStrings.StartWith(ChromeStrings.From(localization)),
+                        static (role, strings) => (role.Context, role.Uid, Strings: strings))
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .Subscribe(update =>
+                    {
+                        // 换游戏、发行方或会话后，已排入界面队列的旧角色也不能覆盖当前账号栏。
+                        var current = ReadAccountContext();
+                        if (update.Context.Publisher != current.Publisher ||
+                            update.Context.Game?.AppCode != current.Game?.AppCode ||
+                            update.Context.User?.UserId != current.User?.UserId ||
+                            update.Context.User?.Token != current.User?.Token)
+                            return;
+
+                        AccountCaption = current.User?.IsSignedIn == true
+                            ? update.Uid ?? update.Strings.PersonalCenter
+                            : update.Strings.SignIn;
+                    })
+                    .DisposeWith(disposables);
+            }
 
             // 本次主页的切换覆盖偏好，到另一游戏或页面时重新采用设置值。
             Signal.Merge(
@@ -133,7 +167,11 @@ public class MainViewModel : ViewModelBase
                     selection.Current.Select(_ => RxVoid.Default),
                     navigation.Current.Select(_ => RxVoid.Default))
                 .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(_ => this.RaisePropertyChanged(nameof(HasTopUp)))
+                .Subscribe(_ =>
+                {
+                    this.RaisePropertyChanged(nameof(HasTopUp));
+                    this.RaisePropertyChanged(nameof(HasAccountActions));
+                })
                 .DisposeWith(disposables);
 
             Signal.Merge(
@@ -148,15 +186,22 @@ public class MainViewModel : ViewModelBase
                 .Subscribe(static ex => Trace.WriteLine($"[shell] command failed: {ex}"))
                 .DisposeWith(disposables);
         });
+
+        (Game? Game, UserInfo? User, LauncherRegion Publisher) ReadAccountContext() =>
+            (selection.CurrentGame, account.CurrentUser, settings.Launcher.Publisher);
     }
 
     public AppPage CurrentPage => _currentPage.Value;
 
     public Game? CurrentGame => _currentGame.Value;
 
-    public UserInfo? User => _user.Value;
-
     public ChromeStrings Strings => _strings.Value;
+
+    public string AccountCaption
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
 
     public ObservableCollection<MediaLink> MediaLinks { get; } = [];
 
@@ -179,6 +224,8 @@ public class MainViewModel : ViewModelBase
     public ReactiveCommand<RxVoid, RxVoid> OpenTopUp { get; }
 
     public bool HasTopUp => TopUpDestination is not null;
+
+    public bool HasAccountActions => ShowAccountEntry || HasTopUp;
 
     public ReactiveCommand<RxVoid, RxVoid> ShowMessageCenter { get; }
 
@@ -249,6 +296,26 @@ public class MainViewModel : ViewModelBase
 
     private static void LaunchBrowser(string? url) => SafeLink.Open(url);
 
+    private static async Task<string?> LoadAccountUidAsync(
+        IContentService content, Game game, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (character, _) = await CharacterLookup.LoadDefaultAsync(content, game, cancellationToken)
+                .ConfigureAwait(false);
+            return character?.Uid;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[header] character lookup failed ({ex.GetType().Name}).");
+            return null;
+        }
+    }
+
     private Uri? TopUpDestination
     {
         get
@@ -273,6 +340,7 @@ public class MainViewModel : ViewModelBase
 /// <summary>窗口标题栏需要随语言切换刷新的文本快照。</summary>
 public sealed record ChromeStrings(
     string SignIn,
+    string PersonalCenter,
     string TopUp,
     string MessageCenter,
     string Settings,
@@ -291,6 +359,7 @@ public sealed record ChromeStrings(
 {
     public static ChromeStrings From(ILocalizationService l) => new(
         l["header.login"],
+        l["header.userCenter"],
         l["header.topup_center"],
         l["header.message_center"],
         l["header.settings"],

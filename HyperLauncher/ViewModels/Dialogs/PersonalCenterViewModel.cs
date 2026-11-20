@@ -2,17 +2,9 @@ using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
-using HyperSDK.Api;
 using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels.Dialogs;
-
-public sealed record BoundCharacter(string GameName, string Nickname, string Uid, string Server)
-{
-    public bool HasServer => !string.IsNullOrWhiteSpace(Server);
-
-    public string Monogram => string.IsNullOrWhiteSpace(Nickname) ? "?" : Nickname[..1].ToUpperInvariant();
-}
 
 /// <summary>当前账号与所选游戏关联角色的对话框状态。</summary>
 public sealed class PersonalCenterViewModel : DialogViewModelBase
@@ -196,31 +188,22 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         var load = new CancellationTokenSource();
         _characterLoad = load;
         SetCharacterState(new CharacterLoadState.Loading());
-        _ = LoadCharacterAsync(game!, appCode, generation, load.Token);
+        _ = LoadCharacterAsync(game!, generation, load.Token);
     }
 
     private async Task LoadCharacterAsync(
         Game game,
-        string appCode,
         int generation,
         CancellationToken cancellationToken)
     {
         CharacterLoadState state;
         try
         {
-            var dashboardTask = _content.LoadDashboardAsync(
-                appCode,
-                account: null,
-                cancellationToken: cancellationToken);
-            var accountsTask = _content.LoadGameAccountsAsync(appCode, cancellationToken);
-            await Task.WhenAll(dashboardTask, accountsTask).ConfigureAwait(false);
-
-            var dashboard = await dashboardTask.ConfigureAwait(false);
-            var accounts = await accountsTask.ConfigureAwait(false);
-            var character = BuildDefaultCharacter(game, dashboard, accounts ?? []);
+            var (character, requestFailed) = await CharacterLookup.LoadDefaultAsync(_content, game, cancellationToken)
+                .ConfigureAwait(false);
             state = character is not null
                 ? new CharacterLoadState.Loaded(character)
-                : dashboard is null || accounts is null
+                : requestFailed
                     ? new CharacterLoadState.Failed()
                     : new CharacterLoadState.Empty();
         }
@@ -264,65 +247,6 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         load.Cancel();
         load.Dispose();
     }
-
-    private static BoundCharacter? BuildDefaultCharacter(
-        Game game,
-        GetKanbanResponse? dashboard,
-        IReadOnlyList<GameAccount> accounts)
-    {
-        string? uid = null;
-        string? roleId = null;
-        string? nickname = null;
-
-        if (dashboard?.BeyondKanban is { } beyond)
-        {
-            uid = beyond.Uid;
-            roleId = beyond.RoleId;
-            nickname = beyond.Nickname;
-        }
-        else if (dashboard?.ArkKanban is { } arknights)
-        {
-            uid = arknights.Uid;
-            roleId = arknights.RoleId;
-            nickname = arknights.Nickname;
-        }
-
-        var account = FindAccount(accounts, uid, roleId);
-        if (account is null && string.IsNullOrWhiteSpace(uid) && accounts.Count > 0)
-            account = accounts[0];
-        uid = FirstNonEmpty(uid, account?.Uid);
-        nickname = FirstNonEmpty(nickname, account?.Nickname, uid);
-        if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(nickname)) return null;
-
-        return new BoundCharacter(
-            GameName(game),
-            nickname,
-            uid,
-            account?.ServerName ?? string.Empty);
-    }
-
-    private static GameAccount? FindAccount(
-        IReadOnlyList<GameAccount> accounts,
-        string? uid,
-        string? roleId)
-    {
-        if (string.IsNullOrWhiteSpace(uid) && string.IsNullOrWhiteSpace(roleId)) return null;
-
-        return accounts.FirstOrDefault(account =>
-                   !string.IsNullOrWhiteSpace(uid) &&
-                   string.Equals(account.Uid, uid, StringComparison.Ordinal) &&
-                   (string.IsNullOrWhiteSpace(roleId) ||
-                    string.Equals(account.RoleId, roleId, StringComparison.Ordinal)))
-               ?? accounts.FirstOrDefault(account =>
-                   !string.IsNullOrWhiteSpace(uid) &&
-                   string.Equals(account.Uid, uid, StringComparison.Ordinal));
-    }
-
-    private static string GameName(Game game) =>
-        FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode) ?? string.Empty;
-
-    private static string? FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
     private async Task CopyCharacterUidAsync()
     {

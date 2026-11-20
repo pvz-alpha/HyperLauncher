@@ -6,6 +6,8 @@
   <Styles.Resources>
 
     <ControlTheme x:Key="{x:Type ctl:PrimaryActionButton}" TargetType="ctl:PrimaryActionButton">
+      <!-- 模板控件默认裁剪到自身边界，胶囊外的阴影需要越过这层边界。 -->
+      <Setter Property="ClipToBounds" Value="False" />
       <Setter Property="MainButtonWidth" Value="{DynamicResource HlMainButtonDefaultWidth}" />
       <Setter Property="MenuSize" Value="{DynamicResource HlMainButtonMenuSize}" />
       <Setter Property="HorizontalAlignment" Value="Right" />
@@ -27,32 +29,49 @@
                        TextTrimming="CharacterEllipsis"
                        Margin="0,0,0,6" />
 
-            <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Right">
+            <Panel Grid.Row="1" HorizontalAlignment="Right">
 
-              <ctl:ActionPillButton x:Name="PART_Pill"
-                                    Grid.Column="0"
-                                    MinWidth="{TemplateBinding PillMinWidth}"
-                                    State="{TemplateBinding State}"
-                                    Label="{TemplateBinding Label}"
-                                    Ratio="{TemplateBinding Ratio}"
-                                    IsMotionReduced="{TemplateBinding IsMotionReduced}"
-                                    Command="{TemplateBinding Command}"
-                                    CommandParameter="{TemplateBinding CommandParameter}"
-                                    HorizontalAlignment="Stretch"
-                                    AutomationProperties.Name="{TemplateBinding Label}" />
+              <!-- 官方将投影施加在整个胶囊上，包括右侧菜单。 -->
+              <Border Background="{Binding #PART_Pill.Background}"
+                      CornerRadius="{DynamicResource HlCornerRadiusPillLarge}"
+                      IsHitTestVisible="False">
+                <Border.Effect>
+                  <!-- Web 0.2.15 的 10px 模糊对应 σ=5；Skia 将 Avalonia 的 15.6 换算为约 5。 -->
+                  <DropShadowEffect OffsetX="0" OffsetY="3" BlurRadius="15.6" Color="#8C000000" />
+                </Border.Effect>
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.2" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
 
-              <ctl:ActionMenuButton x:Name="PART_Menu"
-                                    Grid.Column="1"
-                                    Margin="8,0,0,0"
-                                    Width="{TemplateBinding MenuSize}"
-                                    Height="{TemplateBinding MenuSize}"
-                                    Items="{TemplateBinding MenuItems}"
-                                    IsMotionReduced="{TemplateBinding IsMotionReduced}"
-                                    IsVisible="{TemplateBinding IsMenuVisible}"
-                                    ToolTip.Tip="{TemplateBinding MenuTooltip}"
-                                    AutomationProperties.Name="{TemplateBinding MenuTooltip}" />
+              <Grid ColumnDefinitions="Auto,Auto">
+                <ctl:ActionPillButton x:Name="PART_Pill"
+                                      Grid.Column="0"
+                                      MinWidth="{TemplateBinding PillMinWidth}"
+                                      State="{TemplateBinding State}"
+                                      Label="{TemplateBinding Label}"
+                                      Ratio="{TemplateBinding Ratio}"
+                                      IsMotionReduced="{TemplateBinding IsMotionReduced}"
+                                      Command="{TemplateBinding Command}"
+                                      CommandParameter="{TemplateBinding CommandParameter}"
+                                      HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="{TemplateBinding Label}" />
 
-            </Grid>
+                <ctl:ActionMenuButton x:Name="PART_Menu"
+                                      Grid.Column="1"
+                                      Margin="16,0,4,0"
+                                      Width="{TemplateBinding MenuSize}"
+                                      Height="{TemplateBinding MenuSize}"
+                                      Items="{TemplateBinding MenuItems}"
+                                      IsMotionReduced="{TemplateBinding IsMotionReduced}"
+                                      IsVisible="{TemplateBinding IsMenuVisible}"
+                                      ToolTip.Tip="{TemplateBinding MenuTooltip}"
+                                      AutomationProperties.Name="{TemplateBinding MenuTooltip}" />
+              </Grid>
+
+            </Panel>
           </Grid>
         </ControlTemplate>
       </Setter>
@@ -89,22 +108,14 @@
       <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
       <Setter Property="FontSize" Value="{DynamicResource HlFontSizeActionLabel}" />
       <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Background" Value="{Binding $self.AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <ControlTemplate TargetType="ctl:ActionPillButton">
-          <!-- 背景按主题色模板绑定；悬停/按下/禁用外观由带伪类的样式覆盖（优先级高于模板绑定）。 -->
-          <Border x:Name="PART_Root"
-                  Background="{TemplateBinding AccentBrush}"
-                  CornerRadius="{TemplateBinding CornerRadius}"
-                  BoxShadow="0 3 10 0 #8C000000">
-            <Border.Transitions>
-              <Transitions>
-                <BrushTransition Property="Background" Duration="0:0:0.2" />
-              </Transitions>
-            </Border.Transitions>
+          <Border Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
             <Grid ColumnDefinitions="Auto,*" Margin="{TemplateBinding Padding}">
               <Panel x:Name="PART_IconHost"
                      Width="26"
@@ -229,20 +240,18 @@
       </Style>
 
       <!-- 背景：主题色 → 悬停色 → 按下色；禁用外观只换灰色，点击是否生效仍由命令决定。 -->
-      <Style Selector="^:pointerover /template/ Border#PART_Root">
-        <Setter Property="Background" Value="{Binding $parent[ctl:ActionPillButton].AccentHoverBrush}" />
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{Binding $self.AccentHoverBrush}" />
       </Style>
-      <Style Selector="^:pressed /template/ Border#PART_Root">
-        <Setter Property="Background" Value="{Binding $parent[ctl:ActionPillButton].AccentPressedBrush}" />
-      </Style>
-      <Style Selector="^:disabled-look /template/ Border#PART_Root">
-        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
-      </Style>
-      <Style Selector="^:disabled-look:pointerover /template/ Border#PART_Root">
-        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledHoverBrush}" />
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{Binding $self.AccentPressedBrush}" />
       </Style>
       <Style Selector="^:disabled-look">
+        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
         <Setter Property="Cursor" Value="No" />
+      </Style>
+      <Style Selector="^:disabled-look:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HlAccentDisabledHoverBrush}" />
       </Style>
       <Style Selector="^:disabled">
         <Setter Property="Cursor" Value="Arrow" />
@@ -311,18 +320,14 @@
       <Setter Property="Width" Value="{DynamicResource HlMainButtonMenuSize}" />
       <Setter Property="Height" Value="{DynamicResource HlMainButtonMenuSize}" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="Background" Value="{DynamicResource HlPaneBrush}" />
+      <Setter Property="Background" Value="#C718171A" />
       <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
-      <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
       <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillLarge}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <ControlTemplate TargetType="ctl:ActionMenuButton">
           <Border x:Name="PART_Root"
                   Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{TemplateBinding CornerRadius}"
                   ClipToBounds="True">
             <Panel>

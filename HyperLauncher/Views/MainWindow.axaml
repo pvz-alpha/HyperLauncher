@@ -28,6 +28,72 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
+    <Window.Resources>
+        <ControlTheme x:Key="HeaderButtonTheme" TargetType="Button">
+            <Setter Property="MinWidth" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="CornerRadius" Value="100"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="ClipToBounds" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="ToolTip.Placement" Value="Bottom"/>
+            <Setter Property="ToolTip.ShouldUseOverlayLayer" Value="True"/>
+            <Setter Property="ToolTip.VerticalOffset" Value="-4"/>
+            <Setter Property="ToolTip.ShowDelay" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="HeaderSurface"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            BorderBrush="#1AFFFFFF"
+                            BorderThickness="1">
+                        <Border.Effect>
+                            <!-- Web 0.2.15 使用 6px 模糊；Avalonia 的 8.66 对应同一标准差。 -->
+                            <DropShadowEffect OffsetX="0" OffsetY="2" BlurRadius="8.66" Color="#8C000000"/>
+                        </Border.Effect>
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Padding="{TemplateBinding Padding}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#HeaderSurface">
+                <Setter Property="Background" Value="#F43C3B3E"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="HeaderTipTheme" TargetType="ToolTip">
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <!-- 为阴影留出浮窗空间；上方留白由偏移抵消，正文与按钮仍相隔 12px。 -->
+                    <Panel Margin="12,8,12,14">
+                        <Border Width="12" Height="12" Margin="0,3.2,0,0"
+                                HorizontalAlignment="Center" VerticalAlignment="Top"
+                                Background="#EFEFEF" CornerRadius="3"
+                                RenderTransform="rotate(45deg)"/>
+                        <Border Margin="0,8,0,0" Padding="12"
+                                Background="#EFEFEF" CornerRadius="8">
+                            <Border.Effect>
+                                <!-- Web 0.2.15 的 8px 模糊对应标准差 4。 -->
+                                <DropShadowEffect OffsetX="0" OffsetY="2" BlurRadius="12.12" Color="#40000000"/>
+                            </Border.Effect>
+                            <TextBlock Text="{TemplateBinding Content}"
+                                       Foreground="#18171A" FontSize="13" LineHeight="18"/>
+                        </Border>
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </Window.Resources>
+
     <Border Margin="16"
             Padding="12,13"
             CornerRadius="{StaticResource HlCornerRadiusWindow}"
@@ -58,107 +124,145 @@
                 </Panel>
 
                 <StackPanel Orientation="Horizontal"
-                            Spacing="8"
-                            Margin="0,16,20,0"
+                            Margin="0,14,16,0"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Top">
-                    <Button Classes="caption"
-                            Command="{Binding ShowAccount}"
-                            IsVisible="{Binding ShowAccountEntry}"
-                            ToolTip.Tip="{Binding Strings.SignIn}"
-                            Content="&#xE77B;"/>
-                    <Button Classes="caption"
-                            Command="{Binding OpenTopUp}"
-                            IsVisible="{Binding HasTopUp}"
-                            ToolTip.Tip="{Binding Strings.TopUp}"
-                            AutomationProperties.Name="{Binding Strings.TopUp}">
-                        <Image Width="20" Height="20" Source="{DynamicResource IconArtHeaderTopupCard}"/>
-                    </Button>
-                    <Panel IsVisible="{Binding HasMicrocodeNotice}">
-                        <Button Name="MessageCenterButton"
-                                Classes="caption"
-                                Command="{Binding ShowMessageCenter}"
-                                AutomationProperties.Name="{Binding Strings.MessageCenter}"
-                                ToolTip.Tip="{Binding Strings.MessageCenter}">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="{StaticResource IconHeaderNoticeBell}" Fill="White"/>
-                            </Canvas>
+                    <StackPanel Orientation="Horizontal" Spacing="16" IsVisible="{Binding HasAccountActions}">
+                        <Button Name="AccountButton"
+                                Theme="{StaticResource HeaderButtonTheme}" Padding="12,0"
+                                Command="{Binding ShowAccount}"
+                                IsVisible="{Binding ShowAccountEntry}"
+                                AutomationProperties.Name="{Binding AccountCaption}">
+                            <ToolTip.Tip>
+                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding AccountCaption}"/>
+                            </ToolTip.Tip>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderAccount}"/>
+                                <TextBlock Text="{Binding AccountCaption}"
+                                           FontSize="13" LineHeight="18" VerticalAlignment="Center"
+                                           MaxWidth="116" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
                         </Button>
-                        <Popup PlacementTarget="{Binding #MessageCenterButton}"
-                               Placement="BottomEdgeAlignedRight"
-                               HorizontalOffset="112"
-                               VerticalOffset="11"
-                               IsLightDismissEnabled="True"
-                               IsOpen="{Binding IsMicrocodeNoticeOpen, Mode=TwoWay}">
-                            <Border Width="365"
-                                    Background="{DynamicResource HlPanelBrush}"
-                                    CornerRadius="{StaticResource HlCornerRadiusLarge}"
-                                    BorderBrush="{DynamicResource HlBorderBrush}"
-                                    BorderThickness="{StaticResource HlBorderThicknessThin}"
-                                    BoxShadow="{StaticResource HlShadowPane}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,13">
-                                        <Border Width="24" Height="24" CornerRadius="4" ClipToBounds="True">
-                                            <Image Source="{StaticResource HlGameIconEndfield}"/>
-                                        </Border>
-                                        <TextBlock FontSize="13" FontWeight="Bold" VerticalAlignment="Center"
-                                                   Text="{Binding Strings.HardwareAlert}"/>
-                                    </StackPanel>
-                                    <Border Height="0.5" Background="#1AFFFFFF"/>
-                                    <ScrollViewer MaxHeight="342"
-                                                  HorizontalScrollBarVisibility="Disabled">
-                                        <StackPanel Margin="16" Spacing="16" TextElement.FontSize="12">
-                                            <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeWarning}"/>
-                                            <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeSuggestion}"/>
-                                            <Border Background="#1AFFFFFF" CornerRadius="12" Padding="8">
-                                                <ItemsControl ItemsSource="{Binding HardwareNoticeRows}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate x:DataType="vm:HardwareNoticeRow">
-                                                            <Grid ColumnDefinitions="120,*" ColumnSpacing="8" Margin="0,2">
-                                                                <TextBlock Text="{Binding Label}" Opacity="0.55" TextWrapping="Wrap"/>
-                                                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
-                                                            </Grid>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
+                        <Button Theme="{StaticResource HeaderButtonTheme}"
+                                Command="{Binding OpenTopUp}"
+                                IsVisible="{Binding HasTopUp}"
+                                AutomationProperties.Name="{Binding Strings.TopUp}">
+                            <ToolTip.Tip>
+                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.TopUp}"/>
+                            </ToolTip.Tip>
+                            <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderTopupCard}"/>
+                        </Button>
+                    </StackPanel>
+                    <Border Width="1" Height="24" Margin="16,0"
+                            VerticalAlignment="Center" Background="#59FFFFFF"
+                            IsHitTestVisible="False" IsVisible="{Binding HasAccountActions}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Panel IsVisible="{Binding HasMicrocodeNotice}">
+                            <Button Name="MessageCenterButton"
+                                    Theme="{StaticResource HeaderButtonTheme}"
+                                    Command="{Binding ShowMessageCenter}"
+                                    AutomationProperties.Name="{Binding Strings.MessageCenter}">
+                                <ToolTip.Tip>
+                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.MessageCenter}"/>
+                                </ToolTip.Tip>
+                                <Image Width="15" Height="15" Source="{StaticResource IconArtHeaderNoticeBell}"/>
+                            </Button>
+                            <Popup PlacementTarget="{Binding #MessageCenterButton}"
+                                   Placement="BottomEdgeAlignedRight"
+                                   HorizontalOffset="112"
+                                   VerticalOffset="11"
+                                   IsLightDismissEnabled="True"
+                                   IsOpen="{Binding IsMicrocodeNoticeOpen, Mode=TwoWay}">
+                                <Border Width="365"
+                                        Background="{DynamicResource HlPanelBrush}"
+                                        CornerRadius="{StaticResource HlCornerRadiusLarge}"
+                                        BorderBrush="{DynamicResource HlBorderBrush}"
+                                        BorderThickness="{StaticResource HlBorderThicknessThin}"
+                                        BoxShadow="{StaticResource HlShadowPane}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,13">
+                                            <Border Width="24" Height="24" CornerRadius="4" ClipToBounds="True">
+                                                <Image Source="{StaticResource HlGameIconEndfield}"/>
                                             </Border>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryLeadIn}"/>
-                                                <HyperlinkButton HorizontalAlignment="Left" Padding="0"
-                                                                 Foreground="White"
-                                                                 Command="{Binding OpenHardwareAdvisory}">
-                                                    <TextBlock Text="{Binding Strings.AdvisoryLink}" TextWrapping="Wrap"/>
-                                                </HyperlinkButton>
-                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryTrailer}"/>
-                                            </StackPanel>
+                                            <TextBlock FontSize="13" FontWeight="Bold" VerticalAlignment="Center"
+                                                       Text="{Binding Strings.HardwareAlert}"/>
                                         </StackPanel>
-                                    </ScrollViewer>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                    </Panel>
-                    <Button Classes="caption"
-                            Command="{Binding ShowSettings}"
-                            ToolTip.Tip="{Binding Strings.Settings}"
-                            Content="&#xE713;"/>
-                    <Panel IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}">
-                        <Button Classes="caption"
-                                Command="{Binding ToggleImmersion}"
-                                IsVisible="{Binding !IsImmersion}"
-                                ToolTip.Tip="{Binding Strings.EnterImmersion}"
-                                Content="&#xE740;"/>
-                        <Button Classes="caption"
-                                Command="{Binding ToggleImmersion}"
-                                IsVisible="{Binding IsImmersion}"
-                                ToolTip.Tip="{Binding Strings.ExitImmersion}"
-                                Content="&#xE73F;"/>
-                    </Panel>
-                    <Button Classes="caption" Name="MinimizeButton"
-                            ToolTip.Tip="{Binding Strings.Minimize}"
-                            Content="&#xE921;"/>
-                    <Button Classes="caption close" Name="CloseButton"
-                            ToolTip.Tip="{Binding Strings.Close}"
-                            Content="&#xE8BB;"/>
+                                        <Border Height="0.5" Background="#1AFFFFFF"/>
+                                        <ScrollViewer MaxHeight="342"
+                                                      HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel Margin="16" Spacing="16" TextElement.FontSize="12">
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeWarning}"/>
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding Strings.MicrocodeSuggestion}"/>
+                                                <Border Background="#1AFFFFFF" CornerRadius="12" Padding="8">
+                                                    <ItemsControl ItemsSource="{Binding HardwareNoticeRows}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:HardwareNoticeRow">
+                                                                <Grid ColumnDefinitions="120,*" ColumnSpacing="8" Margin="0,2">
+                                                                    <TextBlock Text="{Binding Label}" Opacity="0.55" TextWrapping="Wrap"/>
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Border>
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryLeadIn}"/>
+                                                    <HyperlinkButton HorizontalAlignment="Left" Padding="0"
+                                                                     Foreground="White"
+                                                                     Command="{Binding OpenHardwareAdvisory}">
+                                                        <TextBlock Text="{Binding Strings.AdvisoryLink}" TextWrapping="Wrap"/>
+                                                    </HyperlinkButton>
+                                                    <TextBlock TextWrapping="Wrap" Text="{Binding Strings.AdvisoryTrailer}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                        </Panel>
+                        <Button Theme="{StaticResource HeaderButtonTheme}"
+                                Command="{Binding ShowSettings}"
+                                AutomationProperties.Name="{Binding Strings.Settings}">
+                            <ToolTip.Tip>
+                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Settings}"/>
+                            </ToolTip.Tip>
+                            <Image Width="16" Height="16" Source="{StaticResource IconArtHeaderSettings}"/>
+                        </Button>
+                        <Panel IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}">
+                            <Button Theme="{StaticResource HeaderButtonTheme}"
+                                    Command="{Binding ToggleImmersion}"
+                                    IsVisible="{Binding !IsImmersion}"
+                                    AutomationProperties.Name="{Binding Strings.EnterImmersion}">
+                                <ToolTip.Tip>
+                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.EnterImmersion}"/>
+                                </ToolTip.Tip>
+                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Text="&#xE740;"/>
+                            </Button>
+                            <Button Theme="{StaticResource HeaderButtonTheme}"
+                                    Command="{Binding ToggleImmersion}"
+                                    IsVisible="{Binding IsImmersion}"
+                                    AutomationProperties.Name="{Binding Strings.ExitImmersion}">
+                                <ToolTip.Tip>
+                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.ExitImmersion}"/>
+                                </ToolTip.Tip>
+                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Text="&#xE73F;"/>
+                            </Button>
+                        </Panel>
+                        <Button Theme="{StaticResource HeaderButtonTheme}" Name="MinimizeButton"
+                                AutomationProperties.Name="{Binding Strings.Minimize}">
+                            <ToolTip.Tip>
+                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Minimize}"/>
+                            </ToolTip.Tip>
+                            <Image Width="14" Height="14" Source="{StaticResource IconArtHeaderMinimize}"/>
+                        </Button>
+                        <Button Theme="{StaticResource HeaderButtonTheme}" Name="CloseButton"
+                                AutomationProperties.Name="{Binding Strings.Close}">
+                            <ToolTip.Tip>
+                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Close}"/>
+                            </ToolTip.Tip>
+                            <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderClose}"/>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
 
                 <dialogs:DialogHost/>
@@ -166,27 +270,5 @@
             </Border>
         </Grid>
     </Border>
-
-    <Window.Styles>
-        <Style Selector="Button.caption">
-            <Setter Property="Width" Value="40"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="CornerRadius" Value="20"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Background" Value="{DynamicResource HlPanelSoftBrush}"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-        </Style>
-        <Style Selector="Button.caption:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource HlPanelBrush}"/>
-        </Style>
-        <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource HlErrorBrush}"/>
-        </Style>
-    </Window.Styles>
 
 </Window>

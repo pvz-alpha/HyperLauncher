@@ -67,7 +67,7 @@ public class PrimaryActionButton : TemplatedControl
         AvaloniaProperty.RegisterDirect<PrimaryActionButton, double>(
             nameof(SubLineMaxWidth), o => o.SubLineMaxWidth);
 
-    private const double MenuGap = 8;
+    private const double MenuMargin = 16 + 4;
 
     private double _pillMinWidth;
     private double _subLineMaxWidth;
@@ -208,7 +208,7 @@ public class PrimaryActionButton : TemplatedControl
 
     private void UpdateMetrics()
     {
-        PillMinWidth = Math.Max(0, MainButtonWidth - (IsMenuVisible ? MenuSize + MenuGap : 0));
+        PillMinWidth = Math.Max(0, MainButtonWidth - (IsMenuVisible ? MenuSize + MenuMargin : 0));
         SubLineMaxWidth = MainButtonWidth * 2;
     }
 
@@ -238,7 +238,7 @@ public class PrimaryActionButton : TemplatedControl
 }
 
 /// <summary>
-/// 主按钮的胶囊主体，对照官方 Web 0.2.15 主按钮：背景始终为主题色（悬停/按下变色），仅 游戏中/已预约/
+/// 主按钮的操作区，对照官方 Web 0.2.15 主按钮：胶囊背景使用主题色（悬停/按下变色），仅 游戏中/已预约/
 /// 服务停止/不可用 显示禁用灰；进度只体现在图标外圈的进度环，不填充按钮、不显示百分比。
 /// </summary>
 public class ActionPillButton : Button
