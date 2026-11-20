@@ -17,7 +17,6 @@
           BorderBrush="{DynamicResource HlBorderBrush}"
           BorderThickness="{StaticResource HlBorderThicknessThin}"
           CornerRadius="{StaticResource HlCornerRadiusPane}"
-          BoxShadow="{StaticResource HlShadowPane}"
           ClipToBounds="True">
 
     <Grid Name="RailLayout" Classes.motion="{Binding UseMotion}" RowDefinitions="Auto,*,Auto">

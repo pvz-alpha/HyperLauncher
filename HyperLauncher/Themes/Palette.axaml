@@ -9,7 +9,8 @@
   <Color x:Key="HlSurface70Color">#B318171A</Color>
   <Color x:Key="HlSurface55Color">#8C18171A</Color>
   <Color x:Key="HlSurface00Color">#0018171A</Color>
-  <Color x:Key="HlWindowFrameColor">#14000000</Color>
+  <!-- 官方 1.6.0 原生 bgWidget 使用 rgba(189, 189, 189, 88)。 -->
+  <Color x:Key="HlWindowFrameColor">#58BDBDBD</Color>
 
   <!-- 运行时会按当前游戏替换这些主题色。 -->
   <Color x:Key="HlAccentColor">#FFFDFC00</Color>
@@ -52,6 +53,7 @@
   <SolidColorBrush x:Key="HlPanelSoftBrush" Color="{StaticResource HlSurface70Color}" />
   <SolidColorBrush x:Key="HlPanelFaintBrush" Color="{StaticResource HlSurface55Color}" />
   <SolidColorBrush x:Key="HlWindowFrameBrush" Color="{StaticResource HlWindowFrameColor}" />
+  <SolidColorBrush x:Key="HlWindowFrameBorderBrush" Color="#1A18171A" />
 
   <SolidColorBrush x:Key="HlScrimBrush" Color="#66000000" />
   <SolidColorBrush x:Key="HlScrimLightBrush" Color="#4D000000" />

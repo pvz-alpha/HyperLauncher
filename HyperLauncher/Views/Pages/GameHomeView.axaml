@@ -16,6 +16,22 @@
   </Design.DataContext>
 
   <UserControl.Resources>
+    <ControlTheme x:Key="WallpaperTabTheme" TargetType="Button">
+      <Setter Property="Width" Value="52" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" CornerRadius="16">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
     <ControlTheme x:Key="PreDownloadButtonTheme" TargetType="Button">
       <Setter Property="Width" Value="{DynamicResource HlPreDownloadButtonSize}" />
       <Setter Property="Height" Value="{DynamicResource HlPreDownloadButtonSize}" />
@@ -90,34 +106,39 @@
 
   <UserControl.Styles>
 
-    <Style Selector="Panel#WallpaperHotZone Border#WallpaperSwitch">
+    <Style Selector=":is(Control).wallpaper-reveal">
       <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="translateY(-20px)" />
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="0.4,0,0.2,1" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Panel#WallpaperHotZone:pointerover Border#WallpaperSwitch">
+    <Style Selector=":is(Control).wallpaper-reveal.revealed, Panel#WallpaperControls.keyboard-focus :is(Control).wallpaper-reveal">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="translateY(0px)" />
     </Style>
-
-    <Style Selector="Button.wallpaper-tab">
-      <Setter Property="Width" Value="52" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="Cursor" Value="Hand" />
+    <Style Selector="Panel#WallpaperSwitch">
+      <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <Style Selector="Button.wallpaper-tab:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+    <Style Selector="Panel#WallpaperSwitch.revealed, Panel#WallpaperControls.keyboard-focus Panel#WallpaperSwitch">
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
-    <Style Selector="Button.wallpaper-tab.active /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource HlOverlay80Brush}" />
+    <Style Selector="Border#WallpaperIndicator">
+      <Setter Property="RenderTransform" Value="translateX(0px)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#WallpaperIndicator.static-wallpaper">
+      <Setter Property="RenderTransform" Value="translateX(56px)" />
+    </Style>
+    <Style Selector="Panel#WallpaperControls.motion-reduced :is(Control).wallpaper-reveal, Panel#WallpaperControls.motion-reduced Border#WallpaperIndicator">
+      <Setter Property="Transitions" Value="{x:Null}" />
     </Style>
 
     <Style Selector="Panel.pre-download-show-on-hover">
@@ -227,41 +248,52 @@
     <Panel Background="Transparent"
            IsVisible="{Binding $parent[local:GameHomeView].IsPageActive}">
 
-    <Panel Name="WallpaperHotZone"
-           Width="180"
-           Height="80"
-           Margin="0,16,0,0"
-           HorizontalAlignment="Center"
-           VerticalAlignment="Top"
-           Background="Transparent"
-           IsVisible="{Binding HasVideo}">
-      <Border Name="WallpaperSwitch"
-              Width="108"
-              Height="32"
-              VerticalAlignment="Top"
-              CornerRadius="{StaticResource HlCornerRadiusPillSmall}"
-              Padding="2"
-              Background="{DynamicResource HlSwitchTabsTrackBrush}">
-        <StackPanel Orientation="Horizontal" Spacing="0">
-          <Button Classes="wallpaper-tab"
-                  Classes.active="{Binding IsDynamicWallpaper}"
-                  Command="{Binding UseDynamicWallpaper}">
-            <Image Source="{StaticResource IconArtSwitchtabDynamicVideo}"
-                   Width="{StaticResource HlIconSizeMedium}"
-                   Height="{StaticResource HlIconSizeMedium}"
-                   Stretch="Uniform" />
-          </Button>
-          <Button Classes="wallpaper-tab"
-                  Classes.active="{Binding !IsDynamicWallpaper}"
-                  Command="{Binding UseStaticWallpaper}">
-            <Path Data="{StaticResource IconSwitchtabStaticImage}"
-                  Width="{StaticResource HlIconSizeMedium}"
-                  Height="{StaticResource HlIconSizeMedium}"
-                  Stretch="Uniform"
-                  Fill="{DynamicResource HlTextPrimaryBrush}" />
-          </Button>
-        </StackPanel>
+    <Panel Name="WallpaperControls"
+           Classes.motion-reduced="{Binding IsMotionReduced}"
+           IsVisible="{Binding HasVideo}"
+           GotFocus="OnWallpaperFocusChanged" LostFocus="OnWallpaperFocusChanged">
+      <Border Classes="wallpaper-reveal"
+              Classes.revealed="{Binding #WallpaperHotZone.IsPointerOver}"
+              Height="90" VerticalAlignment="Top" IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#C718171A" Offset="0" />
+            <GradientStop Color="#0018171A" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
       </Border>
+      <Panel Name="WallpaperHotZone"
+             Width="180" Height="80" Margin="0,10,0,0"
+             HorizontalAlignment="Center" VerticalAlignment="Top"
+             Background="Transparent">
+        <Panel Name="WallpaperSwitch"
+               Classes="wallpaper-reveal"
+               Classes.revealed="{Binding #WallpaperHotZone.IsPointerOver}"
+               Width="118" Height="42" Margin="0,6,0,0"
+               HorizontalAlignment="Center" VerticalAlignment="Top">
+          <controls:BackdropBlur BlurRadius="4" CornerRadius="21" IsHitTestVisible="False" />
+          <Border CornerRadius="21" BorderThickness="1" BorderBrush="#33FFFFFF"
+                  Background="{StaticResource HlSwitchTabsTrackBrush}" BackgroundSizing="OuterBorderEdge"
+                  BoxShadow="0 2 12.12 0 #8C000000" IsHitTestVisible="False" />
+          <Panel Margin="5">
+            <Border Name="WallpaperIndicator" Classes.static-wallpaper="{Binding !IsDynamicWallpaper}"
+                    Width="52" Height="32" HorizontalAlignment="Left" CornerRadius="16"
+                    Background="{StaticResource HlSurfaceStrongBrush}" BackgroundSizing="OuterBorderEdge"
+                    BorderBrush="{StaticResource HlBorderBrush}" BorderThickness="1"
+                    BoxShadow="0 2 12.12 0 #8C000000" IsHitTestVisible="False" />
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Theme="{StaticResource WallpaperTabTheme}" Command="{Binding UseDynamicWallpaper}"
+                      AutomationProperties.Name="{Binding Strings.DynamicWallpaper}">
+                <Image Source="{StaticResource IconArtSwitchtabDynamicVideo}" Width="20" Height="16" />
+              </Button>
+              <Button Theme="{StaticResource WallpaperTabTheme}" Command="{Binding UseStaticWallpaper}"
+                      AutomationProperties.Name="{Binding Strings.StaticWallpaper}">
+                <Image Source="{StaticResource IconArtSwitchtabStaticImage}" Width="20" Height="20" />
+              </Button>
+            </StackPanel>
+          </Panel>
+        </Panel>
+      </Panel>
     </Panel>
 
     <Grid Margin="{StaticResource HlContentPadding}">

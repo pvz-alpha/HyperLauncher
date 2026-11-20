@@ -69,6 +69,10 @@ public partial class GameHomeView : UserControl
         set => SetValue(IsPageImmersedProperty, value);
     }
 
+    private void OnWallpaperFocusChanged(object? sender, FocusChangedEventArgs e) =>
+        WallpaperControls.Classes.Set("keyboard-focus", e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional
+            && e.NewFocusedElement is Visual focused && WallpaperControls.IsVisualAncestorOf(focused));
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);

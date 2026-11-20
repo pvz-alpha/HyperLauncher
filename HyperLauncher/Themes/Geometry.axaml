@@ -53,7 +53,7 @@
   <Thickness x:Key="HlInset20">20</Thickness>
   <Thickness x:Key="HlInset24">24</Thickness>
 
-  <Thickness x:Key="HlWindowPadding">12</Thickness>
+  <Thickness x:Key="HlWindowFrameMargin">16,16,16,18</Thickness>
   <Thickness x:Key="HlHeaderPadding">16</Thickness>
   <Thickness x:Key="HlContentPadding">40,0,60,40</Thickness>
   <Thickness x:Key="HlSidebarPadding">0,20</Thickness>

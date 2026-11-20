@@ -94,24 +94,35 @@
         </ControlTheme>
     </Window.Resources>
 
-    <Border Margin="16"
-            Padding="12,13"
+    <Window.Styles>
+        <Style Selector="Border.window-pane-shadow">
+            <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPane}"/>
+            <!-- Web 0.2.15 的 8px CSS 模糊在 Skia 中对应标准差 4。 -->
+            <Setter Property="BoxShadow" Value="0 2 12.12 0 #73000000"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
+    </Window.Styles>
+
+    <Border Margin="{StaticResource HlWindowFrameMargin}"
+            Padding="11,12"
             CornerRadius="{StaticResource HlCornerRadiusWindow}"
             Background="{DynamicResource HlWindowFrameBrush}"
-            BoxShadow="{StaticResource HlShadowPage}">
+            BorderBrush="{DynamicResource HlWindowFrameBorderBrush}"
+            BorderThickness="1"
+            BackgroundSizing="CenterBorder"
+            ClipToBounds="True">
 
         <Grid ColumnDefinitions="88,8,*">
-
-            <Panel Grid.Column="0">
-                <controls:GameRail/>
-            </Panel>
+            <!-- 由外框承接两侧投影，面板自身仍需按圆角裁剪内容。 -->
+            <Border Grid.Column="0" Classes="window-pane-shadow"/>
+            <Border Grid.Column="2" Classes="window-pane-shadow"/>
+            <controls:GameRail Grid.Column="0"/>
 
             <Border Grid.Column="2"
                     CornerRadius="{StaticResource HlCornerRadiusPane}"
                     Background="{DynamicResource HlPaneBrush}"
                     BorderBrush="{DynamicResource HlBorderBrush}"
                     BorderThickness="{StaticResource HlBorderThicknessThin}"
-                    BoxShadow="{StaticResource HlShadowPane}"
                     ClipToBounds="True">
 
               <Panel>
