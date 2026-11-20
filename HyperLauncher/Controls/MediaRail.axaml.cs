@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Controls;
@@ -10,6 +11,8 @@ namespace HyperLauncher.Controls;
 /// <summary>右侧媒体入口栏及其弹层打开状态。</summary>
 public partial class MediaRail : UserControl
 {
+    private readonly MediaRailHighlight _hoverHighlight;
+    private Button? _hoveredButton;
     private CancellationTokenSource? _closeDelay;
     private MediaLink? _activeLink;
     private bool _isPointerOverTarget;
@@ -18,6 +21,7 @@ public partial class MediaRail : UserControl
     public MediaRail()
     {
         InitializeComponent();
+        _hoverHighlight = this.GetControl<MediaRailHighlight>("HoverHighlight");
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -28,11 +32,38 @@ public partial class MediaRail : UserControl
 
     public void CloseFlyouts()
     {
+        _hoveredButton = null;
+        _hoverHighlight.Hover(null, TimeSpan.Zero);
         CancelClose();
         _activeLink = null;
         _isPointerOverTarget = false;
         _isPointerOverFlyout = false;
         CloseAllFlyouts();
+    }
+
+    private void OnButtonPointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Button button || button.TranslatePoint(new Point(button.Bounds.Width / 2,
+            button.Bounds.Height / 2), _hoverHighlight) is not { } center) return;
+
+        _hoveredButton = button;
+        _hoverHighlight.Hover(center, HoverDuration(button));
+    }
+
+    private void OnButtonPointerExited(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Button button || !ReferenceEquals(_hoveredButton, button)) return;
+        _hoveredButton = null;
+        _hoverHighlight.Hover(null, HoverDuration(button));
+    }
+
+    private TimeSpan HoverDuration(Button button) => DataContext is GameHomeViewModel { IsMotionReduced: true }
+        ? TimeSpan.Zero : TimeSpan.FromMilliseconds(button.Classes.Contains("utility") ? 300 : 200);
+
+    private void OnSurveyRipplePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == OpacityProperty)
+            _hoverHighlight?.InvalidateVisual();
     }
 
     private void OnMediaPointerEntered(object? sender, PointerEventArgs e)
