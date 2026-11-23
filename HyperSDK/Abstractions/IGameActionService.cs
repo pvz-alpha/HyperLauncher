@@ -1,4 +1,6 @@
 using HyperSDK.Models;
+using HyperSDK.Install;
+using HyperSDK.Games;
 
 namespace HyperSDK.Abstractions;
 
@@ -12,10 +14,10 @@ public interface IGameActionService
     /// <summary>当前主要游戏操作的进度流。</summary>
     IObservable<DownloadState?> Progress { get; }
 
-    /// <summary>检查指定游戏的完整性并返回损坏文件报告。</summary>
-    Task<IntegrityReport?> CheckGameCompleteAsync(
-        string? appCode = null,
-        CancellationToken cancellationToken = default);
+    bool CanStartIntegrityCheck(string appCode);
+
+    /// <summary>校验指定游戏并修复缺失或损坏的文件。</summary>
+    Task<bool> StartIntegrityCheckAsync(string appCode, CancellationToken cancellationToken = default);
 
     /// <summary>根据当前主按钮状态执行默认操作。</summary>
     Task InvokeAsync(CancellationToken cancellationToken = default);
@@ -77,7 +79,8 @@ public interface IIntegrityService
         string appCode,
         IntegrityReport report,
         IProgress<DownloadState>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IFileDownloader? downloader = null);
 }
 
 public sealed record IntegrityReport
@@ -93,6 +96,10 @@ public sealed record IntegrityReport
     public long RepairSize { get; init; }
 
     public bool IsHealthy => Corrupt.Count == 0 && Missing.Count == 0;
+
+    internal InstalledGame? CheckedInstallation { get; init; }
+    internal GameConfigIni? CheckedConfig { get; init; }
+    internal GameManifest? CheckedManifest { get; init; }
 }
 
 /// <summary>统计和清理安装、更新及预下载产生的暂存数据。</summary>

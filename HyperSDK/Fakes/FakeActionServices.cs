@@ -1,5 +1,6 @@
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
+using HyperSDK.Install;
 using HyperSDK.Models;
 
 namespace HyperSDK.Fakes;
@@ -29,14 +30,10 @@ public sealed class FakeGameActionService : IGameActionService, IDisposable
 
     public IObservable<DownloadState?> Progress => _progress;
 
-    public Task<IntegrityReport?> CheckGameCompleteAsync(
-        string? appCode = null,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult<IntegrityReport?>(new IntegrityReport
-        {
-            AppCode = appCode ?? FakeData.EndfieldAppCode,
-            FilesChecked = 0,
-        });
+    public bool CanStartIntegrityCheck(string appCode) => false;
+
+    public Task<bool> StartIntegrityCheckAsync(string appCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 
     public Task InvokeAsync(CancellationToken cancellationToken = default)
     {
@@ -172,7 +169,8 @@ public sealed class FakeIntegrityService : IIntegrityService
         string appCode,
         IntegrityReport report,
         IProgress<DownloadState>? progress = null,
-        CancellationToken cancellationToken = default) => Task.CompletedTask;
+        CancellationToken cancellationToken = default,
+        IFileDownloader? downloader = null) => Task.CompletedTask;
 }
 
 public sealed class FakeDownloadCacheService : IDownloadCacheService

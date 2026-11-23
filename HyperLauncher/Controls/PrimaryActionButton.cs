@@ -2,7 +2,6 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -32,6 +31,9 @@ public class PrimaryActionButton : TemplatedControl
     public static readonly StyledProperty<string?> LabelProperty =
         AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(Label));
 
+    public static readonly StyledProperty<string?> HoverLabelProperty =
+        AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(HoverLabel));
+
     public static readonly StyledProperty<string?> SubLineProperty =
         AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(SubLine));
 
@@ -53,8 +55,8 @@ public class PrimaryActionButton : TemplatedControl
     public static readonly StyledProperty<bool> IsMenuVisibleProperty =
         AvaloniaProperty.Register<PrimaryActionButton, bool>(nameof(IsMenuVisible), defaultValue: true);
 
-    public static readonly StyledProperty<string?> MenuTooltipProperty =
-        AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(MenuTooltip));
+    public static readonly StyledProperty<string?> MenuLabelProperty =
+        AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(MenuLabel));
 
     public static readonly StyledProperty<bool> IsMotionReducedProperty =
         AvaloniaProperty.Register<PrimaryActionButton, bool>(nameof(IsMotionReduced));
@@ -71,14 +73,6 @@ public class PrimaryActionButton : TemplatedControl
 
     private double _pillMinWidth;
     private double _subLineMaxWidth;
-    private ActionPillButton? _pill;
-
-    /// <summary>内部主操作区域进入，用于让外部下载浮窗避开相邻菜单按钮。</summary>
-    public event EventHandler<PointerEventArgs>? PrimaryPointerEntered;
-
-    /// <summary>内部主操作区域离开。</summary>
-    public event EventHandler<PointerEventArgs>? PrimaryPointerExited;
-
     public PrimaryActionButton()
     {
         Styles.Add(new PrimaryActionButtonStyles());
@@ -110,6 +104,12 @@ public class PrimaryActionButton : TemplatedControl
     {
         get => GetValue(LabelProperty);
         set => SetValue(LabelProperty, value);
+    }
+
+    public string? HoverLabel
+    {
+        get => GetValue(HoverLabelProperty);
+        set => SetValue(HoverLabelProperty, value);
     }
 
     public string? SubLine
@@ -154,10 +154,10 @@ public class PrimaryActionButton : TemplatedControl
         set => SetValue(IsMenuVisibleProperty, value);
     }
 
-    public string? MenuTooltip
+    public string? MenuLabel
     {
-        get => GetValue(MenuTooltipProperty);
-        set => SetValue(MenuTooltipProperty, value);
+        get => GetValue(MenuLabelProperty);
+        set => SetValue(MenuLabelProperty, value);
     }
 
     public bool IsMotionReduced
@@ -180,24 +180,13 @@ public class PrimaryActionButton : TemplatedControl
 
     protected override Type StyleKeyOverride => typeof(PrimaryActionButton);
 
-    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
-    {
-        DetachPillEvents();
-        base.OnApplyTemplate(e);
-
-        _pill = e.NameScope.Find("PART_Pill") as ActionPillButton;
-        if (_pill is null) return;
-
-        _pill.PointerEntered += OnPillPointerEntered;
-        _pill.PointerExited += OnPillPointerExited;
-    }
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
 
         if (change.Property == AccentProperty) UpdateAccentPseudoClasses(Accent);
         else if (change.Property == SubLineProperty) UpdateSubLinePseudoClass(SubLine);
+        else if (change.Property == StateProperty) PseudoClasses.Set(":in-game", State == MainButtonState.InGame);
         else if (change.Property == MainButtonWidthProperty ||
                  change.Property == MenuSizeProperty ||
                  change.Property == IsMenuVisibleProperty)
@@ -222,19 +211,6 @@ public class PrimaryActionButton : TemplatedControl
     private void UpdateSubLinePseudoClass(string? subLine) =>
         PseudoClasses.Set(":subline", !string.IsNullOrWhiteSpace(subLine));
 
-    private void OnPillPointerEntered(object? sender, PointerEventArgs e) =>
-        PrimaryPointerEntered?.Invoke(this, e);
-
-    private void OnPillPointerExited(object? sender, PointerEventArgs e) =>
-        PrimaryPointerExited?.Invoke(this, e);
-
-    private void DetachPillEvents()
-    {
-        if (_pill is null) return;
-        _pill.PointerEntered -= OnPillPointerEntered;
-        _pill.PointerExited -= OnPillPointerExited;
-        _pill = null;
-    }
 }
 
 /// <summary>
@@ -248,6 +224,12 @@ public class ActionPillButton : Button
 
     public static readonly StyledProperty<string?> LabelProperty =
         AvaloniaProperty.Register<ActionPillButton, string?>(nameof(Label));
+
+    public static readonly StyledProperty<string?> HoverLabelProperty =
+        AvaloniaProperty.Register<ActionPillButton, string?>(nameof(HoverLabel));
+
+    public static readonly DirectProperty<ActionPillButton, string?> DisplayLabelProperty =
+        AvaloniaProperty.RegisterDirect<ActionPillButton, string?>(nameof(DisplayLabel), button => button.DisplayLabel);
 
     public static readonly StyledProperty<double> RatioProperty =
         AvaloniaProperty.Register<ActionPillButton, double>(nameof(Ratio));
@@ -276,6 +258,18 @@ public class ActionPillButton : Button
     {
         get => GetValue(LabelProperty);
         set => SetValue(LabelProperty, value);
+    }
+
+    public string? HoverLabel
+    {
+        get => GetValue(HoverLabelProperty);
+        set => SetValue(HoverLabelProperty, value);
+    }
+
+    public string? DisplayLabel
+    {
+        get;
+        private set => SetAndRaise(DisplayLabelProperty, ref field, value);
     }
 
     public double Ratio
@@ -318,6 +312,10 @@ public class ActionPillButton : Button
             UpdateVisualState();
         else if (change.Property == IsMotionReducedProperty)
             PseudoClasses.Set(":motion-reduced", Motion.IsReduced(IsMotionReduced));
+
+        if (change.Property == LabelProperty || change.Property == HoverLabelProperty ||
+            change.Property == IsPointerOverProperty)
+            DisplayLabel = IsPointerOver ? HoverLabel ?? Label : Label;
     }
 
     /// <summary>

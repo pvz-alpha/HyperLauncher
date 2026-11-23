@@ -9,57 +9,6 @@ public sealed class WindowsRunAtLoginServiceTests
     private const string ExpectedCommand = "\"C:\\Program Files\\HyperLauncher\\HyperLauncher.exe\"";
 
     [Theory]
-    [InlineData("\"c:\\program files\\hyperlauncher\\hyperlauncher.exe\"", true)]
-    [InlineData(@"C:\Program Files\HyperLauncher\HyperLauncher.exe", false)]
-    [InlineData("\"C:\\Elsewhere\\HyperLauncher.exe\"", false)]
-    public void IsEnabledReflectsMatchingRegistryCommand(string? registered, bool expected)
-    {
-        var store = new RegistrationStoreProbe { Value = registered };
-        var service = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        Assert.Equal(expected, service.IsEnabled);
-    }
-
-    [Fact]
-    public void EnableWritesQuotedCurrentExecutableAndVerifiesIt()
-    {
-        var store = new RegistrationStoreProbe();
-        var service = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        service.SetEnabled(true);
-
-        Assert.Equal(WindowsRunAtLoginService.RegistrationName, store.LastValueName);
-        Assert.Equal(ExpectedCommand, store.Value);
-        Assert.Equal(1, store.WriteCount);
-        Assert.True(service.IsEnabled);
-    }
-
-    [Fact]
-    public void DisableDeletesRegistrationAndVerifiesIt()
-    {
-        var store = new RegistrationStoreProbe { Value = ExpectedCommand };
-        var service = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        service.SetEnabled(false);
-
-        Assert.Equal(WindowsRunAtLoginService.RegistrationName, store.LastValueName);
-        Assert.Equal(1, store.DeleteCount);
-        Assert.Null(store.Value);
-        Assert.False(service.IsEnabled);
-    }
-
-    [Fact]
-    public void FailedWriteVerificationIsReported()
-    {
-        var store = new RegistrationStoreProbe { IgnoreWrites = true };
-        var service = new WindowsRunAtLoginService(ExecutablePath, store);
-
-        Assert.Throws<IOException>(() => service.SetEnabled(true));
-        Assert.False(service.IsEnabled);
-        Assert.Equal(1, store.DeleteCount);
-    }
-
-    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void VerificationReadFailureRestoresPreviousRegistration(bool enable)

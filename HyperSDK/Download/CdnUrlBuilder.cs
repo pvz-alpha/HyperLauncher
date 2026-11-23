@@ -31,7 +31,7 @@ internal static class PathSafety
 
     internal const string PartExtension = ".hlpart";
 
-    internal const string StateExtension = ".hlpart.json";
+    internal const string StateExtension = ".hlpart.state";
 
     internal static string ResolveUnderRoot(string rootFullPath, string relativePath)
     {

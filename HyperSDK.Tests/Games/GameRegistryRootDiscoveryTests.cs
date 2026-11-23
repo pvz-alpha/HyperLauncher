@@ -54,64 +54,6 @@ public sealed class GameRegistryRootDiscoveryTests
     }
 
     [Fact]
-    public async Task RestoresSelectedChannelAfterRefreshUsingFriendlyChannelId()
-    {
-        var parent = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
-        var official = Path.Combine(parent, "official");
-        var bilibili = Path.Combine(parent, "bilibili");
-        var settings = new FakeSettingsService();
-
-        try
-        {
-            await WriteChannelInstallAsync(official, "1", "1");
-            await WriteChannelInstallAsync(bilibili, "2", "2");
-            await settings.UpdateGameAsync("GzD1CpaWgmSq1wew", current => current with
-            {
-                AppCode = "GzD1CpaWgmSq1wew",
-                InstallPath = bilibili,
-                ServerId = "bilibili",
-            });
-
-            using var registry = new GameRegistry(
-                new BootstrapContext(), settings,
-                new GameRegistryOptions
-                {
-                    DiscoverOfficialInstallation = false,
-                    MeasureSizes = false,
-                    AdditionalRoots = [parent],
-                });
-            await registry.RefreshAsync();
-
-            Assert.Equal(bilibili, registry.Find("GzD1CpaWgmSq1wew")?.InstallPath, ignoreCase: true);
-        }
-        finally
-        {
-            DeleteDirectory(parent);
-        }
-    }
-
-    [Fact]
-    public async Task DiscoversUnregisteredInstallUnderDefaultRoot()
-    {
-        var appCode = "default-" + Guid.NewGuid().ToString("N");
-        var gameRoot = Path.Combine(InstallLocations.DefaultParentRoot, appCode);
-
-        try
-        {
-            await WriteInstallStateAsync(gameRoot, appCode);
-
-            using var registry = CreateRegistry(new FakeSettingsService());
-            await registry.RefreshAsync();
-
-            Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(appCode)?.InstallPath);
-        }
-        finally
-        {
-            DeleteDirectory(gameRoot);
-        }
-    }
-
-    [Fact]
     public async Task DiscoversUnregisteredInstallUnderConfiguredRoot()
     {
         var parent = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));

@@ -13,12 +13,4 @@ namespace HyperSDK.Install;
     WriteIndented = true)]
 [JsonSerializable(typeof(VerifyManifest))]
 [JsonSerializable(typeof(OfficialPatchManifest))]
-[JsonSerializable(typeof(InstallStateDocument))]
 internal sealed partial class InstallJsonContext : JsonSerializerContext;
-
-[JsonSourceGenerationOptions(
-    PropertyNameCaseInsensitive = true,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    WriteIndented = false)]
-[JsonSerializable(typeof(JournalRecord))]
-internal sealed partial class InstallJournalJsonContext : JsonSerializerContext;

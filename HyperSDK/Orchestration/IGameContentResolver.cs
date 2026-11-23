@@ -4,6 +4,9 @@ namespace HyperSDK.Orchestration;
 
 public sealed record GameVersionInfo
 {
+    internal string? OfficialCacheId { get; init; }
+    internal string? GameFilesMd5 { get; init; }
+
     public required string AppCode { get; init; }
 
     public required string Version { get; init; }

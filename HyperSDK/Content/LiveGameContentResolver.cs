@@ -19,6 +19,8 @@ public sealed record GameBuild
 
     public required GetLatestGameResponse Response { get; init; }
 
+    internal string? OfficialCacheId { get; init; }
+
     public GameUpdateStatus UpdateStatus { get; init; }
 
     public required DateTimeOffset FetchedAt { get; init; }
@@ -60,6 +62,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private readonly LauncherApiOptions _options;
     private readonly BootstrapContext? _bootstrap;
     private readonly ITelemetry? _telemetry;
+    private readonly ISettingsService? _settings;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, string> _appCodes = [with(StringComparer.OrdinalIgnoreCase)];
@@ -76,7 +79,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         IGameRegistry? registry = null,
         LauncherApiOptions? options = null,
         BootstrapContext? bootstrap = null,
-        ITelemetry? telemetry = null)
+        ITelemetry? telemetry = null,
+        ISettingsService? settings = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
 
@@ -86,6 +90,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         _options = options ?? LauncherApiOptions.Default;
         _bootstrap = bootstrap;
         _telemetry = telemetry;
+        _settings = settings;
     }
 
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
@@ -159,6 +164,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             AppCode = appCode,
             Version = version,
+            OfficialCacheId = build.OfficialCacheId,
             FileUrlPrefix = prefix,
             TotalBytes = parts.Sum(static part => part.Size),
             OfficialPreDownload = new OfficialPreDownloadPackage
@@ -186,7 +192,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             if (_manifests.TryGetValue(cacheKey, out var remembered)) return remembered;
         }
 
-        var expectedMd5 = await ExpectedManifestMd5Async(version, cancellationToken).ConfigureAwait(false);
+        var expectedMd5 = version.GameFilesMd5;
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -217,6 +223,18 @@ public sealed class LiveGameContentResolver : IGameContentResolver
                     TelemetryLevel.Warning,
                     $"[{version.AppCode}] {manifest.Rejected.Count} manifest entries were refused as unsafe paths.");
             }
+
+            // 清单里的 game_files 条目可能仍指向打包时的副本。官方以响应中的 game_files_md5 校验清单本身。
+            manifest = new GameManifest(manifest.Files, manifest.Rejected, new ManifestFile
+            {
+                Path = GameFilesName,
+                Size = payload.Value.Length,
+                Md5 = expectedMd5 ?? ManifestCrypto.Md5Hex(payload.Value.Span),
+                Section = ManifestSection.Move,
+            })
+            {
+                OfficialBytes = payload.Value,
+            };
 
             Remember(cacheKey, manifest);
             return manifest;
@@ -260,8 +278,10 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var canonical = CanonicalAppCode(appCode);
         var installed = _registry?.Find(canonical) ?? _registry?.Find(appCode);
         var installedVersion = requestedVersion ?? Trimmed(installed?.Version) ?? "";
+        var destination = installed?.InstallPath ?? (_settings is null ? null :
+            InstallLocations.Resolve(_catalog?.Find(canonical) ?? new Game { AppCode = canonical }, settings: _settings));
         // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
-        var cacheKey = $"{canonical}\0{installedVersion}\0{installed?.InstallPath}\0{installed?.Channel}\0{installed?.SubChannel}";
+        var cacheKey = $"{canonical}\0{installedVersion}\0{destination}\0{installed?.Channel}\0{installed?.SubChannel}";
         Task<GameBuild?> pending;
 
         lock (_gate)
@@ -275,7 +295,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
             if (_inFlight.TryGetValue(cacheKey, out var running)) return running;
 
-            pending = FetchBuildAsync(canonical, installedVersion, cacheKey, cancellationToken);
+            pending = FetchBuildAsync(canonical, installedVersion, destination, installed, cacheKey, cancellationToken);
             _inFlight[cacheKey] = pending;
         }
 
@@ -309,6 +329,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private async Task<GameBuild?> FetchBuildAsync(
         string appCode,
         string installedVersion,
+        string? destination,
+        InstalledGame? installed,
         string cacheKey,
         CancellationToken cancellationToken)
     {
@@ -321,7 +343,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             return null;
         }
 
-        var requestContext = await ResolveRequestContextAsync(appCode, cancellationToken).ConfigureAwait(false);
+        var requestContext = await ResolveRequestContextAsync(destination, installed, cancellationToken).ConfigureAwait(false);
         if (requestContext.Options.Region == LauncherRegion.Global)
             resolvedAppCode = KnownGames.PublisherAppCode(resolvedAppCode, LauncherRegion.Global) ?? resolvedAppCode;
         var response = await AskAsync(resolvedAppCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
@@ -341,7 +363,15 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             _telemetry?.Log(
                 TelemetryLevel.Info,
                 $"[{appCode}] the answer for installed version {installedVersion} carried no file tree; re-asking as uninstalled.");
-            response = await AskAsync(resolvedAppCode, "", requestContext, cancellationToken).ConfigureAwait(false) ?? response;
+            var full = await AskAsync(resolvedAppCode, "", requestContext, cancellationToken).ConfigureAwait(false);
+            var targetVersion = Trimmed(response.Version) ?? Trimmed(response.ClientVersion) ??
+                                (updateStatus == GameUpdateStatus.Current ? installedVersion : null);
+            var fullVersion = Trimmed(full?.Version) ?? Trimmed(full?.ClientVersion);
+            if (HasFileTree(full) && fullVersion is not null && (targetVersion is null || targetVersion == fullVersion))
+            {
+                // 空版本响应只补全量文件树。源版本专用的分卷、密码以及开放状态始终来自原请求。
+                response = response with { Package = full!.Package, Version = fullVersion };
+            }
         }
 
         if (response is null) return null;
@@ -352,6 +382,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             AppCode = resolvedAppCode,
             Response = response,
+            OfficialCacheId = GameConfigReader.DeriveUuid(resolvedAppCode, requestContext.Options.EffectiveChannel,
+                requestContext.Options.Region == LauncherRegion.Global ? "sg" : "cn"),
             UpdateStatus = updateStatus,
             FetchedAt = now,
             SignedUrlsIssuedAt = issuedAt,
@@ -382,6 +414,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
                         Channel = requestContext.Options.EffectiveChannel,
                         SubChannel = requestContext.Options.EffectiveSubChannel,
                         Version = installedVersion,
+                        DiskType = requestContext.DiskType,
 
                         LauncherAppCode = requestContext.Bootstrap?.AppCode ?? "",
                         LauncherSubChannel = requestContext.Bootstrap?.SubChannel ??
@@ -408,20 +441,22 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private async Task<RequestContext> ResolveRequestContextAsync(
-        string appCode,
+        string? destination,
+        InstalledGame? install,
         CancellationToken cancellationToken)
     {
         var options = _options;
         var bootstrap = _bootstrap;
-        var install = _registry?.Find(appCode) ?? _registry?.Find(KnownGames.ByIdentifier(appCode)?.AppCode ?? appCode);
-        var installRoot = install?.InstallPath;
-        if (string.IsNullOrWhiteSpace(installRoot)) return new RequestContext(options, bootstrap);
+        if (string.IsNullOrWhiteSpace(destination)) return new RequestContext(options, bootstrap);
 
-        var config = await GameConfigReader.TryReadAsync(installRoot, cancellationToken).ConfigureAwait(false);
+        // 官方的 0 是 SSD，1 是机械盘及无法识别的卷。
+        var diskType = StorageMedia.IsSolidState(destination) ? 0 : 1;
+        var config = install is null ? null : await GameConfigReader.TryReadAsync(destination, cancellationToken)
+            .ConfigureAwait(false);
         var channelId = config?.Channel ?? install?.Channel;
         var subChannel = config?.SubChannel ?? install?.SubChannel;
         if (string.IsNullOrWhiteSpace(channelId) || string.IsNullOrWhiteSpace(subChannel))
-            return new RequestContext(options, bootstrap);
+            return new RequestContext(options, bootstrap, diskType);
 
         var channel = GameChannel.Find(channelId, subChannel);
         if (channel is not null && channel.Region != options.Region)
@@ -446,7 +481,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             SubChannel = channel?.LauncherSubChannel ?? subChannel,
             Region = options.Region,
         };
-        return new RequestContext(options, bootstrap);
+        return new RequestContext(options, bootstrap, diskType);
     }
 
     private GameVersionInfo? ToVersionInfo(GameBuild build)
@@ -480,6 +515,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         {
             AppCode = build.AppCode,
             Version = version,
+            OfficialCacheId = build.OfficialCacheId,
+            GameFilesMd5 = NormalisedMd5(response.Package?.GameFilesMd5),
 
             Packages = packages,
             Patches = null,
@@ -558,16 +595,18 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     {
         var patch = response.Patch;
         var sourceVersion = Trimmed(response.RequestVersion);
-        var password = Trimmed(patch?.CdKey);
-        var parts = TryArchiveParts(patch?.Patches, out var parsedParts)
-            ? parsedParts
-            : [];
-        var regularPackage = TryRegularPatchPackage(patch, out var parsedRegularPackage)
-            ? parsedRegularPackage
-            : null;
+        if (patch is null || sourceVersion is null) return null;
 
-        if (patch is null || sourceVersion is null || regularPackage is null ||
-            !TryRemoteFile(patch.PatchInfoUrl, patch.PatchInfoSize, patch.PatchInfoMd5, out var patchInfo) ||
+        IReadOnlyList<OfficialArchivePart> parts = [];
+        OfficialRemoteFile? regularPackage = null;
+        if (patch.Patches is { } volumes)
+        {
+            if (!TryArchiveParts(volumes, out var parsedParts)) return null;
+            parts = parsedParts;
+        }
+        else if (!TryRegularPatchPackage(patch, out regularPackage)) return null;
+
+        if (!TryRemoteFile(patch.PatchInfoUrl, patch.PatchInfoSize, patch.PatchInfoMd5, out var patchInfo) ||
             !TryRemoteFile(patch.VerifyFilesUrl, patch.VerifyFilesSize, patch.VerifyFilesMd5, out var verifyFiles))
         {
             return null;
@@ -580,7 +619,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             Parts = parts,
             RegularPackage = regularPackage,
             ExpandedSize = patch.TotalSize,
-            Password = password,
+            Password = Trimmed(patch.CdKey),
             PatchInfo = patchInfo,
             VerifyFiles = verifyFiles,
             VerifyCategories = patch.VerifyCategories ?? [],
@@ -588,23 +627,23 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private static bool TryRegularPatchPackage(
-        GamePatchInfo? patch,
+        GamePatchInfo patch,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out OfficialRemoteFile? file)
     {
         file = null;
-        if (patch is null || !TryHttpUri(patch.Url, out var url) ||
+        if (!TryHttpUri(patch.Url, out var url) ||
+            !OfficialStaging.IsLeaf(Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath))) ||
             NormalisedMd5(patch.Md5) is not { } md5)
         {
             return false;
         }
 
-        // 当前生产响应中的 patch.package_size 是 patch.patches[] 的总量，
-        // 只保留作展示；patch.url 普通 ZIP 在下载后按 MD5 校验。
+        // 正式响应没有 patches 字段时，package_size 才对应 patch.url。
         file = new OfficialRemoteFile
         {
             Url = url,
             Size = patch.PackageSize > 0 ? patch.PackageSize : -1,
-            IsSizeAuthoritative = false,
+            IsSizeAuthoritative = patch.PackageSize > 0,
             Md5 = md5,
         };
         return true;
@@ -625,9 +664,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             if (!TryHttpUri(item.Url, out var url) || item.PackageSize <= 0 || md5 is null) return false;
 
             var fileName = Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
-            if (string.IsNullOrWhiteSpace(fileName) ||
-                fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                !names.Add(fileName))
+            if (!OfficialStaging.IsLeaf(fileName) || !names.Add(fileName))
                 return false;
 
             result.Add(new OfficialArchivePart
@@ -739,19 +776,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return ceiling < floor ? floor : ceiling;
     }
 
-    private sealed record RequestContext(LauncherApiOptions Options, BootstrapContext? Bootstrap);
-
-    private async Task<string?> ExpectedManifestMd5Async(GameVersionInfo version, CancellationToken cancellationToken)
-    {
-        var build = await GetBuildAsync(version.AppCode, forceRefresh: false, cancellationToken).ConfigureAwait(false);
-
-        var package = build?.Response.Package;
-        if (package is null) return null;
-
-        return TryFileUrlPrefix(package.FilePath, out var prefix) && prefix == version.FileUrlPrefix
-            ? Trimmed(package.GameFilesMd5)
-            : null;
-    }
+    private sealed record RequestContext(LauncherApiOptions Options, BootstrapContext? Bootstrap, int DiskType = 1);
 
     private void Remember(string cacheKey, GameManifest manifest)
     {

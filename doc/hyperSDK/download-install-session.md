@@ -66,7 +66,6 @@ public sealed class DownloadSession
     public required string SessionId { get; init; }
     public required string InstallRoot { get; init; }
     public required IReadOnlyList<DownloadItem> Items { get; init; }
-    public string? StateDirectory { get; init; }
 }
 ```
 ## 配置
@@ -78,9 +77,8 @@ public sealed class DownloadSession
 ## 实际传输模型
 
 `DownloadEngine` 接收 `DownloadSession`，其 `Items` 是带相对路径、URL、大小和可选 MD5 的不可变下载计划。每个文件先
-检查已存在文件和 `.hlpart` 断点侧车；侧车中的 URL、大小、MD5、HTTP validator 和 session 必须同时匹配才会续传。
-服务端返回 `206` 时校验 `Content-Range`，返回 `200` 时从零重启，`416` 会清除失效断点。传输结束后先原子移动临时文件，
-再按 MD5 校验；哈希不匹配会从零重试，达到上限才报告失败。
+检查已存在文件和 `.hlpart` 断点。二进制断点状态保存 URL、大小、MD5 和 HTTP validator。服务端返回 `206` 时校验
+`Content-Range`，返回 `200` 时从零重启，`416` 会清除失效断点。传输完成后按 MD5 校验并原子放置文件，哈希不匹配会从零重试。
 
 `DownloadHost` 持有共享 `DownloadTransferBudget`。普通预下载和完整文件下载通过 `CreateEngine`/`CreateFileDownloader`
 接入同一并发和限速预算；设置页面修改并发数或速度限制时，运行中的任务也能看到新预算。取消和暂停由独立停止令牌
@@ -101,23 +99,21 @@ public sealed class DownloadSession
 `patch.json` 和 `vfs_files/vfs_patch` 等控制内容不会作为普通游戏文件提交。所有最终替换仍经 `InstallJournal`，
 失败时可回滚。`pkg.total_size` 用于磁盘空间预检，下载进度只按各分卷 `package_size` 累加。
 
-官方 `patch` 同时携带正式普通包 `patch.url` 和可供预下载复用的 `patch.patches[]` 元数据。`GameInstaller.UpdateAsync`
-先按源/目标版本、文件名、大小和 MD5 确认预下载分卷是否完整：命中时在正式期使用 `cd_key`，用 .NET 11
-`ZipArchiveEntry.Open(password)` 解压 WinZip AES-256；未命中时只下载并解压 `patch.url` 的普通 ZIP，不把 `cd_key` 用在该包上。两条来源随后共同校验
+正式更新按 `patch.patches[]` 建立计划，缺少该字段时按 `patch.url`、`patch.md5` 和 `patch.package_size` 构造单包计划。
+官方用当前计划识别 `download` 和 `preload` 的文件，整套通过校验时直接打开本地分卷，只下载更新元数据。
+缺失或损坏的分卷只用当次正式响应提供的 URL。
+归档按正式响应的 `cd_key` 用 .NET 11 `ZipArchiveEntry.OpenAsync(password)` 解压，随后校验
 `patch.json`/`verify_files`，其中 `local_path` 文件从归档复制，带 `patch` 的文件由托管 `HDIFFSF20` 应用；格式或基础
 文件不匹配时回退完整文件 CDN。复制完成后按加密 `verify_files` 的 `move`/`patch` 子集校验，成功后处理
 `delete_files.txt`，最后由 `InstallJournal` 提交状态。
 
-当前生产响应的 `patch.package_size` 可能只代表 AES 分卷总量，和普通 `patch.url` 的 CDN 实际长度不同。安装器在支持
-`IFileSizeProbe` 的下载器上先用 Range 响应探测普通包长度做磁盘预检；探测不到时使用未知长度传输，仍在下载结束后按
-`patch.md5` 校验。
+生产响应同时带两种描述时，`patch.package_size` 可能只代表正式分卷总量。单包计划有权威大小时直接用于预检；
+缺少大小时用 Range 探测，探测不到则以未知长度下载，结束后仍按 `patch.md5` 校验。
 
 ## 预下载
 
-预下载阶段没有 `cd_key`，所以只能保存原始加密分卷，不能提前解压或修改游戏目录。缓存目录同时写入源版本、目标版本
-和完成标记。正式更新只有在两版本和 `patch.patches[]` 元数据都一致、且逐卷校验通过时才复用；同身份但损坏或不完整的
-暂存会在正式更新成功后清理，不同版本的缓存保留但不会误用，正式包改走普通 `patch.url`。预下载和正式更新都
-经过相同的分卷 MD5 校验，第二次运行会在检查阶段跳过已完整文件。
+预下载按 `pre_patch.patches[]` 校验原始加密分卷，再以官方 `.tmp` 命名发布到 `launcher_tmp/<UUID>/preload`。
+下载引擎完成校验后直接发布；正式更新成功提交后清理实际使用的预下载分卷。
 
 # 安装管线
 
@@ -141,7 +137,7 @@ public sealed class DownloadSession
 ### v2 更新
 
 - 内容解析保留正式 patch 和 pre_patch 分卷元数据
-- 命中预下载缓存时用 .NET 11 `ZipArchiveEntry.Open(password)` 解压 WinZip AES-256 加密分卷；无缓存时使用普通 `patch.url` ZIP
+- 优先使用完整预下载包。使用 .NET 11 `ZipArchiveEntry.OpenAsync(password)` 解压 WinZip AES-256 归档
 - 解析 patch.json 和加密 verify_files
 - 托管应用无压缩/zlib HDIFFSF20 补丁
 - 补丁不支持的格式或校验失败时回退到完整文件 CDN
@@ -151,7 +147,8 @@ public sealed class DownloadSession
 InstallJournal 在文件操作前持久化日志：
 
 - 先写日志，再移动文件
-- installed_files.json 与游戏文件一同回滚
+- `config.ini`、`game_files`、`verify_files` 与游戏文件一同回滚
+- 二进制事务记录和回滚备份位于 `launcher_tmp/HyperLauncher`
 - 回滚未能恢复全部文件时保留 pending、日志和备份
 
 ## 完整性校验

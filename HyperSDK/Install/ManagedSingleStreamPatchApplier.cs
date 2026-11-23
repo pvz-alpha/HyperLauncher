@@ -173,17 +173,15 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
         FileStream old, Stream output, long position, long count, RleZeroReader rle,
         byte[] buffer, IProgress<long>? progress, CancellationToken ct)
     {
+        if (old.Position != position) old.Position = position;
         while (count > 0)
         {
             ct.ThrowIfCancellationRequested();
             var take = (int)Math.Min(count, buffer.Length);
-            var read = await RandomAccess.ReadAsync(
-                old.SafeFileHandle, buffer.AsMemory(0, take), position, ct).ConfigureAwait(false);
-            if (read != take) throw new EndOfStreamException("The HDIFFSF20 base file ended unexpectedly.");
+            await old.ReadExactlyAsync(buffer.AsMemory(0, take), ct).ConfigureAwait(false);
 
             rle.AddTo(buffer.AsSpan(0, take));
             await output.WriteAsync(buffer.AsMemory(0, take), ct).ConfigureAwait(false);
-            position += take;
             count -= take;
             progress?.Report(take);
         }

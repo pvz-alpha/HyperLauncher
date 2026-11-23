@@ -46,18 +46,22 @@
                 </Border.Transitions>
               </Border>
 
-              <Grid ColumnDefinitions="Auto,Auto">
-                <ctl:ActionPillButton x:Name="PART_Pill"
-                                      Grid.Column="0"
-                                      MinWidth="{TemplateBinding PillMinWidth}"
-                                      State="{TemplateBinding State}"
-                                      Label="{TemplateBinding Label}"
-                                      Ratio="{TemplateBinding Ratio}"
-                                      IsMotionReduced="{TemplateBinding IsMotionReduced}"
-                                      Command="{TemplateBinding Command}"
-                                      CommandParameter="{TemplateBinding CommandParameter}"
-                                      HorizontalAlignment="Stretch"
-                                      AutomationProperties.Name="{TemplateBinding Label}" />
+              <Grid ColumnDefinitions="Auto,Auto" Background="Transparent">
+                <!-- 命令禁用按钮时，外层仍可接收悬停并显示对应光标。 -->
+                <Border x:Name="PART_PillSurface" Grid.Column="0" Background="Transparent">
+                  <ctl:ActionPillButton x:Name="PART_Pill"
+                                        Classes.surface-hovered="{Binding #PART_PillSurface.IsPointerOver}"
+                                        MinWidth="{TemplateBinding PillMinWidth}"
+                                        State="{TemplateBinding State}"
+                                        Label="{TemplateBinding Label}"
+                                        HoverLabel="{TemplateBinding HoverLabel}"
+                                        Ratio="{TemplateBinding Ratio}"
+                                        IsMotionReduced="{TemplateBinding IsMotionReduced}"
+                                        Command="{TemplateBinding Command}"
+                                        CommandParameter="{TemplateBinding CommandParameter}"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="{TemplateBinding Label}" />
+                </Border>
 
                 <ctl:ActionMenuButton x:Name="PART_Menu"
                                       Grid.Column="1"
@@ -67,8 +71,7 @@
                                       Items="{TemplateBinding MenuItems}"
                                       IsMotionReduced="{TemplateBinding IsMotionReduced}"
                                       IsVisible="{TemplateBinding IsMenuVisible}"
-                                      ToolTip.Tip="{TemplateBinding MenuTooltip}"
-                                      AutomationProperties.Name="{TemplateBinding MenuTooltip}" />
+                                      AutomationProperties.Name="{TemplateBinding MenuLabel}" />
               </Grid>
 
             </Panel>
@@ -81,6 +84,9 @@
       </Style>
       <Style Selector="^:subline /template/ TextBlock#PART_SubLine">
         <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:in-game /template/ Border#PART_PillSurface">
+        <Setter Property="Cursor" Value="No" />
       </Style>
 
       <Style Selector="^:endfield /template/ ctl|ActionPillButton#PART_Pill">
@@ -171,7 +177,7 @@
 
               <TextBlock x:Name="PART_Label"
                          Grid.Column="1"
-                         Text="{TemplateBinding Label}"
+                         Text="{TemplateBinding DisplayLabel}"
                          Foreground="{TemplateBinding Foreground}"
                          FontSize="{TemplateBinding FontSize}"
                          FontWeight="{TemplateBinding FontWeight}"
@@ -250,10 +256,10 @@
         <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
         <Setter Property="Cursor" Value="No" />
       </Style>
-      <Style Selector="^:disabled-look:pointerover">
+      <Style Selector="^:disabled-look.surface-hovered">
         <Setter Property="Background" Value="{DynamicResource HlAccentDisabledHoverBrush}" />
       </Style>
-      <Style Selector="^:disabled">
+      <Style Selector="^:disabled:not(:disabled-look)">
         <Setter Property="Cursor" Value="Arrow" />
       </Style>
 

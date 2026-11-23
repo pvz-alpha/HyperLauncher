@@ -67,16 +67,10 @@ public sealed class SettingsService : ISettingsService, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed)
-            {
-
-                foreach (var settings in _games.Values) observer.OnNext(settings);
-                return _gameChanged.Subscribe(observer);
-            }
-
-            var subscription = _gameChanged.Subscribe(observer);
+            // 已释放时先回放再通知结束；活动期间则要先订阅信号。
+            var subscription = _disposed ? null : _gameChanged.Subscribe(observer);
             foreach (var settings in _games.Values) observer.OnNext(settings);
-            return subscription;
+            return subscription ?? _gameChanged.Subscribe(observer);
         }
     }
 

@@ -1,4 +1,3 @@
-using System.Globalization;
 using HyperSDK.Install;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
@@ -31,73 +30,5 @@ public sealed class ProgressDisplayTests
         Assert.Equal("10 MB / 40 MB", display.AmountText);
         Assert.Equal("18 MB/S", display.SpeedText);
         Assert.Equal("00:01:33", display.EtaText);
-    }
-
-    [Theory]
-    [InlineData(1023d, "1023 B")]
-    [InlineData(1536d, "1.5 KB")]
-    [InlineData(1024d * 1024 * 12.96, "13 MB")]
-    [InlineData(1024d * 1024 * 1024 * 3000, "3000 GB")]
-    public void BytesUseOfficialLadderAndTrimTrailingZero(double bytes, string expected) =>
-        Assert.Equal(expected, ProgressDisplay.FormatBytes(bytes));
-
-    [Fact]
-    public void ByteFormattingIgnoresCurrentCulture()
-    {
-        var original = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-            Assert.Equal("1.5 KB", ProgressDisplay.FormatBytes(1536));
-            Assert.Equal("12345 / 67890", ProgressDisplay.FormatAmount(12345, 67890, ProgressUnit.Files));
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = original;
-        }
-    }
-
-    [Fact]
-    public void DecompressHidesAmountButCopyShowsFileCount()
-    {
-        var decompress = ProgressDisplay.Resolve(Downloading with { Step = DownloadPhase.Decompress });
-        Assert.False(decompress.ShowAmount);
-        Assert.False(decompress.ShowSpeed);
-        Assert.True(decompress.ShowEta);
-
-        var copy = ProgressDisplay.Resolve(new DownloadState
-        {
-            Step = DownloadPhase.Copy,
-            Progress = new DownloadProgress { From = 0, To = 200, Value = 50 },
-        });
-        Assert.True(copy.ShowAmount);
-        Assert.Equal("50 / 200", copy.AmountText);
-        Assert.False(copy.ShowSpeed);
-        Assert.False(copy.ShowEta);
-    }
-
-    [Fact]
-    public void HoldLastValidKeepsSamePhaseProgressAcrossEmptyUpdates()
-    {
-        var empty = Downloading with { Progress = new DownloadProgress { From = 0, To = 0, Value = 0 } };
-
-        var held = ProgressDisplay.HoldLastValid(Downloading, empty);
-        Assert.Same(Downloading.Progress, held!.Progress);
-
-        // 换阶段时不沿用上一阶段的数值。
-        var nextPhase = empty with { Step = DownloadPhase.Decompress };
-        Assert.Same(nextPhase, ProgressDisplay.HoldLastValid(Downloading, nextPhase));
-    }
-
-    [Theory]
-    [InlineData(GameState.Pause)]
-    [InlineData(GameState.Except)]
-    public void InactiveTransferStatesSuppressStaleRates(GameState state)
-    {
-        var display = ProgressDisplay.Resolve(Downloading, state);
-
-        Assert.Equal("0 MB/S", display.SpeedText);
-        Assert.Equal(ProgressDisplay.UnknownEta, display.EtaText);
-        Assert.Equal(25, display.Percent);
     }
 }

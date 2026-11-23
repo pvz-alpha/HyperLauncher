@@ -107,7 +107,6 @@ public enum AppDialog
     SingleEnt,
     MessageCenter,
     MicrocodeNotice,
-    IntegrityCheck,
     About,
 }
 

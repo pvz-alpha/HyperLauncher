@@ -28,7 +28,7 @@ public interface IGameRegistry
 - 从官方启动器安装目录探测已安装游戏
 - 支持多游戏并发探测
 - 游戏目录按只读证据源处理，不主动写入
-- `GameProbe` 读取 `.hyperlauncher/state.json`、加密 `config.ini`、可执行文件和 Unity `_Data` 目录；尺寸扫描在后台执行，
+- `GameProbe` 读取加密的 `config.ini`、`launcher_tmp/HyperLauncher/install.state`、可执行文件和 Unity `_Data` 目录；尺寸扫描在后台执行，
   不阻塞首帧。
 
 ## KnownGames

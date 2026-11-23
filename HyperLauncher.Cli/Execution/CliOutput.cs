@@ -6,8 +6,6 @@ namespace HyperLauncher.Cli.Execution;
 
 [JsonSourceGenerationOptions(WriteIndented = false)]
 [JsonSerializable(typeof(CliListResult))]
-[JsonSerializable(typeof(CliGameResult))]
-[JsonSerializable(typeof(CliInstallationResult))]
 [JsonSerializable(typeof(CliChannelResult))]
 [JsonSerializable(typeof(CliLaunchResult))]
 [JsonSerializable(typeof(CliStatusResult))]
@@ -25,7 +23,6 @@ public sealed record CliStatusResult(string Operation, string Status);
 
 public readonly union CliCommandResult(
     CliListResult,
-    CliGameResult,
     CliChannelResult,
     CliLaunchResult,
     CliStatusResult,
@@ -33,18 +30,14 @@ public readonly union CliCommandResult(
 
 public sealed class CliOutput(bool json, bool quiet)
 {
-    private readonly bool _json = json;
-    private readonly bool _quiet = quiet;
-
-    public void Progress(string message) { if (!_quiet) Console.Error.WriteLine(message); }
+    public void Progress(string message) { if (!quiet) Console.Error.WriteLine(message); }
     public int Result(CliCommandResult result, string? text = null)
     {
-        if (_json)
+        if (json)
         {
             var payload = result switch
             {
                 CliListResult value => JsonSerializer.Serialize(value, CliJsonContext.Default.CliListResult),
-                CliGameResult value => JsonSerializer.Serialize(value, CliJsonContext.Default.CliGameResult),
                 CliChannelResult value => JsonSerializer.Serialize(value, CliJsonContext.Default.CliChannelResult),
                 CliLaunchResult value => JsonSerializer.Serialize(value, CliJsonContext.Default.CliLaunchResult),
                 CliStatusResult value => JsonSerializer.Serialize(value, CliJsonContext.Default.CliStatusResult),
@@ -57,7 +50,7 @@ public sealed class CliOutput(bool json, bool quiet)
     }
     public int Error(string message, CliExitCode code)
     {
-        if (_json) Console.Out.WriteLine($"{{\"success\":false,\"result\":null,\"error\":{JsonSerializer.Serialize(message, CliJsonContext.Default.String)},\"code\":{(int)code}}}");
+        if (json) Console.Out.WriteLine($"{{\"success\":false,\"result\":null,\"error\":{JsonSerializer.Serialize(message, CliJsonContext.Default.String)},\"code\":{(int)code}}}");
         else Console.Error.WriteLine(message);
         return (int)code;
     }

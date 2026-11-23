@@ -78,8 +78,28 @@ internal sealed class BackgroundDownloadQueue
         suspend?.Invoke();
     }
 
-    private sealed record Request(string AppCode, Action Suspend, bool Foreground)
+    public void Prioritize(string appCode)
     {
+        Action? suspend = null;
+        lock (_gate)
+        {
+            var request = _waiting.FirstOrDefault(entry => entry.AppCode == appCode && !entry.Ready.Task.IsCanceled);
+            if (request is null) return;
+
+            request.Foreground = true;
+            _waiting.Remove(request);
+            _waiting.AddFirst(request);
+            if (_active is { } active && active.AppCode != appCode) suspend = active.Suspend;
+            StartNext();
+        }
+        suspend?.Invoke();
+    }
+
+    private sealed class Request(string appCode, Action suspend, bool foreground)
+    {
+        public string AppCode { get; } = appCode;
+        public Action Suspend { get; } = suspend;
+        public bool Foreground { get; set; } = foreground;
         public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

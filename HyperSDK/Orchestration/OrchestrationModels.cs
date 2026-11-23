@@ -122,6 +122,8 @@ public enum GameActionRequestKind
     ChooseInstallPath,
 
     Error,
+
+    Notice,
 }
 
 public sealed record GameActionRequest

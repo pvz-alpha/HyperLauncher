@@ -12,6 +12,7 @@ namespace HyperLauncher.Views
     /// </summary>
     public partial class MainWindow : Window
     {
+        private readonly WindowVisibilityTransition _visibilityTransition;
         private IPointer? _pageDragPointer;
         private PixelPoint _pageDragOrigin;
         private PixelPoint _windowDragOrigin;
@@ -21,8 +22,9 @@ namespace HyperLauncher.Views
         {
             InitializeComponent();
 
-            this.FindControl<Button>("MinimizeButton")!.Click += (_, _) =>
-                WindowState = WindowState.Minimized;
+            _visibilityTransition = new WindowVisibilityTransition(this,
+                () => DataContext is MainViewModel vm ? vm.UseMotion : !Motion.IsReducedByOs);
+            this.FindControl<Button>("MinimizeButton")!.Click += (_, _) => _visibilityTransition.Minimize();
 
             this.FindControl<Button>("CloseButton")!.Click += (_, _) => Close();
 
@@ -34,6 +36,10 @@ namespace HyperLauncher.Views
                 }
             };
         }
+
+        internal void HideToTray() => _visibilityTransition.HideToTray();
+
+        internal void ShowAndActivate() => _visibilityTransition.ShowAndActivate();
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {

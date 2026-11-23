@@ -7,6 +7,8 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using HyperLauncher.Views;
 using HyperSDK.Abstractions;
+using HyperSDK.Models;
+using HyperSDK.Orchestration;
 
 namespace HyperLauncher.Services;
 
@@ -22,6 +24,8 @@ internal sealed class TrayLifecycleService : IDisposable
     private readonly MainWindow _window;
     private readonly ISettingsService _settings;
     private readonly ILocalizationService _localization;
+    private readonly IDialogService _dialogs;
+    private readonly GameActionService _actions;
     private readonly NativeMenuItem _showWindowItem;
     private readonly NativeMenuItem _exitItem;
     private readonly TrayIcon _trayIcon;
@@ -30,6 +34,7 @@ internal sealed class TrayLifecycleService : IDisposable
 
     private long _lastTrayClickTimestamp;
     private bool _exitRequested;
+    private bool _confirmingExit;
     private bool _disposed;
 
     public TrayLifecycleService(
@@ -40,7 +45,9 @@ internal sealed class TrayLifecycleService : IDisposable
         ISingleInstanceGuard? singleInstanceGuard,
         IGameSelectionService selection,
         IGameCatalogService catalog,
-        INavigationService navigation)
+        INavigationService navigation,
+        IDialogService dialogs,
+        GameActionService actions)
     {
         ArgumentNullException.ThrowIfNull(desktop);
         ArgumentNullException.ThrowIfNull(window);
@@ -51,6 +58,8 @@ internal sealed class TrayLifecycleService : IDisposable
         _window = window;
         _settings = settings;
         _localization = localization;
+        _dialogs = dialogs;
+        _actions = actions;
 
         _showWindowItem = new NativeMenuItem();
         _exitItem = new NativeMenuItem();
@@ -101,23 +110,45 @@ internal sealed class TrayLifecycleService : IDisposable
             return;
         }
 
-        if (!_settings.Launcher.CloseToTray)
+        if (_settings.Launcher.CloseToTray)
         {
+            e.Cancel = true;
+            _lastTrayClickTimestamp = 0;
+            _window.HideToTray();
             return;
         }
 
-        e.Cancel = true;
-        _lastTrayClickTimestamp = 0;
-        _window.Hide();
+        if (_actions.InterruptedOnExit is not null)
+        {
+            e.Cancel = true;
+            _ = RequestExitAsync();
+        }
     }
 
     private void OnShowWindowClicked(object? sender, EventArgs e) => ShowMainWindow();
 
-    private void OnExitClicked(object? sender, EventArgs e)
+    private void OnExitClicked(object? sender, EventArgs e) => _ = RequestExitAsync();
+
+    private async Task RequestExitAsync()
     {
-        if (_disposed || _exitRequested)
+        if (_disposed || _exitRequested || _confirmingExit) return;
+
+        if (_actions.InterruptedOnExit is { } phase)
         {
-            return;
+            _confirmingExit = true;
+            ShowMainWindow();
+            try
+            {
+                var key = phase is DownloadPhase.GameCompleteCheck or DownloadPhase.Download or DownloadPhase.Check
+                    ? "common.game_complete_checking_do_want_exit_app"
+                    : "common.game_installing_do_want_exit_app";
+                if (!await _dialogs.ConfirmAsync(_localization["common.prompt"], _localization[key],
+                    _localization["common.ok"], _localization["modal.cancel"])) return;
+            }
+            finally
+            {
+                _confirmingExit = false;
+            }
         }
 
         _exitRequested = true;
@@ -157,17 +188,7 @@ internal sealed class TrayLifecycleService : IDisposable
             return;
         }
 
-        if (!_window.IsVisible)
-        {
-            _window.Show();
-        }
-
-        if (_window.WindowState == WindowState.Minimized)
-        {
-            _window.WindowState = WindowState.Normal;
-        }
-
-        _window.Activate();
+        _window.ShowAndActivate();
     }
 
     private void UpdateMenuText()

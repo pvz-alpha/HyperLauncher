@@ -251,10 +251,8 @@
 
       <Button Name="DashboardHelp" Classes="dash-icon" Margin="0,0,14,0" HorizontalAlignment="Right" VerticalAlignment="Top"
               Click="OnShowDisclaimer" ToolTip.Placement="Left" ToolTip.HorizontalOffset="-6"
+              ToolTip.Tip="{Binding Strings.Disclaimer}"
               AutomationProperties.Name="{Binding Strings.Disclaimer}">
-        <ToolTip.Tip>
-          <TextBlock Text="{Binding Strings.Disclaimer}" MaxWidth="280" TextWrapping="Wrap" FontSize="12" />
-        </ToolTip.Tip>
         <Path Classes="dash-help-glyph" Width="14" Height="14" Data="{StaticResource IconHelpQuestionCircle}" Stretch="Uniform" />
       </Button>
     </Panel>

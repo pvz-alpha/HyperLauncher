@@ -161,7 +161,7 @@
                 Classes.active="{Binding IsAllGamesOpen}"
                 Command="{Binding ToggleAllGames}"
                 AutomationProperties.Name="{Binding Strings.AllGames}"
-                ToolTip.Placement="Right">
+                ToolTip.Placement="Right" ToolTip.HorizontalOffset="-8">
 
           <Grid Name="CatalogGlyph" RowDefinitions="*,*" ColumnDefinitions="*,*" Width="18" Height="18" RowSpacing="4" ColumnSpacing="4">
             <Rectangle Grid.Row="0" Grid.Column="0" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
@@ -243,6 +243,8 @@
       <Setter Property="Transitions">
         <Transitions>
           <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />
+          <BrushTransition Property="Background" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
+          <BrushTransition Property="BorderBrush" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
         </Transitions>
       </Setter>
     </Style>
@@ -269,6 +271,14 @@
     </Style>
     <Style Selector="Button.rail:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+    </Style>
+    <Style Selector="Grid#RailLayout.motion Button.rail /template/ ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
+          <BrushTransition Property="Foreground" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Button.rail:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HlControlBackgroundPressedBrush}" />

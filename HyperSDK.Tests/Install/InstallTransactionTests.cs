@@ -26,16 +26,16 @@ public sealed class InstallTransactionTests
     public async Task InstalledManifestParticipatesInJournalRollback()
     {
         using var fixture = new TempFixture();
-        var installedManifest = fixture.Write(".hyperlauncher/installed_files.json", "old-manifest");
-        var stagedManifest = fixture.Write("staging/installed_files.json", "new-manifest");
+        var installedManifest = fixture.Write(InstallPaths.InstalledManifestFileName, "old-manifest");
+        var stagedManifest = fixture.Write("staging/game_files", "new-manifest");
 
         await using var journal = InstallJournal.Create(fixture.Root);
         await journal.PlaceAsync(
-            ".hyperlauncher/installed_files.json", stagedManifest, CancellationToken.None);
+            InstallPaths.InstalledManifestFileName, stagedManifest, CancellationToken.None);
 
         Assert.Equal("new-manifest", await File.ReadAllTextAsync(installedManifest));
         Assert.Contains(journal.Records, static record =>
-            record is { Op: JournalOp.Replace, Path: ".hyperlauncher/installed_files.json" });
+            record is { Op: JournalOp.Replace, Path: InstallPaths.InstalledManifestFileName });
 
         var restored = await InstallJournal.UnwindAsync(
             fixture.Root, journal.Records, CancellationToken.None);
@@ -129,45 +129,6 @@ public sealed class InstallTransactionTests
         Assert.Null((await new InstallStateStore(fixture.Root).LoadAsync())?.Pending);
         Assert.False(File.Exists(target));
         Assert.False(File.Exists(InstallPaths.JournalFile(fixture.Root)));
-    }
-
-    [Fact]
-    public async Task FailedOwnedInstallCleanupCanBeRetried()
-    {
-        using var fixture = new TempFixture();
-        var target = fixture.Write("game/new.bin", "new");
-        await new InstallStateStore(fixture.Root).SaveAsync(new InstallStateDocument
-        {
-            InstallRoot = fixture.Root,
-            Pending = new PendingOperation
-            {
-                Operation = InstallOperation.Install,
-                TargetVersion = "1.0.0",
-                Phase = DownloadPhase.Copy,
-                StartedAt = DateTimeOffset.UtcNow,
-                ProcessId = Environment.ProcessId,
-                OwnsRoot = true,
-                Journalled = false,
-            },
-        });
-
-        await using (var held = new FileStream(
-                         target, FileMode.Open, FileAccess.Read, FileShare.None,
-                         bufferSize: 1, FileOptions.Asynchronous))
-        {
-            var failed = await GameInstaller.RecoverAsync(
-                fixture.Root, RecoveryDecision.Discard);
-
-            Assert.False(failed.IsConsistent);
-            Assert.NotNull((await new InstallStateStore(fixture.Root).LoadAsync())?.Pending);
-        }
-
-        var recovered = await GameInstaller.RecoverAsync(
-            fixture.Root, RecoveryDecision.Discard);
-
-        Assert.True(recovered.IsConsistent);
-        Assert.Null((await new InstallStateStore(fixture.Root).LoadAsync())?.Pending);
-        Assert.False(File.Exists(target));
     }
 
     private sealed class TempFixture : IDisposable

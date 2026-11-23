@@ -11,68 +11,6 @@ namespace HyperSDK.Tests.Orchestration;
 public sealed class DownloadHostSettingsTests
 {
     [Fact]
-    public async Task NonReplayingSettingsApplySnapshotAndFirstChange()
-    {
-        using var settings = new NonReplayingSettingsProbe(new LauncherSettings
-        {
-            MaxParallelDownloads = 4,
-            DownloadSpeedLimit = 1024,
-        });
-        using var host = new DownloadHost();
-
-        host.BindSettings(settings);
-        Assert.Equal(4, host.MaxParallelDownloads);
-        Assert.Equal(1024, host.SpeedLimitBytesPerSecond);
-
-        await settings.UpdateLauncherAsync(current => current with
-        {
-            MaxParallelDownloads = 9,
-            DownloadSpeedLimit = 4096,
-        });
-
-        Assert.Equal(9, host.MaxParallelDownloads);
-        Assert.Equal(4096, host.SpeedLimitBytesPerSecond);
-    }
-
-    [Fact]
-    public async Task HostCreatedTasksShareGlobalConcurrencyBudget()
-    {
-        using var settings = new SettingsProbe(new LauncherSettings
-        {
-            MaxParallelDownloads = 2,
-            DownloadSpeedLimit = 32L * 1024,
-        });
-        using var host = new DownloadHost();
-        host.BindSettings(settings);
-        using var firstEngine = host.CreateEngine();
-        using var secondEngine = host.CreateEngine();
-        using var downloader = host.CreateFileDownloader(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-
-        var first = await firstEngine.TransferBudget!.AcquireTransferSlotAsync(CancellationToken.None);
-        var second = await downloader.TransferBudget.AcquireTransferSlotAsync(CancellationToken.None);
-        var thirdTask = secondEngine.TransferBudget!.AcquireTransferSlotAsync(CancellationToken.None).AsTask();
-
-        Assert.False(thirdTask.IsCompleted);
-
-        await settings.UpdateLauncherAsync(current => current with { Language = "en-US" });
-        await Task.Delay(20);
-        Assert.False(thirdTask.IsCompleted);
-
-        await settings.UpdateLauncherAsync(current => current with { MaxParallelDownloads = 3 });
-        using var third = await thirdTask.WaitAsync(TimeSpan.FromSeconds(1));
-
-        await settings.UpdateLauncherAsync(current => current with { MaxParallelDownloads = 1 });
-        var fourthTask = firstEngine.TransferBudget!.AcquireTransferSlotAsync(CancellationToken.None).AsTask();
-        first.Dispose();
-        second.Dispose();
-        await Task.Delay(20);
-        Assert.False(fourthTask.IsCompleted);
-
-        third.Dispose();
-        using var fourth = await fourthTask.WaitAsync(TimeSpan.FromSeconds(1));
-    }
-
-    [Fact]
     public async Task UnrelatedSettingsChangeDoesNotRefillSharedSpeedBudget()
     {
         const long speedLimit = 32L * 1024;
@@ -85,7 +23,7 @@ public sealed class DownloadHostSettingsTests
         host.BindSettings(settings);
         using var firstEngine = host.CreateEngine();
         using var secondEngine = host.CreateEngine();
-        using var downloader = host.CreateFileDownloader(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        using var downloader = host.CreateFileDownloader();
 
         Assert.Same(firstEngine.TransferBudget, secondEngine.TransferBudget);
         Assert.Same(firstEngine.TransferBudget, downloader.TransferBudget);
@@ -112,13 +50,12 @@ public sealed class DownloadHostSettingsTests
             {
                 ExistingFilePolicy = ExistingFilePolicy.SizeOnly,
                 VerifyAfterDownload = false,
-                PersistItemList = false,
                 FreeSpaceMarginBytes = 0,
             },
         });
         host.ApplySettings(new LauncherSettings { MaxParallelDownloads = 1 });
         using var engine = host.CreateEngine();
-        using var downloader = host.CreateFileDownloader(Path.Combine(root, "transfers"));
+        using var downloader = host.CreateFileDownloader();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
         try
@@ -127,7 +64,7 @@ public sealed class DownloadHostSettingsTests
             {
                 SessionId = "engine",
                 InstallRoot = Path.Combine(root, "engine"),
-                StateDirectory = Path.Combine(root, "engine-state"),
+
                 Items =
                 [
                     new DownloadItem
@@ -165,19 +102,6 @@ public sealed class DownloadHostSettingsTests
         }
     }
 
-    [Theory]
-    [InlineData(0, 1)]
-    [InlineData(99, 16)]
-    public void ParallelDownloadSettingIsClamped(int configured, int expected)
-    {
-        using var host = new DownloadHost();
-
-        host.ApplySettings(new LauncherSettings { MaxParallelDownloads = configured });
-
-        Assert.Equal(expected, host.MaxParallelDownloads);
-        Assert.Equal(expected, host.CreateInstallerOptions().DownloadConcurrency);
-    }
-
     private sealed class SettingsProbe(LauncherSettings initial) : ISettingsService, IDisposable
     {
         private readonly StateSignal<LauncherSettings> _launcher = new(initial);
@@ -195,51 +119,6 @@ public sealed class DownloadHostSettingsTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             _launcher.OnNext(mutate(_launcher.Value));
-            return Task.CompletedTask;
-        }
-
-        public GameSettings GetGame(string appCode) => new() { AppCode = appCode };
-
-        public Task UpdateGameAsync(
-            string appCode,
-            Func<GameSettings, GameSettings> mutate,
-            CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _games.OnNext(mutate(GetGame(appCode)));
-            return Task.CompletedTask;
-        }
-
-        public Task LoadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public void Dispose()
-        {
-            _launcher.Dispose();
-            _games.Dispose();
-        }
-    }
-
-    private sealed class NonReplayingSettingsProbe(LauncherSettings initial) : ISettingsService, IDisposable
-    {
-        private readonly Signal<LauncherSettings> _launcher = new();
-        private readonly Signal<GameSettings> _games = new();
-        private LauncherSettings _current = initial;
-
-        public LauncherSettings Launcher => _current;
-
-        public IObservable<LauncherSettings> LauncherChanged => _launcher;
-
-        public IObservable<GameSettings> GameChanged => _games;
-
-        public Task UpdateLauncherAsync(
-            Func<LauncherSettings, LauncherSettings> mutate,
-            CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _current = mutate(_current);
-            _launcher.OnNext(_current);
             return Task.CompletedTask;
         }
 

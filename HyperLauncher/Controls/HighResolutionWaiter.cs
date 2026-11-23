@@ -1,5 +1,6 @@
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.System.Threading;
 
 namespace HyperLauncher.Controls;
 
@@ -7,24 +8,21 @@ namespace HyperLauncher.Controls;
 /// 解码线程的帧节拍等待器。默认 15.6ms 计时器精度下 <see cref="Thread.Sleep(int)"/> 会越过帧时刻，
 /// 用 Yield 补齐又会空转占核；高精度可等待计时器（Windows 10 1803+）可在亚毫秒精度内阻塞且不改全局计时器精度。
 /// </summary>
-internal sealed unsafe partial class HighResolutionWaiter : IDisposable
+internal sealed unsafe class HighResolutionWaiter : IDisposable
 {
-    private const uint CreateWaitableTimerHighResolution = 0x00000002;
-    private const uint TimerAllAccess = 0x001F0003;
-    private const uint Infinite = 0xFFFFFFFF;
-
-    private readonly SafeWaitHandle _timer;
+    private HANDLE _timer;
 
     public HighResolutionWaiter()
     {
-        _timer = CreateWaitableTimerExW(0, 0, CreateWaitableTimerHighResolution, TimerAllAccess);
+        _timer = PInvoke.CreateWaitableTimerEx(null, null, PInvoke.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            (uint)SYNCHRONIZATION_ACCESS_RIGHTS.TIMER_ALL_ACCESS);
     }
 
     public void Wait(TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero) return;
 
-        if (_timer.IsInvalid)
+        if (_timer.IsNull)
         {
             // 旧系统不支持高精度计时器时退回普通睡眠，宁可略晚也不空转。
             Thread.Sleep(Math.Max(1, (int)Math.Ceiling(duration.TotalMilliseconds)));
@@ -33,24 +31,20 @@ internal sealed unsafe partial class HighResolutionWaiter : IDisposable
 
         // 负值表示相对时间，单位 100ns。
         var dueTime = -Math.Max(1, duration.Ticks);
-        if (SetWaitableTimer(_timer, &dueTime, 0, 0, 0, 0) == 0)
+        if (!PInvoke.SetWaitableTimer(_timer, in dueTime, 0, null, null, false))
         {
             Thread.Sleep(1);
             return;
         }
 
-        if (WaitForSingleObject(_timer, Infinite) != 0)
+        if (PInvoke.WaitForSingleObject(_timer, PInvoke.INFINITE) != WAIT_EVENT.WAIT_OBJECT_0)
             Thread.Sleep(1);
     }
 
-    public void Dispose() => _timer.Dispose();
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial SafeWaitHandle CreateWaitableTimerExW(nint attributes, nint name, uint flags, uint access);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial int SetWaitableTimer(SafeWaitHandle timer, long* dueTime, int period, nint completion, nint argument, int resume);
-
-    [LibraryImport("kernel32.dll")]
-    private static partial uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
+    public void Dispose()
+    {
+        if (_timer.IsNull) return;
+        _ = PInvoke.CloseHandle(_timer);
+        _timer = default;
+    }
 }

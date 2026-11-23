@@ -125,7 +125,9 @@ public sealed class DownloadHost : IDisposable
         }
     }
 
-    public DownloadEngine CreateEngine(Action<string>? log = null)
+    public DownloadEngine CreateEngine(Action<string>? log = null) => CreateEngine(log, verifyFiles: false);
+
+    internal DownloadEngine CreateEngine(Action<string>? log, bool verifyFiles)
     {
         lock (_liveGate)
         {
@@ -134,13 +136,18 @@ public sealed class DownloadHost : IDisposable
             var options = Options.Download.Clone();
             options.MaxConcurrentFiles = _transferBudget.MaxParallelDownloads;
             options.SpeedLimitBytesPerSecond = _transferBudget.SpeedLimitBytesPerSecond;
+            if (verifyFiles)
+            {
+                options.ExistingFilePolicy = ExistingFilePolicy.SizeAndHash;
+                options.VerifyAfterDownload = true;
+            }
             if (log is not null) options.Log = log;
 
             return new DownloadEngine(Http, options, _transferBudget);
         }
     }
 
-    public EngineFileDownloader CreateFileDownloader(string sessionDirectory)
+    public EngineFileDownloader CreateFileDownloader()
     {
         lock (_liveGate)
         {
@@ -151,7 +158,6 @@ public sealed class DownloadHost : IDisposable
 
             return new EngineFileDownloader(
                 Http,
-                sessionDirectory,
                 options,
                 _transferBudget.MaxParallelDownloads,
                 _transferBudget);
@@ -229,25 +235,16 @@ public static class InstallLocations
 
     public const string OfficialLauncherDirectoryName = "Hypergryph Launcher";
 
-    public const string PreDownloadDirectoryName = "predownload";
-
-    public const string TransfersDirectoryName = "transfers";
-
     public static string DefaultParentRoot =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Games"));
 
-    public static string PreDownloadStagingRoot(string installRoot) =>
-        Path.Combine(InstallPaths.StateDirectory(installRoot), PreDownloadDirectoryName);
-
-    public static string TransfersDirectory(string installRoot) =>
-        Path.Combine(InstallPaths.StateDirectory(installRoot), TransfersDirectoryName);
+    internal static string TransferStagingRoot(string installRoot, string? uuid) => uuid is null
+        ? InstallPaths.DefaultStagingRoot(installRoot)
+        : OfficialStaging.ResolveDirectory(installRoot, uuid, $"download/{InstallPaths.StateDirectoryName}")
+          ?? throw new InstallException("The official download workspace is unavailable.");
 
     public static IReadOnlyList<string> StagedDirectories(string installRoot) =>
-    [
-        InstallPaths.DefaultStagingRoot(installRoot),
-        PreDownloadStagingRoot(installRoot),
-        TransfersDirectory(installRoot),
-    ];
+        [InstallPaths.DefaultStagingRoot(installRoot), .. OfficialStaging.Workspaces(installRoot, includePreDownload: true)];
 
     public static string? Resolve(
         Game game,
@@ -283,7 +280,7 @@ public static class InstallLocations
             [
                 .. Directory
                     .EnumerateDirectories(LongPath.Io(parent))
-                    .Where(d => Directory.Exists(Path.Combine(d, InstallPaths.StateDirectoryName)))
+                    .Where(d => DurableFile.DirectoryExists(InstallPaths.TemporaryDirectory(d)))
                     .Select(LongPath.Strip),
             ];
         }
@@ -324,11 +321,8 @@ public static class InstallLocations
 
     public static bool HasStagedWork(string? installRoot) =>
         installRoot is { Length: > 0 } &&
-        HasAnyFile(InstallPaths.DefaultStagingRoot(installRoot));
-
-    public static bool HasStagedPreDownload(string? installRoot) =>
-        installRoot is { Length: > 0 } &&
-        HasAnyFile(InstallPaths.PayloadDirectory(PreDownloadStagingRoot(installRoot)));
+        (HasAnyFile(InstallPaths.DefaultStagingRoot(installRoot)) ||
+         OfficialStaging.Workspaces(installRoot, includePreDownload: false).Any(HasAnyFile));
 
     public static bool HasAnyFile(string? directory)
     {

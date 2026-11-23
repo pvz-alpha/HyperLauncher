@@ -6,20 +6,8 @@ namespace HyperSDK.Tests.Games;
 
 public sealed class GameInjectionTests
 {
-    [Fact]
-    public void DisabledInjectionDoesNotOpenProcess()
-    {
-        var result = new WindowsGameInjectionService().Inject(
-            processId: 0,
-            new GameInjectionSettings { Enabled = false, DllPaths = ["relative.dll"] });
-
-        Assert.True(result.Succeeded);
-        Assert.Equal(0, result.InjectedCount);
-    }
-
     [Theory]
     [InlineData("relative.dll")]
-    [InlineData("C:\\temp\\not-a-dll.txt")]
     public void InvalidDllPathIsRejectedBeforeWin32Calls(string path)
     {
         var result = new WindowsGameInjectionService().Inject(

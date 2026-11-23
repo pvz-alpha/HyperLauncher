@@ -15,7 +15,7 @@ public sealed class UpdateEstimateTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 
-    private static OfficialPatchPackage Package(string? password = "key") => new()
+    private static OfficialPatchPackage Package() => new()
     {
         SourceVersion = "1.4.4",
         TargetVersion = "1.5.3",
@@ -26,22 +26,20 @@ public sealed class UpdateEstimateTests : IDisposable
         ],
         RegularPackage = new OfficialRemoteFile { Url = new Uri("https://cdn.example/patch.zip"), Size = 4000 },
         ExpandedSize = 2000,
-        Password = password,
+        Password = "key",
     };
 
     private string PreDownloadRoot()
     {
-        var staging = Path.Combine(_root, "predownload");
-        var payload = InstallPaths.PayloadDirectory(staging);
-        Directory.CreateDirectory(payload);
-        File.WriteAllBytes(Path.Combine(payload, "p.001"), new byte[1000]);
-        File.WriteAllBytes(Path.Combine(payload, "p.002"), new byte[500]);
-        return staging;
+        var preload = Directory.CreateDirectory(Path.Combine(_root, "preload")).FullName;
+        File.WriteAllBytes(Path.Combine(preload, "p.001.tmp"), new byte[1000]);
+        File.WriteAllBytes(Path.Combine(preload, "p.002.tmp"), new byte[500]);
+        return preload;
     }
 
     private UpdateEstimate Estimate(OfficialPatchPackage package, string? preDownload) =>
         GameInstaller.EstimateOfficialUpdate(
-            "app", package, _root, Path.Combine(_root, "staging"), preDownload, "1.4.4", "1.5.3", probedRegularSize: null);
+            "app", package, _root, Path.Combine(_root, "staging"), probedRegularSize: null, officialPreload: preDownload);
 
     [Fact]
     public void CompletePreDownloadReportsCachedPatch()
@@ -57,23 +55,14 @@ public sealed class UpdateEstimateTests : IDisposable
     }
 
     [Fact]
-    public void IncompletePreDownloadFallsBackToRegularZip()
+    public void IncompletePreDownloadDoesNotCountAsAReadyPackage()
     {
         var staging = PreDownloadRoot();
-        File.Delete(Path.Combine(InstallPaths.PayloadDirectory(staging), "p.002"));
+        File.Delete(Path.Combine(staging, "p.002.tmp"));
 
         var estimate = Estimate(Package(), staging);
 
-        // 安装器不会复用不完整的分卷，因此不能显示“其中已预下载”。
-        Assert.Equal(4000, estimate.PatchBytes);
-        Assert.Equal(0, estimate.PreDownloadedBytes);
-    }
-
-    [Fact]
-    public void MissingCdKeyCannotReusePreDownload()
-    {
-        var estimate = Estimate(Package(password: null), PreDownloadRoot());
-
+        Assert.Equal(1500, estimate.PatchBytes);
         Assert.Equal(0, estimate.PreDownloadedBytes);
     }
 }

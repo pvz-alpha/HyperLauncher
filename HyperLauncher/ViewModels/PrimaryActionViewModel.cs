@@ -56,9 +56,6 @@ public sealed record PreDownloadButtonPresentation(
         Card: DownloadCardModel.Hidden,
         Theme: GameTheme.Endfield);
 
-    /// <summary>异常态 tooltip 不需要悬停即显示；悬停时让位给下载浮窗。</summary>
-    public bool HasPersistentTip => !string.IsNullOrWhiteSpace(PersistentTip);
-
     public bool IsEndfield => Theme is GameTheme.Endfield or GameTheme.Theme3;
 
     public bool IsArknights => Theme == GameTheme.Arknights;
@@ -126,12 +123,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private Game? _game;
 
     private MainButtonState _state = MainButtonState.DownloadGame;
-    private string _label = "";
-    private bool _isMenuVisible = true;
-    private GameTheme _accent = GameTheme.Endfield;
-    private IReadOnlyList<ActionMenuEntry> _menu = [];
-    private DownloadCardModel _mainDownloadCard = DownloadCardModel.Hidden;
-    private PreDownloadButtonPresentation _preDownloadButton = PreDownloadButtonPresentation.Hidden;
 
     public PrimaryActionViewModel(
         IGameActionService action,
@@ -144,7 +135,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IDialogService dialogs,
         IToastService toasts,
         IChannelSwitchService channels,
-        RunningGameGuard runningGame)
+        RunningGameGuard runningGame,
+        GameIntegrityFlow integrity)
     {
         _action = action;
         _preDownload = preDownload;
@@ -173,7 +165,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
         Resume = ReactiveCommand.CreateFromTask(
             ResumeCurrentAsync,
-            states.Select(static s => s is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload));
+            states.Select(static s => s is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload or
+                MainButtonState.QueuingDownload));
 
         Cancel = ReactiveCommand.CreateFromTask(
             CancelCurrentAsync,
@@ -192,8 +185,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             _dialogs.Show(AppDialog.InjectionSettings, CurrentAppCode));
 
         CheckGameComplete = ReactiveCommand.CreateFromTask(
-            CheckIntegrityAsync,
-            states.Select(ActionPolicy.IsInstalledAndIdle));
+            () => integrity.StartAsync(CurrentAppCode));
 
         AddDesktopShortcut = ReactiveCommand.CreateFromTask(
             CreateShortcutAsync,
@@ -233,6 +225,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 {
                     _preDownloadPresentation = p;
                     RefreshPreDownload();
+                    Refresh();
                 })
                 .DisposeWith(disposables);
 
@@ -268,6 +261,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ =>
                 {
+                    this.RaisePropertyChanged(nameof(MenuLabel));
                     Refresh();
                     RefreshPreDownload();
                 })
@@ -310,8 +304,14 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public string Label
     {
-        get => _label;
-        private set => this.RaiseAndSetIfChanged(ref _label, value);
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "";
+
+    public string? HoverLabel
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
     public string? Tooltip
@@ -334,43 +334,43 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public bool IsMenuVisible
     {
-        get => _isMenuVisible;
-        private set => this.RaiseAndSetIfChanged(ref _isMenuVisible, value);
-    }
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = true;
 
     public GameTheme Accent
     {
-        get => _accent;
-        private set => this.RaiseAndSetIfChanged(ref _accent, value);
-    }
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = GameTheme.Endfield;
 
     public IReadOnlyList<ActionMenuEntry> Menu
     {
-        get => _menu;
+        get;
         private set
         {
             // 高频进度刷新不应重建内容相同的 MenuFlyout，否则打开的菜单会被立即关闭。
-            if (_menu.Count == value.Count && _menu.SequenceEqual(value)) return;
-            this.RaiseAndSetIfChanged(ref _menu, value);
+            if (field.Count == value.Count && field.SequenceEqual(value)) return;
+            this.RaiseAndSetIfChanged(ref field, value);
         }
-    }
+    } = [];
 
-    public string MenuTooltip => _localization["mainBtn.gameSettings"];
+    public string MenuLabel => _localization["mainBtn.gameSettings"];
 
     public DownloadCardModel MainDownloadCard
     {
-        get => _mainDownloadCard;
-        private set => this.RaiseAndSetIfChanged(ref _mainDownloadCard, value);
-    }
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = DownloadCardModel.Hidden;
 
     /// <summary>
     /// 预下载圆形按钮的当前状态、可访问文本与浮窗内容。
     /// </summary>
     public PreDownloadButtonPresentation PreDownloadButton
     {
-        get => _preDownloadButton;
-        private set => this.RaiseAndSetIfChanged(ref _preDownloadButton, value);
-    }
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = PreDownloadButtonPresentation.Hidden;
 
     public ReactiveCommand<RxVoid, RxVoid> Primary { get; }
 
@@ -486,12 +486,13 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             ActionPolicy.RateStateFor(state, _game?.State));
 
         var showsProgress = channelProgress is not null ||
-                            (ActionPolicy.ShowsProgress(state) && display.IsActive && _game?.IsPreDownload != true);
+                            (ActionPolicy.ShowsProgress(state) && display.IsActive);
 
         State = state;
         _stateChanges.OnNext(state);
 
         Label = ResolveCaption(state, channelProgress is not null);
+        HoverLabel = channelProgress is null ? _presentation.TextHover : null;
         var tip = channelProgress is null && !string.IsNullOrWhiteSpace(_presentation.Tooltip)
             ? _presentation.Tooltip
             : null;
@@ -586,17 +587,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         return entries;
     }
 
-    private async Task CheckIntegrityAsync()
-    {
-        var appCode = CurrentAppCode;
-        if (appCode.Length == 0) return;
-
-        if (!await _runningGame.ConfirmClosedAsync(appCode)) return;
-        var report = await _action.CheckGameCompleteAsync(appCode).ConfigureAwait(true);
-        if (report is not null)
-            _dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(appCode, Report: report));
-    }
-
     private List<ActionMenuEntry> BuildMenu(MainButtonState state)
     {
         if (!ActionPolicy.HasMenu(state)) return [];
@@ -608,7 +598,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             entries.Add(new ActionMenuEntry(_localization["mainBtn.pause"], Pause));
         }
 
-        if (state is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload)
+        if (state is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload or MainButtonState.QueuingDownload)
         {
             entries.Add(new ActionMenuEntry(_localization["mainBtn.resume"], Resume));
         }
@@ -633,7 +623,6 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             });
             entries.Add(new ActionMenuEntry(_localization["mainBtn.gameSettings"], OpenGameSettings));
             entries.Add(new ActionMenuEntry(_localization["gamesetting.injection.header"], OpenInjectionSettings));
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
             entries.Add(new ActionMenuEntry(_localization["mainBtn.adddShortcut"], AddDesktopShortcut));
             if (KnownGames.ByIdentifier(CurrentAppCode)?.SupportsRenderMode == true)
             {
@@ -645,6 +634,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             }
         }
 
+        if (state == MainButtonState.StartGame &&
+            (_preDownloadPresentation.AppCode != CurrentAppCode ||
+             _preDownloadPresentation.State is not (PreDownloadState.Downloading or PreDownloadState.QueuingDownload or
+                 PreDownloadState.CheckingDownloadZip)))
+            entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
+
         return entries;
     }
 
@@ -652,8 +647,8 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     {
         return State switch
         {
-            MainButtonState.Downloading or MainButtonState.QueuingDownload => PauseCurrentAsync(),
-            MainButtonState.DownloadPaused => ResumeCurrentAsync(),
+            MainButtonState.Downloading => PauseCurrentAsync(),
+            MainButtonState.DownloadPaused or MainButtonState.QueuingDownload => ResumeCurrentAsync(),
             _ when IsChannelOperation => Task.CompletedTask,
             MainButtonState.UpdateGame => UpdateWithConfirmAsync(),
             _ => _action.InvokeAsync(),
@@ -836,6 +831,7 @@ public static class ActionPolicy
         MainButtonState.DownloadPaused => GameState.Pause,
         MainButtonState.QueuingDownload => GameState.Queue,
         MainButtonState.DownloadExcept => GameState.Except,
+        MainButtonState.CheckingGameComplete => GameState.Download,
         _ => gameState ?? GameState.Download,
     };
 }

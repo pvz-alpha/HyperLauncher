@@ -168,7 +168,8 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - CLI 的成功结果用 C# 15 `union` 穷尽分支，每个分支继续按具体结果类型走源生成 JSON。个人中心的 `closed` 状态由成功分支携带角色数据。
 - XAML 使用编译绑定。新增绑定时设置正确的 `x:DataType`，避免运行时反射路径。
 - DI 中服务按需使用泛型 `AddSingleton<T>()`（AOT 下由源生成器生成构造代码）或显式工厂；ViewModel 统一注册到 `AddViewModels`，不再各自持有静态 `Resolve<T>()`。
-- 原生互操作优先使用源生成方案，并保持 Native AOT 可用。
+- Win32 API 优先使用 CsWin32。GUI 和 SDK 的 `NativeMethods.json` 都使用 `"useSafeHandles": false`。
+  调用者持有生成的句柄并在 `finally` 或 `Dispose` 中用对应的 Win32 API 释放。文件读取使用 BCL 流，原生 COM 保持可 Native AOT 的源生成绑定。
 - 响应式代码使用 lean `ReactiveUI.Avalonia` 与 `ReactiveUI.Primitives`。不得重新引入 `System.Reactive`、
   `ReactiveUI.Avalonia.Reactive` 或其他 `.Reactive` 兼容包，也不得在同一管线混用两套类型。
 - 修改响应式代码前先阅读当前 `ReactiveUI.Primitives` NuGet 包根目录的 `Skill.md`；包内
@@ -191,33 +192,43 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 生产公告、轮播图、游戏图标、静态/动态背景、热点和媒体侧栏。
 - 接口响应与实际显示媒体的分层磁盘缓存、容量淘汰和网络失败回退。
 - 主按钮状态编排、下载/安装/校验/修复服务链。
-- 官方 v2 游戏更新：内容解析保留正式 `patch` 与 `pre_patch` 归档元数据，预下载只保存没有密码的加密分卷；正式更新
-  在源/目标版本和分卷元数据完全匹配时才使用发布的 `cd_key` 解密缓存，否则下载 `patch.url` 的普通 ZIP。两条来源
-  共同解析 `patch.json` 和加密 `verify_files`，使用 .NET 11 `ZipArchiveEntry.Open(password)` 解压 AES，托管应用无压缩/
+- 官方 v2 游戏更新：`pre_patch.patches[]` 是预下载计划，`patch.patches[]` 是正式更新计划。官方解析器仅在缺少
+  `patches` 字段时用 `patch.url`、`patch.md5` 和 `patch.package_size` 构造正式单包计划。两种计划都读取
+  `patch.json` 和加密 `verify_files`，按正式响应的 `cd_key` 用 .NET 11 `ZipArchiveEntry.OpenAsync(password)`
+  解压 AES，托管应用无压缩/
   zlib `HDIFFSF20`，复制后按 `verify_files` 的 `move`/`patch` 子集逐项校验，再经 `InstallJournal` 提交；不能把
   完整 `game_files` 当成本次更新的最终校验范围。补丁格式不支持、基础文件不匹配或结果校验失败时
   从完整文件 CDN 回退并恢复下载阶段进度；归档路径和 `delete_files.txt` 都必须经过 `PathSafety`。事务日志先于
-  文件位移持久化，`installed_files.json` 与游戏文件一同回滚；回滚未能恢复全部文件时保留 pending、日志和备份，
+  文件位移持久化，官方 `game_files`、`config.ini` 和本次更新的 `verify_files` 与游戏文件一同回滚；回滚未能恢复全部文件时保留事务和备份，
   解除占用后可重试。终末地 `1.3.3 -> 1.4.4` 已按 Range
   提取三份真实补丁完成托管 patch、隔离事务和目标校验，并用临时上游 HDiffPatch 窄 wrapper 交叉验证；没有下载
   完整 16.6 GB 更新包，原生实现尚未接入产品。
 - 明日方舟 `76.0.0 -> 77.0.0` 的生产 `pre_patch` 四卷已实测下载、校验和复用；`75.0.0 -> 76.0.0` 响应中的 AES
-  `patch.patches[]` 已实测下载、解压和 patch/verify 元数据解析，但这不是无缓存时的正式普通 `patch.url`；因没有
+  `patch.patches[]` 已实测下载、解压和 patch/verify 元数据解析；因没有
   75.0.0 基础安装，也未执行最终文件替换。明日方舟正式包包含
   大量 `diffType=2`，不能用终末地的小样本结果替代验证。
 - 终末地 `1.4.4 -> 1.5.3` 的生产 `pre_patch` 已在 2026-09-01 实测可发现；主页在主按钮左侧显示官方同布局的
   `60px` 圆形预下载按钮。预下载只缓存并校验加密分卷，不要求或推测 `cd_key`，不执行解压、HDiff 和替换；注册表
   发现安装版本后会强制刷新一次内容，避免启动早期的空版本响应缓存隐藏按钮，用户点击时还会刷新短时效签名 URL。
-- 预下载缓存身份同时记录源版本和目标版本。正式更新只有两者都与正式 `patch.patches[]` 一致、且所有分卷按文件名、
-  大小和 MD5 命中时才复用并用 `cd_key` 解密；否则只下载 `patch.url` 普通 ZIP，不得下载或解密不完整的 AES 分卷。
-  全部分卷命中时不得再次下载正式更新归档，只下载正式期元数据。版本不匹配时不得复用或清除该预下载缓存。
+- 预下载完成状态按 `pre_patch` 检查 `preload` 中分卷的名称与长度。成品由下载引擎完成校验后发布。
+  正式更新先在 `download` 和 `preload` 接管当次正式响应能识别的卷。完整时只取更新元数据并解密应用；缺失或损坏时
+  只取正式响应列出的对应卷。提交成功后清理实际使用的预下载卷。没有发现原始 `pre_patch` 清单另存机制。
+- `get_latest_game` 使用实际安装或下载目标盘的 `disk_type`。SSD 为 `0`，其余为 `1`。国服终末地 `1.6.4 → 1.7.2`
+  实测分别返回 7 卷和 10 卷，官方目录的 7 卷与 SSD 版本全部通过长度及 MD5 校验。
+- GUI 共享 `launcher_tmp/<UUID>/preload` 中已完成的预下载分卷，查当前生产清单确认分卷身份。新增已校验分卷按官方
+  `.tmp` 命名发布。续传从 `download`、`predownload` 的官方 SDK 任务读出断点，使用当前清单的 URL、
+  长度和 MD5，整卷验证失败时从头下载。正式更新可复用匹配当前校验清单的 `decompress` 输出。证据和验证边界见
+  `Temp/scratch/official-staging-160/README.md`。
+- 安装版本取自官方 `config.ini`，已安装清单使用根目录 `game_files`。项目的未完成传输保存在对应阶段内的
+  `HyperLauncher` 子目录，安装锁、二进制事务记录和回滚备份位于独立的 `launcher_tmp/HyperLauncher`。
+  新版不读取旧暂存。显式清缓存可清理成品分卷和项目暂存，官方 SDK 活动任务表与内部断点保留。
 - 主按钮对照官方 Web 0.2.15：胶囊始终为主题色（悬停/按下变色），只有游戏中、已预约、服务停止、不可用显示禁用灰；
   进度只体现在 26px 图标外圈进度环（`ActionProgressRing`），按钮内不填充、不显示百分比。下载中箭头循环下潜，悬停换暂停图标；
   暂停/排队/异常悬停换下载箭头。主游戏显示下载进度时隐藏预下载按钮；预下载 tooltip 只在 下载/继续/已完成 悬停显示，
   异常态常驻显示。
 - 主按钮处于 `UpdateGame` 时先调用 `IGameActionService.EstimateUpdateAsync`，非空才弹官方更新确认框（`ConfirmRequest` +
-  `UpdateConfirmDetail`）。估算与安装器预检共用 `GameInstaller.OfficialPayloadBytes`/`DiskSpace.Plan`；预下载只在身份、
-  `cd_key` 和全部分卷大小都命中时计为“已预下载”，与安装器只复用完整缓存的规则一致。估算失败返回 null，不得挡住更新。
+  `UpdateConfirmDetail`）。估算与安装器预检共用 `GameInstaller.OfficialPayloadBytes`/`DiskSpace.Plan`；确认框按
+  分卷名称和大小估算是否已有完整预下载包，实际更新时校验 MD5。估算失败返回 null，不得挡住更新。
   文案来自官方 1.6.0 `GlobalTranslator`（`update.confirm.*`，`i18n_build.py` 的 `gt160:` 来源）。机械硬盘提醒未确认下载行为，不得显示。
 - 进度文本规则在 `ProgressDisplay`：字节按 1024 进位、单位止于 GB、`toFixed(1)` 后去掉多余的 0、与系统区域无关；解压隐藏
   已处理量，复制按文件数计数；同一阶段内收到 0/0 进度时保留上一次有效值。浮窗进度条为官方斜纹轨道（`HatchedProgressBar`）。
@@ -240,6 +251,7 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
 - 游戏可用性对照官方 1.6.0 原生批量响应。 `batch_get_latest_game_rsp.latest_games` 的键表示停服，空对象表示均未停服；`batch_get_launcher_action_rsp.games` 的 `launcher_action` 为 0 开放、1 预约、2 限制下载。缓存缺项时保留上次状态，预约按游戏保存在本地设置。已开始的任务保留进度，主按钮及预下载的新操作使用最新可用性。证据见 `Temp/findings/R31-game-availability-and-updates.md`。
 - 正式更新检查使用活动安装的渠道、路径和版本。原请求的 `action=0` 确认无需更新，正值提示更新；空版本补查只补文件计划。网络或接口缺项保留同一路径、同一安装版本已知的判定。GUI 启动、激活及每 5 分钟刷新可用性和当前游戏，版本请求服从签名缓存时效；切换和安装变更仍触发对应的刷新。
+- 安装探测优先使用当前 `config.ini` 的版本。有未完成事务时保留已提交的版本和恢复状态。官方启动器目录里的手动完整性检查使用已安装版本的生产清单，独立安装只复用版本匹配的本地清单。清单本身的 `game_files` 条目按服务端摘要验证。浮窗按文件数计进度，按实际读取字节计速度。用户确认一键修复后，仅从相同版本下载有差异的文件，并在提交前复核安装身份。证据见 `Temp/scratch/current-integrity-160/README.md`。
 - GUI 在 `DownloadHost` 启用跨游戏任务调度。新的手动任务可让正在传输的不同游戏让位，校验、解压、提交阶段继续持有任务。自动接续项按后台队列处理，不得触发反向抢占；每游戏保留上次进度。排队对象绑定安装目录和源版本，启动前复核可用性与目标。
 - 主按钮清缓存只清活动游戏的安装暂存。设置页清理覆盖所有受管安装。逐文件预取、预下载、正式安装和缓存清理共用安装目录独占锁，未完成事务的暂存和备份必须保留。替换下载签名时只有权威长度和 MD5 都命中才跨 URL 续传，并强制校验结果。
 - GUI 启动时恢复进程记录和扫描安装目录，激活及定时扫描补充外部启动的进程。更新、校验、修复和卸载入口使用运行中检查。当前确认后的关闭操作通过窗口消息请求游戏退出，等待超时会保留运行中状态。官方调用链和边界见 `Temp/findings/R32-background-download-and-process.md`。

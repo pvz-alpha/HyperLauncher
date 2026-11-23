@@ -9,11 +9,6 @@ using HyperSDK.Orchestration;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-public sealed record IntegrityCheckRequest(
-    string AppCode,
-    IntegrityReport Report,
-    bool RepairWhenDamaged = false);
-
 /// <summary>当前游戏设置、完整性检查和渠道切换规划的对话框状态。</summary>
 public sealed class GameSettingsViewModel : DialogViewModelBase
 {
@@ -52,6 +47,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IChannelSwitchService channels,
         IDialogPlatform platform,
         RunningGameGuard runningGame,
+        GameIntegrityFlow integrity,
         string? appCode = null)
         : base(dialogs, localization)
     {
@@ -76,8 +72,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
         ChangeInstallPath = ReactiveCommand.CreateFromTask(ChangeInstallPathAsync);
         OpenInstallFolder = ReactiveCommand.Create(() => _platform.OpenFolder(_installPath ?? ""));
-        Verify = ReactiveCommand.CreateFromTask(VerifyAsync);
-        Repair = ReactiveCommand.CreateFromTask(RepairAsync);
+        Verify = ReactiveCommand.CreateFromTask(() => integrity.StartAsync(_appCode, fromSettings: true));
         CreateShortcut = ReactiveCommand.CreateFromTask(CreateShortcutAsync);
         Uninstall = ReactiveCommand.CreateFromTask(UninstallAsync);
         SwitchChannel = ReactiveCommand.CreateFromTask(SwitchChannelAsync);
@@ -98,7 +93,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             AppHost.GetForDesign<IToastService>(),
             AppHost.GetForDesign<IChannelSwitchService>(),
             NullDialogPlatform.Instance,
-            AppHost.GetForDesign<RunningGameGuard>())
+            AppHost.GetForDesign<RunningGameGuard>(),
+            AppHost.GetForDesign<GameIntegrityFlow>())
     {
     }
 
@@ -188,7 +184,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string VerifyLabel => S["mainBtn.checkGameComplete"];
 
-    public string RepairLabel => S["game.start_repair"];
 
     public string ShortcutLabel => S["mainBtn.adddShortcut"];
 
@@ -263,7 +258,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> Verify { get; }
 
-    public ReactiveCommand<RxVoid, RxVoid> Repair { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> CreateShortcut { get; }
 
@@ -280,7 +274,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         ChangeInstallPath.ThrownExceptions,
         OpenInstallFolder.ThrownExceptions,
         Verify.ThrownExceptions,
-        Repair.ThrownExceptions,
         CreateShortcut.ThrownExceptions,
         Uninstall.ThrownExceptions,
         SwitchChannel.ThrownExceptions,
@@ -581,28 +574,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private string ChannelName(GameChannel channel) => channel.DisplayNameKey is { Length: > 0 } key
         ? S[key]
         : Fill("gamesetting.channel.discovered", channel.Channel, channel.SubChannel);
-
-    private async Task RepairAsync()
-    {
-        RequestClose();
-        if (!await _runningGame.ConfirmClosedAsync(_appCode)) return;
-        var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
-        if (report is not null)
-        {
-            Dialogs.Show(
-                AppDialog.IntegrityCheck,
-                new IntegrityCheckRequest(_appCode, RepairWhenDamaged: true, Report: report));
-        }
-    }
-
-    private async Task VerifyAsync()
-    {
-        RequestClose();
-        if (!await _runningGame.ConfirmClosedAsync(_appCode)) return;
-        var report = await _actions.CheckGameCompleteAsync(_appCode).ConfigureAwait(true);
-        if (report is not null)
-            Dialogs.Show(AppDialog.IntegrityCheck, new IntegrityCheckRequest(_appCode, Report: report));
-    }
 
     private async Task CreateShortcutAsync()
     {

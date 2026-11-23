@@ -113,6 +113,8 @@ public sealed record PackageEntry
 
 public sealed record InstallRequest
 {
+    internal string? OfficialCacheId { get; init; }
+
     public required string InstallRoot { get; init; }
 
     public required GameManifest Manifest { get; init; }
@@ -156,11 +158,8 @@ public sealed record UpdateRequest
 
     public OfficialPatchPackage? OfficialPatch { get; init; }
 
-    public string? PreDownloadStagingRoot { get; init; }
-
-    public string? PreDownloadSourceVersion { get; init; }
-
-    public string? PreDownloadTargetVersion { get; init; }
+    internal string? AppCode { get; init; }
+    internal string? OfficialCacheId { get; init; }
 
     public string? StagingRoot { get; init; }
 
@@ -190,6 +189,8 @@ public sealed record RepairRequest
     public required GameManifest Manifest { get; init; }
 
     public required Uri FileUrlPrefix { get; init; }
+
+    public string? InstalledVersion { get; init; }
 
     public VerificationReport? Verification { get; init; }
 

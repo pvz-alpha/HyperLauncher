@@ -11,6 +11,7 @@
         x:Class="HyperLauncher.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         x:CompileBindings="True"
+        Classes.motion="{Binding UseMotion}"
         Title="HyperLauncher"
         Icon="/Assets/Brand/app.ico"
         Width="1312" Height="754"
@@ -41,9 +42,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="ToolTip.Placement" Value="Bottom"/>
-            <Setter Property="ToolTip.ShouldUseOverlayLayer" Value="True"/>
             <Setter Property="ToolTip.VerticalOffset" Value="-4"/>
-            <Setter Property="ToolTip.ShowDelay" Value="0"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="HeaderSurface"
@@ -69,32 +68,17 @@
             </Style>
         </ControlTheme>
 
-        <ControlTheme x:Key="HeaderTipTheme" TargetType="ToolTip">
-            <Setter Property="IsHitTestVisible" Value="False"/>
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <!-- 为阴影留出浮窗空间；上方留白由偏移抵消，正文与按钮仍相隔 12px。 -->
-                    <Panel Margin="12,8,12,14">
-                        <Border Width="12" Height="12" Margin="0,3.2,0,0"
-                                HorizontalAlignment="Center" VerticalAlignment="Top"
-                                Background="#EFEFEF" CornerRadius="3"
-                                RenderTransform="rotate(45deg)"/>
-                        <Border Margin="0,8,0,0" Padding="12"
-                                Background="#EFEFEF" CornerRadius="8">
-                            <Border.Effect>
-                                <!-- Web 0.2.15 的 8px 模糊对应标准差 4。 -->
-                                <DropShadowEffect OffsetX="0" OffsetY="2" BlurRadius="12.12" Color="#40000000"/>
-                            </Border.Effect>
-                            <TextBlock Text="{TemplateBinding Content}"
-                                       Foreground="#18171A" FontSize="13" LineHeight="18"/>
-                        </Border>
-                    </Panel>
-                </ControlTemplate>
-            </Setter>
-        </ControlTheme>
     </Window.Resources>
 
     <Window.Styles>
+        <Style Selector="Window.motion Button /template/ Border#HeaderSurface">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="{StaticResource HlDurationQuick}"
+                                     Easing="{StaticResource HlEaseStandard}"/>
+                </Transitions>
+            </Setter>
+        </Style>
         <Style Selector="Border.window-pane-shadow">
             <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPane}"/>
             <!-- Web 0.2.15 的 8px CSS 模糊在 Skia 中对应标准差 4。 -->
@@ -143,10 +127,8 @@
                                 Theme="{StaticResource HeaderButtonTheme}" Padding="12,0"
                                 Command="{Binding ShowAccount}"
                                 IsVisible="{Binding ShowAccountEntry}"
-                                AutomationProperties.Name="{Binding AccountCaption}">
-                            <ToolTip.Tip>
-                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding AccountCaption}"/>
-                            </ToolTip.Tip>
+                                AutomationProperties.Name="{Binding AccountCaption}"
+                                ToolTip.Tip="{Binding AccountCaption}">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderAccount}"/>
                                 <TextBlock Text="{Binding AccountCaption}"
@@ -157,10 +139,8 @@
                         <Button Theme="{StaticResource HeaderButtonTheme}"
                                 Command="{Binding OpenTopUp}"
                                 IsVisible="{Binding HasTopUp}"
-                                AutomationProperties.Name="{Binding Strings.TopUp}">
-                            <ToolTip.Tip>
-                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.TopUp}"/>
-                            </ToolTip.Tip>
+                                AutomationProperties.Name="{Binding Strings.TopUp}"
+                                ToolTip.Tip="{Binding Strings.TopUp}">
                             <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderTopupCard}"/>
                         </Button>
                     </StackPanel>
@@ -172,10 +152,8 @@
                             <Button Name="MessageCenterButton"
                                     Theme="{StaticResource HeaderButtonTheme}"
                                     Command="{Binding ShowMessageCenter}"
-                                    AutomationProperties.Name="{Binding Strings.MessageCenter}">
-                                <ToolTip.Tip>
-                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.MessageCenter}"/>
-                                </ToolTip.Tip>
+                                    AutomationProperties.Name="{Binding Strings.MessageCenter}"
+                                    ToolTip.Tip="{Binding Strings.MessageCenter}">
                                 <Image Width="15" Height="15" Source="{StaticResource IconArtHeaderNoticeBell}"/>
                             </Button>
                             <Popup PlacementTarget="{Binding #MessageCenterButton}"
@@ -233,44 +211,34 @@
                         </Panel>
                         <Button Theme="{StaticResource HeaderButtonTheme}"
                                 Command="{Binding ShowSettings}"
-                                AutomationProperties.Name="{Binding Strings.Settings}">
-                            <ToolTip.Tip>
-                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Settings}"/>
-                            </ToolTip.Tip>
+                                AutomationProperties.Name="{Binding Strings.Settings}"
+                                ToolTip.Tip="{Binding Strings.Settings}">
                             <Image Width="16" Height="16" Source="{StaticResource IconArtHeaderSettings}"/>
                         </Button>
                         <Panel IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}">
                             <Button Theme="{StaticResource HeaderButtonTheme}"
                                     Command="{Binding ToggleImmersion}"
                                     IsVisible="{Binding !IsImmersion}"
-                                    AutomationProperties.Name="{Binding Strings.EnterImmersion}">
-                                <ToolTip.Tip>
-                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.EnterImmersion}"/>
-                                </ToolTip.Tip>
+                                    AutomationProperties.Name="{Binding Strings.EnterImmersion}"
+                                    ToolTip.Tip="{Binding Strings.EnterImmersion}">
                                 <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Text="&#xE740;"/>
                             </Button>
                             <Button Theme="{StaticResource HeaderButtonTheme}"
                                     Command="{Binding ToggleImmersion}"
                                     IsVisible="{Binding IsImmersion}"
-                                    AutomationProperties.Name="{Binding Strings.ExitImmersion}">
-                                <ToolTip.Tip>
-                                    <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.ExitImmersion}"/>
-                                </ToolTip.Tip>
+                                    AutomationProperties.Name="{Binding Strings.ExitImmersion}"
+                                    ToolTip.Tip="{Binding Strings.ExitImmersion}">
                                 <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Text="&#xE73F;"/>
                             </Button>
                         </Panel>
                         <Button Theme="{StaticResource HeaderButtonTheme}" Name="MinimizeButton"
-                                AutomationProperties.Name="{Binding Strings.Minimize}">
-                            <ToolTip.Tip>
-                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Minimize}"/>
-                            </ToolTip.Tip>
+                                AutomationProperties.Name="{Binding Strings.Minimize}"
+                                ToolTip.Tip="{Binding Strings.Minimize}">
                             <Image Width="14" Height="14" Source="{StaticResource IconArtHeaderMinimize}"/>
                         </Button>
                         <Button Theme="{StaticResource HeaderButtonTheme}" Name="CloseButton"
-                                AutomationProperties.Name="{Binding Strings.Close}">
-                            <ToolTip.Tip>
-                                <ToolTip Theme="{StaticResource HeaderTipTheme}" Content="{Binding Strings.Close}"/>
-                            </ToolTip.Tip>
+                                AutomationProperties.Name="{Binding Strings.Close}"
+                                ToolTip.Tip="{Binding Strings.Close}">
                             <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderClose}"/>
                         </Button>
                     </StackPanel>

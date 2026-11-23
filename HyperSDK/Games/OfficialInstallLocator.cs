@@ -1,5 +1,6 @@
 using HyperSDK.Install;
 using HyperSDK.Platform.Interop;
+using Windows.Win32.System.Registry;
 
 namespace HyperSDK.Games;
 
@@ -49,7 +50,7 @@ public static class OfficialInstallLocator
 
         foreach (var brand in BrandKeys)
         {
-            using var key = RegKey.Open(Advapi32.HkeyCurrentUser, brand);
+            using var key = RegKey.Open(HKEY.HKEY_CURRENT_USER, brand);
             if (key is null) continue;
 
             foreach (var name in key.GetSubKeyNames())
@@ -79,7 +80,7 @@ public static class OfficialInstallLocator
 
     private static IEnumerable<string> ScanUninstallEntries()
     {
-        foreach (var root in (nint[])[Advapi32.HkeyLocalMachine, Advapi32.HkeyCurrentUser])
+        foreach (var root in (HKEY[])[HKEY.HKEY_LOCAL_MACHINE, HKEY.HKEY_CURRENT_USER])
         {
             foreach (var path in UninstallKeys)
             {

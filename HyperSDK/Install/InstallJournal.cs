@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Buffers.Binary;
 
 namespace HyperSDK.Install;
 
@@ -45,23 +45,29 @@ public sealed class InstallJournal : IAsyncDisposable
         if (!DurableFile.Exists(path)) return [];
 
         var records = new List<JournalRecord>();
-        using var reader = new StreamReader(
-            new FileStream(LongPath.Io(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-                bufferSize: 64 * 1024, FileOptions.Asynchronous),
-            DurableFile.Utf8NoBom);
-
-        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        await using var stream = new FileStream(LongPath.Io(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            bufferSize: 64 * 1024, FileOptions.Asynchronous);
+        var header = new byte[sizeof(int)];
+        while (await stream.ReadAtLeastAsync(header, header.Length, false, ct).ConfigureAwait(false)
+               == header.Length)
         {
-            if (line.Length == 0) continue;
-            try
-            {
-                var record = JsonSerializer.Deserialize(line, InstallJournalJsonContext.Default.JournalRecord);
-                if (record is not null) records.Add(record);
-            }
-            catch (JsonException)
-            {
+            var length = BinaryPrimitives.ReadInt32LittleEndian(header);
+            if (length is <= 0 or > 256 * 1024)
+                throw new InstallException("The install journal has an invalid record length.");
 
-            }
+            var payload = new byte[length];
+            if (await stream.ReadAtLeastAsync(payload, length, false, ct).ConfigureAwait(false)
+                != length)
+                break; // 文件位移只发生在整条记录持久化后。
+
+            using var reader = new BinaryReader(new ReadOnlyMemoryStream(payload));
+            var op = (JournalOp)reader.ReadByte();
+            var relativePath = reader.ReadString();
+            var backup = reader.ReadString();
+            if (!Enum.IsDefined(op) || relativePath.Length == 0 || reader.BaseStream.Position != length)
+                throw new InstallException("The install journal contains an invalid record.");
+
+            records.Add(new JournalRecord { Op = op, Path = relativePath, Backup = backup.Length == 0 ? null : backup });
         }
 
         return records;
@@ -125,7 +131,11 @@ public sealed class InstallJournal : IAsyncDisposable
             ct.ThrowIfCancellationRequested();
             var record = records[i];
 
-            if (!PathSafety.TryResolve(root, record.Path, out var target, out _, out _)) continue;
+            if (!PathSafety.TryResolve(root, record.Path, out var target, out _, out _))
+            {
+                complete = false;
+                continue;
+            }
 
             switch (record.Op)
             {
@@ -142,13 +152,13 @@ public sealed class InstallJournal : IAsyncDisposable
 
                 case JournalOp.Replace:
                 case JournalOp.Remove:
-                    if (record.Backup is null)
+                    if (record.Backup is null ||
+                        !PathSafety.TryResolve(rollback, record.Backup, out var saved, out _, out _))
                     {
                         complete = false;
                         break;
                     }
 
-                    var saved = Path.Combine(rollback, record.Backup);
                     if (!DurableFile.TryGetFilePresence(saved, out var backupExists))
                     {
                         complete = false;
@@ -206,16 +216,23 @@ public sealed class InstallJournal : IAsyncDisposable
 
     private async Task AppendAsync(JournalRecord record, CancellationToken ct)
     {
-        _records.Add(record);
-        if (_stream is null) return;
-
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var line = JsonSerializer.Serialize(record, InstallJournalJsonContext.Default.JournalRecord);
-            var bytes = DurableFile.Utf8NoBom.GetBytes(line + "\n");
-            await _stream.WriteAsync(bytes, ct).ConfigureAwait(false);
-            await _stream.FlushAsync(ct).ConfigureAwait(false);
+            if (_stream is not null)
+            {
+                using var bytes = new MemoryStream();
+                using var writer = new BinaryWriter(bytes);
+                writer.Write(0);
+                writer.Write((byte)record.Op);
+                writer.Write(record.Path);
+                writer.Write(record.Backup ?? "");
+                var length = (int)bytes.Length;
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.GetBuffer(), length - sizeof(int));
+                await _stream.WriteAsync(bytes.GetBuffer().AsMemory(0, length), ct).ConfigureAwait(false);
+                await _stream.FlushAsync(ct).ConfigureAwait(false);
+            }
+            _records.Add(record);
         }
         finally
         {

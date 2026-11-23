@@ -16,6 +16,8 @@ public sealed record DownloadItem
 
     public string? Md5 { get; init; }
 
+    internal string? OfficialPartialPath { get; init; }
+
     public static DownloadItem FromManifest(ManifestEntry entry, Uri baseUri)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -47,15 +49,6 @@ public sealed class DownloadSession
 
     public required IReadOnlyList<DownloadItem> Items { get; init; }
 
-    public string? StateDirectory { get; init; }
-
-    internal string ResolveStateDirectory() =>
-        StateDirectory is { Length: > 0 } dir
-            ? Path.GetFullPath(dir)
-            : Path.Combine(Path.GetFullPath(InstallRoot), ".hyperlauncher");
-
-    internal string SessionFilePath() =>
-        Path.Combine(ResolveStateDirectory(), SessionId + ".session.json");
 }
 
 public enum DownloadOutcome

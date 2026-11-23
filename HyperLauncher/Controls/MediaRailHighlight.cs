@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace HyperLauncher.Controls;
 
@@ -12,12 +13,13 @@ public sealed class MediaRailHighlight : Control
     private const double Diameter = 30;
     private const double BackdropRedrawPadding = 20;
     private static readonly BoxShadows HoverShadow = BoxShadows.Parse("0 2 8.66 0 #8C000000");
+    private static readonly IBrush HoverFill = new ImmutableSolidColorBrush(Colors.White, 0.25);
 
     private static readonly StyledProperty<double> HighlightOpacityProperty =
         AvaloniaProperty.Register<MediaRailHighlight, double>("HighlightOpacity");
 
     private Point _center;
-    private bool _hovered;
+    private TimeSpan _duration;
 
     static MediaRailHighlight() => AffectsRender<MediaRailHighlight>(HighlightOpacityProperty);
 
@@ -30,17 +32,20 @@ public sealed class MediaRailHighlight : Control
             _center = next;
         }
 
-        _hovered = center.HasValue;
-        Transitions = duration == TimeSpan.Zero ? null :
-        [
-            new DoubleTransition
-            {
-                Property = HighlightOpacityProperty,
-                Duration = duration,
-                Easing = new SplineEasing(0.4, 0, 0.2, 1)
-            }
-        ];
-        SetValue(HighlightOpacityProperty, _hovered ? 1 : 0);
+        if (Transitions is null || _duration != duration)
+        {
+            _duration = duration;
+            Transitions = duration == TimeSpan.Zero ? null :
+            [
+                new DoubleTransition
+                {
+                    Property = HighlightOpacityProperty,
+                    Duration = duration,
+                    Easing = new SplineEasing(0.4, 0, 0.2, 1)
+                }
+            ];
+        }
+        SetValue(HighlightOpacityProperty, center.HasValue ? 1 : 0);
         InvalidateVisual();
     }
 
@@ -50,10 +55,10 @@ public sealed class MediaRailHighlight : Control
         context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size).Inflate(BackdropRedrawPadding));
 
         var opacity = GetValue(HighlightOpacityProperty);
-        if (!_hovered && opacity <= 0) return;
+        if (opacity <= 0) return;
 
         var circle = new Rect(_center.X - Diameter / 2, _center.Y - Diameter / 2, Diameter, Diameter);
-        var fill = new SolidColorBrush(Colors.White, opacity * 0.25);
-        context.DrawRectangle(fill, null, circle, Diameter / 2, Diameter / 2, _hovered ? HoverShadow : default);
+        using var fade = context.PushOpacity(opacity);
+        context.DrawRectangle(HoverFill, null, circle, Diameter / 2, Diameter / 2, HoverShadow);
     }
 }

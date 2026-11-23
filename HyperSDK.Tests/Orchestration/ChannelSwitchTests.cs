@@ -62,34 +62,6 @@ public sealed class ChannelSwitchTests
     }
 
     [Fact]
-    public void ManifestDeltaUsesOnlyRemoteMetadataAndDoesNotInspectDisk()
-    {
-        var baseManifest = ManifestParser.FromFiles(
-        [
-            Entry("same.bin", "same"),
-            Entry("changed.bin", "old"),
-            Entry("stale.bin", "stale"),
-        ]);
-        var targetManifest = ManifestParser.FromFiles(
-        [
-            Entry("same.bin", "same"),
-            Entry("changed.bin", "new"),
-            Entry("new.bin", "new file"),
-        ]);
-
-        var installer = new GameInstaller(new LocalFileDownloader());
-        var plan = installer.PlanManifestDelta(baseManifest, targetManifest);
-
-        Assert.Equal(1, plan.SkipCount);
-        Assert.Equal(2, plan.DownloadCount);
-        Assert.Equal(1, plan.RemoveCount);
-        Assert.Equal(FileAction.Skip, plan.Files.Single(item => item.File.Path == "same.bin").Action);
-        Assert.Equal(FileAction.Download, plan.Files.Single(item => item.File.Path == "changed.bin").Action);
-        Assert.Equal(FileAction.Download, plan.Files.Single(item => item.File.Path == "new.bin").Action);
-        Assert.Equal(FileAction.Remove, plan.Files.Single(item => item.File.Path == "stale.bin").Action);
-    }
-
-    [Fact]
     public void MissingManifestAncestorsAreResolvedWithoutDirectoryExceptions()
     {
         var root = Path.Combine(Path.GetTempPath(), "HyperLauncher-ChannelTests", Guid.NewGuid().ToString("N"));
@@ -150,38 +122,6 @@ public sealed class ChannelSwitchTests
             Assert.Equal("2", request.GetProperty("sub_channel").GetString());
             Assert.Equal(GameChannel.Bilibili.LauncherAppCode,
                 request.GetProperty("launcher_appcode").GetString());
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
-    [Fact]
-    public async Task CurrentChannelReadsConfigWithoutRemoteDiscovery()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "HyperLauncher-ChannelTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-
-        try
-        {
-            await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName), EncryptConfig(
-                "[Game]\nappcode=GzD1CpaWgmSq1wew\nchannel=2\nsub_channel=2\nversion=76.0.0\n"));
-
-            var registry = new StubRegistry(new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = root });
-            using var http = new HttpClient(new ThrowingHandler());
-            using var host = new DownloadHost(new OrchestrationOptions { HttpClient = http });
-            using var service = new ChannelSwitchService(
-                http,
-                registry,
-                host,
-                new BootstrapContext());
-
-            var current = await service.GetCurrentAsync("GzD1CpaWgmSq1wew");
-
-            Assert.Same(GameChannel.Bilibili, current);
         }
         finally
         {

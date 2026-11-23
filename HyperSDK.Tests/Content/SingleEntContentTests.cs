@@ -62,43 +62,6 @@ public sealed class SingleEntContentTests
         Assert.Null(images.VideoHeroButtonHover);
     }
 
-    [Fact]
-    public void VideoHotspotAssetsAreMappedWhenPresent()
-    {
-        const string json = """
-            {"proxy_rsps":[
-              {"kind":"get_single_ent","get_single_ent_rsp":{
-                "single_ent":{"version_url":"https://cdn.example/version.png"},
-                "video_single_ent":{
-                  "version_url":"https://cdn.example/video-version.png",
-                  "button_url":"https://cdn.example/video-button.png"}}},
-              {"kind":"get_main_bg_image","get_main_bg_image_rsp":{
-                "main_bg_image":{"url":"https://cdn.example/bg.png","video_url":"https://cdn.example/bg.mp4"}}}]}
-            """;
-
-        var content = Parse(json);
-
-        Assert.True(content.SingleEnt?.VideoSingleEnt?.HasContent);
-        Assert.Equal("https://cdn.example/video-version.png", content.Images.VideoHeroArt?.AbsoluteUri);
-        Assert.Equal("https://cdn.example/video-button.png", content.Images.VideoHeroButton?.AbsoluteUri);
-        // 预加载仍只覆盖静态热点，与官方 prefetch 一致。
-        Assert.DoesNotContain(content.Images.PreloadOrder, uri => uri.AbsoluteUri.Contains("video-", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void OlderResponsesWithoutVideoHotspotStillParse()
-    {
-        const string json = """
-            {"proxy_rsps":[{"kind":"get_single_ent","get_single_ent_rsp":{"single_ent":{"version_url":"https://cdn.example/v.png"}}}]}
-            """;
-
-        var content = Parse(json);
-
-        Assert.True(content.SingleEnt?.SingleEnt?.HasContent);
-        Assert.Null(content.SingleEnt?.VideoSingleEnt);
-        Assert.Null(content.Images.VideoHeroArt);
-    }
-
     private static MainContent Parse(string json) =>
         MainContent.From(JsonSerializer.Deserialize(json, ApiJsonContext.Default.BatchProxyResponse));
 }

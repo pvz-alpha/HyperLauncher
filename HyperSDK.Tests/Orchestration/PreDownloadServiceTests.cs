@@ -1,7 +1,10 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
+using HyperSDK.Content;
+using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
@@ -22,6 +25,11 @@ public sealed class PreDownloadServiceTests
         var game = new Game { AppCode = "endfield", GameName = "Endfield", IsGame = true };
 
         Directory.CreateDirectory(root);
+        const string appCode = "6LL0KJuqHBVz33WK";
+        var uuid = GameConfigReader.DeriveUuid(appCode, "1", "cn")!;
+        await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName),
+            ManifestCrypto.Encrypt(Encoding.UTF8.GetBytes(
+                $"[Game]\nappcode={appCode}\nchannel=1\nsub_channel=1\nregion=cn\nversion=1.4.4\n")));
         using var selection = new SelectionProbe(game);
         using var registry = new RegistryProbe(new InstalledGame
         {
@@ -75,14 +83,10 @@ public sealed class PreDownloadServiceTests
             await service.InvokeAsync();
             await service.LastOperation.WaitAsync(TimeSpan.FromSeconds(10));
 
-            var staging = InstallLocations.PreDownloadStagingRoot(root);
-            var volume = Path.Combine(InstallPaths.PayloadDirectory(staging), "update.zip.001");
+            var staging = Path.Combine(root, "launcher_tmp", uuid);
+            var volume = Path.Combine(staging, "preload", "update.zip.001.tmp");
             Assert.Equal(bytes, await File.ReadAllBytesAsync(volume));
-            Assert.Equal("1.5.3", PreDownloadService.ReadMarker(staging));
-            Assert.Equal(
-                ("1.4.4", "1.5.3"),
-                PreDownloadService.ReadIdentity(staging));
-            Assert.False(Directory.Exists(Path.Combine(staging, "extracted")));
+            Assert.False(Directory.Exists(Path.Combine(staging, "decompress")));
 
             await service.RefreshAsync(game.AppCode);
             Assert.Equal(PreDownloadState.PreDownloadFinish, service.CurrentState);

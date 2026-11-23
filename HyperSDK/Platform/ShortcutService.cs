@@ -1,6 +1,9 @@
 using System.Runtime.InteropServices;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform.Interop;
+using Windows.Win32;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace HyperSDK.Platform;
 
@@ -154,7 +157,7 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
             if (icon is not null) link.SetIconLocation(icon, index);
 
             link.SetDescription(Clamp(description, ShellLinkNative.InfoTipSize - 1));
-            link.SetShowCmd(User32.SwShowNormal);
+            link.SetShowCmd((int)SHOW_WINDOW_CMD.SW_SHOWNORMAL);
 
             var persist = (IPersistFile)instance;
             persist.Save(linkPath, 1);
@@ -221,21 +224,34 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
 
         fixed (char* p = linkPath)
         {
-            Shell32.SHChangeNotify(
-                deleted ? Shell32.ShcneDelete : Shell32.ShcneCreate,
-                Shell32.ShcnfPathW | Shell32.ShcnfFlush,
+            PInvoke.SHChangeNotify(
+                deleted ? SHCNE_ID.SHCNE_DELETE : SHCNE_ID.SHCNE_CREATE,
+                SHCNF_FLAGS.SHCNF_PATHW | SHCNF_FLAGS.SHCNF_FLUSH,
                 p,
                 null);
         }
     }
 
     private static string? UserDesktop =>
-        Shell32.GetKnownFolder(Shell32.FolderIdDesktop)
+        GetKnownFolder(PInvoke.FOLDERID_Desktop)
         ?? NullIfEmpty(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
 
     private static string? CommonDesktop =>
-        Shell32.GetKnownFolder(Shell32.FolderIdPublicDesktop)
+        GetKnownFolder(PInvoke.FOLDERID_PublicDesktop)
         ?? NullIfEmpty(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+
+    private static unsafe string? GetKnownFolder(in Guid folderId)
+    {
+        var result = PInvoke.SHGetKnownFolderPath(in folderId, 0, default, out var path);
+        try
+        {
+            return result.Value >= 0 && path.Value is not null ? path.ToString() : null;
+        }
+        finally
+        {
+            PInvoke.CoTaskMemFree(path.Value);
+        }
+    }
 
     private static string? BuildLinkPath(string? desktop, string name)
     {

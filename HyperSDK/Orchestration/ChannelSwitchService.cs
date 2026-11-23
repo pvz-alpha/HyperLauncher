@@ -262,7 +262,7 @@ public sealed class ChannelSwitchService : IChannelSwitchService, IDisposable
                 throw new ChannelSwitchException("The active installation changed after the switch was planned.");
 
             using var linked = LinkOperationToken(plan.AppCode, cancellationToken);
-            using var downloader = _host.CreateFileDownloader(InstallLocations.TransfersDirectory(plan.InstallRoot));
+            using var downloader = _host.CreateFileDownloader();
             var pauseBeforeDownload = false;
             lock (_operationGate)
             {

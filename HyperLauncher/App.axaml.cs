@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using HyperLauncher.Composition;
+using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperLauncher.Views;
@@ -26,6 +27,7 @@ namespace HyperLauncher
 
         public override void Initialize()
         {
+            HoverTip.UseForTextTips();
             AvaloniaXamlLoader.Load(this);
         }
 
@@ -58,6 +60,8 @@ namespace HyperLauncher
                 _mainViewModelActivation = mainViewModel.Activator.Activate();
 
                 var localization = services.GetRequiredService<ILocalizationService>();
+                var dialogs = services.GetRequiredService<IDialogService>();
+                var actions = services.GetRequiredService<GameActionService>();
                 _trayLifecycle = new TrayLifecycleService(
                     desktop,
                     mainWindow,
@@ -66,15 +70,36 @@ namespace HyperLauncher
                     Program.Guard,
                     selection,
                     catalog,
-                    services.GetRequiredService<INavigationService>());
+                    services.GetRequiredService<INavigationService>(),
+                    dialogs,
+                    actions);
 
                 var account = services.GetRequiredService<IAccountService>();
                 var toasts = services.GetRequiredService<IToastService>();
-                var dialogs = services.GetRequiredService<IDialogService>();
                 var registry = services.GetRequiredService<IGameRegistry>();
                 var gameProcesses = services.GetRequiredService<IGameProcessLauncher>();
-                var actions = services.GetRequiredService<GameActionService>();
-                var preDownload = services.GetRequiredService<IPreDownloadService>();
+                var preDownload = services.GetRequiredService<PreDownloadService>();
+                var actionRequests = actions.Requests
+                    .Merge(preDownload.Requests)
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .Subscribe(request =>
+                    {
+                        if (selection.CurrentGame?.AppCode != request.AppCode || !mainWindow.IsActive) return;
+                        switch (request.Kind)
+                        {
+                            case GameActionRequestKind.SignIn:
+                                dialogs.Show(AppDialog.Login);
+                                break;
+                            case GameActionRequestKind.Notice when request.MessageKey is { } notice:
+                                toasts.Show(localization[notice], ToastKind.Success);
+                                break;
+                            case GameActionRequestKind.Error:
+                                var key = request.MessageKey ?? "error.unknown";
+                                var message = localization[key];
+                                toasts.Show(message == key ? localization["error.unknown"] : message, ToastKind.Error);
+                                break;
+                        }
+                    });
                 var refreshLifetime = new CancellationTokenSource();
                 var refreshToken = refreshLifetime.Token;
                 var refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
@@ -89,6 +114,10 @@ namespace HyperLauncher
                 {
                     try
                     {
+                        // 官方启动器可能在 HyperLauncher 打开期间更新同一份游戏。
+                        if (!actions.IsBusy && !preDownload.IsBusy)
+                            await registry.RefreshAsync(refreshToken);
+
                         await Task.WhenAll(
                             catalog.RefreshAsync(refreshToken),
                             actions.RefreshAsync(cancellationToken: refreshToken),
@@ -121,7 +150,7 @@ namespace HyperLauncher
                 {
                     try
                     {
-                        await Task.WhenAll(gameProcesses.ReattachAsync(refreshToken), registry.RefreshAsync(refreshToken));
+                        await gameProcesses.ReattachAsync(refreshToken);
                         ScanGameProcesses();
                     }
                     catch (OperationCanceledException) when (refreshToken.IsCancellationRequested) { }
@@ -174,7 +203,7 @@ namespace HyperLauncher
                 processTimer.Tick += (_, _) => ScanGameProcesses();
                 processTimer.Start();
 
-                desktop.ShutdownRequested += (_, _) =>
+                desktop.Exit += (_, _) =>
                 {
                     mainWindow.Activated -= OnActivated;
                     refreshTimer.Stop();
@@ -183,6 +212,7 @@ namespace HyperLauncher
                     refreshLifetime.Dispose();
                     expirySubscription.Dispose();
                     restrictionSubscription.Dispose();
+                    actionRequests.Dispose();
                     _trayLifecycle?.Dispose();
                     _trayLifecycle = null;
                     _mainViewModelActivation?.Dispose();

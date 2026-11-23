@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using System.Text;
+using HyperSDK.Content;
 using HyperSDK.Install;
 
 namespace HyperSDK.Games;
@@ -33,11 +33,6 @@ public static class GameConfigReader
 
     private const string Section = "Game";
 
-    private static readonly byte[] Key = Convert.FromHexString(
-        "c0f30e1ce763bbc21cc355a34303ac50399444bff68c4a22af398c0a166ee143");
-
-    private static readonly byte[] Iv = Convert.FromHexString("33467861192750649501937264608400");
-
     public static async Task<GameConfigIni?> TryReadAsync(
         string installRoot, CancellationToken cancellationToken = default)
     {
@@ -61,45 +56,24 @@ public static class GameConfigReader
         return Parse(cipher);
     }
 
-    public static GameConfigIni? Parse(ReadOnlySpan<byte> cipher)
+    public static GameConfigIni? Parse(ReadOnlySpan<byte> cipher) =>
+        ManifestCrypto.TryDecrypt(cipher) is { } plain ? ParseIni(Encoding.UTF8.GetString(plain)) : null;
+
+    private static GameConfigIni? ParseIni(ReadOnlySpan<char> text)
     {
-
-        if (cipher.Length == 0 || cipher.Length % 16 != 0) return null;
-
-        byte[] plain;
-        try
-        {
-            using var aes = Aes.Create();
-            aes.Key = Key;
-            plain = aes.DecryptCbc(cipher, Iv, PaddingMode.PKCS7);
-        }
-        catch (CryptographicException) { return null; }
-
-        string text;
-        try
-        {
-            text = Encoding.UTF8.GetString(plain);
-        }
-        catch (ArgumentException) { return null; }
-
-        return ParseIni(text);
-    }
-
-    private static GameConfigIni? ParseIni(string text)
-    {
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> values = [with(StringComparer.OrdinalIgnoreCase)];
         var inSection = false;
 
-        foreach (var raw in text.Split('\n'))
+        foreach (var range in text.Split('\n'))
         {
-            var line = raw.Trim().TrimEnd('\r');
-            if (line.Length == 0 || line[0] is ';' or '#') continue;
+            var line = text[range].Trim();
+            if (line.IsEmpty || line[0] is ';' or '#') continue;
 
             if (line[0] == '[')
             {
                 var close = line.IndexOf(']');
                 if (close < 0) continue;
-                inSection = line.AsSpan(1, close - 1).Trim().Equals(Section, StringComparison.OrdinalIgnoreCase);
+                inSection = line[1..close].Trim().Equals(Section, StringComparison.OrdinalIgnoreCase);
                 continue;
             }
 
@@ -108,7 +82,7 @@ public static class GameConfigReader
             var equals = line.IndexOf('=');
             if (equals <= 0) continue;
 
-            values[line[..equals].Trim()] = Unquote(line[(equals + 1)..].Trim());
+            values[line[..equals].Trim().ToString()] = Unquote(line[(equals + 1)..].Trim());
         }
 
         if (values.Count == 0) return null;
@@ -136,20 +110,17 @@ public static class GameConfigReader
         if (string.IsNullOrEmpty(appCode)) return null;
 
         var input = (appCode + channel + region).ToLowerInvariant();
-        Span<byte> digest = stackalloc byte[16];
-        MD5.HashData(Encoding.UTF8.GetBytes(input), digest);
-
-        return Convert.ToHexStringLower(digest);
+        return ManifestCrypto.Md5Hex(Encoding.UTF8.GetBytes(input));
     }
 
     private static string? Get(Dictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) && value.Length > 0 ? value : null;
 
-    private static string Unquote(string value)
+    private static string Unquote(ReadOnlySpan<char> value)
     {
-        if (value.Length < 2 || value[0] != '"' || value[^1] != '"') return value;
+        if (value.Length < 2 || value[0] != '"' || value[^1] != '"') return value.ToString();
 
-        var inner = value[1..^1];
+        var inner = value[1..^1].ToString();
         return inner.Contains('\\', StringComparison.Ordinal)
             ? inner.Replace("\\\"", "\"", StringComparison.Ordinal)
                    .Replace("\\\\", "\\", StringComparison.Ordinal)

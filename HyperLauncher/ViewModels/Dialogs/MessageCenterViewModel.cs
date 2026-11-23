@@ -9,8 +9,6 @@ namespace HyperLauncher.ViewModels.Dialogs;
 
 public sealed class MessageItem(string id, string category, string content, DateTimeOffset? at, string? jumpUrl, bool pinned, bool needsToken) : ReactiveObject
 {
-    private bool _isRead;
-
     public string Id { get; } = id;
 
     public string Category { get; } = category;
@@ -30,15 +28,15 @@ public sealed class MessageItem(string id, string category, string content, Date
 
     public bool IsRead
     {
-        get => _isRead;
+        get;
         set
         {
-            this.RaiseAndSetIfChanged(ref _isRead, value);
+            this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsUnread));
         }
     }
 
-    public bool IsUnread => !_isRead;
+    public bool IsUnread => !IsRead;
 }
 
 /// <summary>服务端消息列表、已读状态和跳转行为的对话框状态。</summary>

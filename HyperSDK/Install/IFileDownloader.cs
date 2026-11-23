@@ -14,6 +14,8 @@ public sealed record FileDownloadRequest
     public bool AllowResume { get; init; } = true;
 
     public string? RelativePath { get; init; }
+
+    internal string? OfficialPartialPath { get; init; }
 }
 
 public readonly record struct DownloadedFile(string Path, long Size, string? Md5);

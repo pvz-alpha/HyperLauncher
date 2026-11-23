@@ -1,5 +1,8 @@
 using System.Globalization;
 using HyperSDK.Platform.Interop;
+using Windows.Win32;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.System.SystemInformation;
 
 namespace HyperSDK.Platform;
 
@@ -109,10 +112,10 @@ internal static class HardwareProbe
 
     internal static unsafe long TotalPhysicalMemory()
     {
-        var status = default(MemoryStatusEx);
-        status.dwLength = (uint)sizeof(MemoryStatusEx);
+        var status = default(MEMORYSTATUSEX);
+        status.dwLength = (uint)sizeof(MEMORYSTATUSEX);
 
-        if (!Kernel32.GlobalMemoryStatusEx(&status)) return 0;
+        if (!PInvoke.GlobalMemoryStatusEx(ref status)) return 0;
 
         return status.ullTotalPhys > long.MaxValue ? 0 : (long)status.ullTotalPhys;
     }
@@ -123,13 +126,13 @@ internal static class HardwareProbe
 
         for (uint index = 0; index < 16; index++)
         {
-            var device = default(DisplayDeviceW);
-            device.cb = (uint)sizeof(DisplayDeviceW);
+            var device = default(DISPLAY_DEVICEW);
+            device.cb = (uint)sizeof(DISPLAY_DEVICEW);
 
-            if (!User32.EnumDisplayDevices(null, index, &device, 0)) break;
-            if ((device.StateFlags & User32.DisplayDeviceMirroringDriver) != 0) continue;
+            if (!PInvoke.EnumDisplayDevices(default, index, &device, 0)) break;
+            if ((device.StateFlags & DISPLAY_DEVICE_STATE_FLAGS.DISPLAY_DEVICE_MIRRORING_DRIVER) != 0) continue;
 
-            var name = new string(device.DeviceString).Trim();
+            var name = device.DeviceString.ToString().Trim();
             if (name.Length == 0) continue;
             if (names.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
 
@@ -161,9 +164,9 @@ internal static class HardwareProbe
     {
         uint major = 0, minor = 0, build = 0;
 
-        var info = default(RtlOsVersionInfoExW);
-        info.dwOSVersionInfoSize = (uint)sizeof(RtlOsVersionInfoExW);
-        if (Ntdll.RtlGetVersion(&info) == 0)
+        var info = default(OSVERSIONINFOW);
+        info.dwOSVersionInfoSize = (uint)sizeof(OSVERSIONINFOW);
+        if (Windows.Wdk.PInvoke.RtlGetVersion(&info).Value == 0)
         {
             major = info.dwMajorVersion;
             minor = info.dwMinorVersion;
@@ -205,18 +208,17 @@ internal static class HardwareProbe
         }.Where(static part => !string.IsNullOrEmpty(part)));
     }
 
-    internal static unsafe string? NativeArchitecture()
+    internal static string? NativeArchitecture()
     {
-        var info = default(SystemInfo);
-        Kernel32.GetNativeSystemInfo(&info);
+        PInvoke.GetNativeSystemInfo(out var info);
 
-        return info.wProcessorArchitecture switch
+        return info.Anonymous.Anonymous.wProcessorArchitecture switch
         {
-            Kernel32.ProcessorArchitectureAmd64 => "x64",
-            Kernel32.ProcessorArchitectureArm64 => "arm64",
-            Kernel32.ProcessorArchitectureIntel => "x86",
-            Kernel32.ProcessorArchitectureArm => "arm",
-            Kernel32.ProcessorArchitectureIa64 => "ia64",
+            PROCESSOR_ARCHITECTURE.PROCESSOR_ARCHITECTURE_AMD64 => "x64",
+            PROCESSOR_ARCHITECTURE.PROCESSOR_ARCHITECTURE_ARM64 => "arm64",
+            PROCESSOR_ARCHITECTURE.PROCESSOR_ARCHITECTURE_INTEL => "x86",
+            PROCESSOR_ARCHITECTURE.PROCESSOR_ARCHITECTURE_ARM => "arm",
+            PROCESSOR_ARCHITECTURE.PROCESSOR_ARCHITECTURE_IA64 => "ia64",
             _ => null,
         };
     }

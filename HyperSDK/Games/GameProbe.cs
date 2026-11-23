@@ -31,7 +31,10 @@ public sealed record DetectedInstall
 
     public GameConfigIni? Config { get; init; }
 
-    public string? Version => State?.Version ?? Config?.Version;
+    // 安装事务中途可能已经替换 config.ini，恢复前仍应使用已提交的版本。
+    public string? Version => State?.Pending is not null
+        ? State.Version
+        : Config?.Version ?? State?.Version;
 
     public long? RecordedSize { get; init; }
 

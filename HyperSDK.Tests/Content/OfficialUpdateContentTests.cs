@@ -49,12 +49,12 @@ public sealed class OfficialUpdateContentTests
                   },
                   "pre_patch": {
                     "version": "1.4.4",
-                    "package_size": "1024",
+                    "package_size": "768",
                     "total_size": "35625370310",
                     "patches": [{
-                      "url": "https://cdn.example/patch.zip.001",
-                      "md5": "11111111111111111111111111111111",
-                      "package_size": "1024"
+                      "url": "https://cdn.example/pre-download.zip.001",
+                      "md5": "66666666666666666666666666666666",
+                      "package_size": "768"
                     }]
                   }
                 }
@@ -81,9 +81,7 @@ public sealed class OfficialUpdateContentTests
         Assert.Equal(35_625_370_310, patch.ExpandedSize);
         Assert.Equal("0123456789abcdef0123456789abcdef", patch.Password);
         Assert.Equal("patch.zip.001", Assert.Single(patch.Parts).FileName);
-        Assert.Equal(new Uri("https://cdn.example/1.4.4/regular-patch.zip"), patch.RegularPackage?.Url);
-        Assert.Equal(16384, patch.RegularPackage?.Size);
-        Assert.False(patch.RegularPackage?.IsSizeAuthoritative);
+        Assert.Null(patch.RegularPackage);
         Assert.Equal(new Uri("https://cdn.example/patch.json"), patch.PatchInfo?.Url);
         Assert.Equal(new Uri("https://cdn.example/verify_files"), patch.VerifyFiles?.Url);
         Assert.Equal(["move", "patch"], patch.VerifyCategories);
@@ -92,8 +90,10 @@ public sealed class OfficialUpdateContentTests
             preDownload?.OfficialPreDownload);
         Assert.Equal("1.3.3", pre.SourceVersion);
         Assert.Equal("1.4.4", pre.TargetVersion);
-        Assert.Equal("patch.zip.001", Assert.Single(pre.Parts).FileName);
-        Assert.Equal(1024, preDownload?.TotalBytes);
+        var prePart = Assert.Single(pre.Parts);
+        Assert.Equal("pre-download.zip.001", prePart.FileName);
+        Assert.Equal("66666666666666666666666666666666", prePart.Md5);
+        Assert.Equal(768, preDownload?.TotalBytes);
     }
 
     [Fact]
@@ -136,60 +136,7 @@ public sealed class OfficialUpdateContentTests
         Assert.Empty(patch.Parts);
         Assert.Null(patch.Password);
         Assert.Equal(new Uri("https://cdn.example/regular-patch.zip"), patch.RegularPackage?.Url);
-    }
-
-    [Theory]
-    [InlineData("1.2.4", 3, 41_321_100_013L)]
-    [InlineData("1.3.3", 2, 35_625_370_310L)]
-    public async Task ResolverKeepsSourceSpecificPatchPlan(
-        string sourceVersion,
-        int partCount,
-        long expandedSize)
-    {
-        var parts = string.Join(',', Enumerable.Range(1, partCount).Select(index => $$"""
-            {"url":"https://cdn.example/{{sourceVersion}}/patch.zip.{{index:000}}","md5":"11111111111111111111111111111111","package_size":"1024"}
-            """));
-        var response = $$"""
-            {
-              "seq":"1",
-              "proxy_rsps":[{
-                "kind":"get_latest_game",
-                "get_latest_game_rsp":{
-                  "request_version":"{{sourceVersion}}",
-                  "version":"1.4.4",
-                  "pkg":{"file_path":"https://cdn.example/1.4.4/files","total_size":"112037239895"},
-                  "patch":{
-                    "url":"https://cdn.example/{{sourceVersion}}/regular-patch.zip",
-                    "md5":"55555555555555555555555555555555",
-                    "package_size":"8192",
-                    "total_size":"{{expandedSize}}",
-                    "patches":[{{parts}}],
-                    "v2_patch_info_url":"https://cdn.example/{{sourceVersion}}/patch.json",
-                    "v2_patch_info_md5":"22222222222222222222222222222222",
-                    "v2_patch_info_size":"2048",
-                    "v2_verify_files_url":"https://cdn.example/{{sourceVersion}}/verify_files",
-                    "v2_verify_files_md5":"33333333333333333333333333333333",
-                    "v2_verify_files_size":"4096",
-                    "cd_key":"published-password"
-                  },
-                  "pre_patch":null
-                }
-              }]
-            }
-            """;
-        using var http = new HttpClient(new StaticHandler(response));
-        var resolver = new LiveGameContentResolver(
-            http,
-            options: LauncherApiOptions.Default with { MaxRetryAttempts = 0 });
-        resolver.MapAppCode("endfield", "6LL0KJuqHBVz33WK");
-
-        var latest = await resolver.GetLatestAsync("endfield");
-
-        var patch = Assert.IsType<HyperSDK.Install.OfficialPatchPackage>(latest?.OfficialPatch);
-        Assert.Equal(sourceVersion, patch.SourceVersion);
-        Assert.Equal("1.4.4", patch.TargetVersion);
-        Assert.Equal(expandedSize, patch.ExpandedSize);
-        Assert.Equal(partCount, patch.Parts.Count);
+        Assert.True(patch.RegularPackage?.IsSizeAuthoritative);
     }
 
     private sealed class StaticHandler(string body) : HttpMessageHandler

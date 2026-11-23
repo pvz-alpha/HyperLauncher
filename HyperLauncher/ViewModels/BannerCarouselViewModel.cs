@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -408,27 +410,21 @@ public sealed class BannerSlide : ReactiveObject
 
 }
 
-public static partial class Motion
+public static class Motion
 {
-    private const uint SpiGetClientAreaAnimation = 0x1042;
-
     private static readonly Lazy<bool> OsPrefersReduced = new(QueryOperatingSystem);
 
     public static bool IsReducedByOs => OsPrefersReduced.Value;
 
     public static bool IsReduced(bool fromSettings) => fromSettings || OsPrefersReduced.Value;
 
-    [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SystemParametersInfo(uint action, uint param, ref int value, uint winIni);
-
-    private static bool QueryOperatingSystem()
+    private static unsafe bool QueryOperatingSystem()
     {
         if (!OperatingSystem.IsWindows()) return false;
 
-        var animationsEnabled = 1;
-        return SystemParametersInfo(SpiGetClientAreaAnimation, 0, ref animationsEnabled, 0)
-            && animationsEnabled == 0;
+        BOOL animationsEnabled = true;
+        return PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETCLIENTAREAANIMATION,
+            0, &animationsEnabled, 0) && !animationsEnabled;
     }
 }
 

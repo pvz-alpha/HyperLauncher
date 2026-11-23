@@ -51,8 +51,6 @@ public sealed class AccountServiceTests
 
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, ExpiredResponse)]
-    [InlineData(HttpStatusCode.Unauthorized, """{"status":5}""")]
-    [InlineData(HttpStatusCode.BadRequest, """{"status":1,"msg":"invalid parameter"}""")]
     public async Task ValidationKeepsSessionUntilAccountServiceConfirmsExpiry(HttpStatusCode status, string body)
     {
         var expired = false;

@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
 using HyperLauncher.Composition;
+using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
@@ -129,7 +130,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
         surface.RenderTransform = IsOpen ? TransformOperations.Identity : ClosedTransform;
         IsHitTestVisible = IsOpen;
         surface.IsEnabled = IsOpen;
-        if (!IsOpen) ToolTip.SetIsOpen(DashboardHelp, false);
+        if (!IsOpen) HoverTip.Dismiss(DashboardHelp);
     }
 
     private void RestartReadoutEntrance()
@@ -258,7 +259,7 @@ public partial class DashboardPanel : ReactiveUserControl<DashboardViewModel>
 
     private void OnShowDisclaimer(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) ToolTip.SetIsOpen(button, true);
+        if (sender is Button button) HoverTip.SetText(button, ToolTip.GetTip(button) as string);
     }
 
     private static DashboardViewModel CreateViewModel() =>

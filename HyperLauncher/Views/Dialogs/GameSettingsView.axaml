@@ -163,11 +163,6 @@
                     IsEnabled="{Binding IsInstalled}" />
             <Button Classes="dialog-inline"
                     Margin="0,0,8,8"
-                    Content="{Binding RepairLabel}"
-                    Command="{Binding Repair}"
-                    IsEnabled="{Binding IsInstalled}" />
-            <Button Classes="dialog-inline"
-                    Margin="0,0,8,8"
                     Content="{Binding ShortcutLabel}"
                     Command="{Binding CreateShortcut}"
                     IsEnabled="{Binding IsInstalled}" />

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Collections.Concurrent;
 using System.Text;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -225,7 +226,7 @@ public sealed class NoticeStrings
 
 public static class NoticeDates
 {
-    private static readonly Dictionary<string, string> PatternCache = [];
+    private static readonly ConcurrentDictionary<string, string> MonthDayPatterns = new(StringComparer.Ordinal);
 
     public static string Format(DateTimeOffset? timestamp, CultureInfo culture)
     {
@@ -238,81 +239,38 @@ public static class NoticeDates
             : local.ToString("d", culture);
     }
 
-    private static string MonthDayPattern(CultureInfo culture)
-    {
-        var key = culture.Name;
-        lock (PatternCache)
-        {
-            if (PatternCache.TryGetValue(key, out var cached)) return cached;
-        }
-
-        var pattern = StripYear(culture.DateTimeFormat.ShortDatePattern);
-        if (pattern.Length == 0) pattern = culture.DateTimeFormat.ShortDatePattern;
-
-        lock (PatternCache)
-        {
-            PatternCache[key] = pattern;
-        }
-
-        return pattern;
-    }
+    private static string MonthDayPattern(CultureInfo culture) =>
+        MonthDayPatterns.GetOrAdd(culture.DateTimeFormat.ShortDatePattern, static pattern =>
+            StripYear(pattern) is { Length: > 0 } monthDay ? monthDay : pattern);
 
     private static string StripYear(string pattern)
     {
-        var tokens = Tokenize(pattern);
-        tokens.RemoveAll(static t => t.Kind == TokenKind.Field && t.Text[0] == 'y');
-
-        while (tokens.Count > 0 && tokens[0].Kind != TokenKind.Field) tokens.RemoveAt(0);
-        while (tokens.Count > 0 && tokens[^1].Kind != TokenKind.Field) tokens.RemoveAt(tokens.Count - 1);
-
         var builder = new StringBuilder(pattern.Length);
-        foreach (var token in tokens) builder.Append(token.Text);
-        return builder.ToString();
-    }
-
-    private static List<Token> Tokenize(string pattern)
-    {
-        var tokens = new List<Token>();
-
+        var lastField = 0;
         for (var i = 0; i < pattern.Length;)
         {
-            var c = pattern[i];
+            var start = i++;
+            var c = pattern[start];
+            if (char.IsAsciiLetter(c))
+            {
+                while (i < pattern.Length && pattern[i] == c) i++;
+                if (c == 'y') continue;
+                builder.Append(pattern.AsSpan(start, i - start));
+                lastField = builder.Length;
+                continue;
+            }
 
             if (c is '\'' or '"')
             {
-                var start = i++;
                 while (i < pattern.Length && pattern[i] != c) i++;
                 if (i < pattern.Length) i++;
-                tokens.Add(new Token(TokenKind.Literal, pattern[start..i]));
             }
-            else if (c == '\\' && i + 1 < pattern.Length)
-            {
-                tokens.Add(new Token(TokenKind.Literal, pattern.Substring(i, 2)));
-                i += 2;
-            }
-            else if (char.IsAsciiLetter(c))
-            {
-                var start = i;
-                while (i < pattern.Length && pattern[i] == c) i++;
-                tokens.Add(new Token(TokenKind.Field, pattern[start..i]));
-            }
-            else
-            {
-                var start = i;
-                while (i < pattern.Length && !char.IsAsciiLetter(pattern[i]) && pattern[i] is not ('\'' or '"' or '\\')) i++;
-                tokens.Add(new Token(TokenKind.Separator, pattern[start..i]));
-            }
+            else if (c == '\\' && i < pattern.Length) i++;
+
+            if (lastField > 0) builder.Append(pattern.AsSpan(start, i - start));
         }
 
-        return tokens;
+        builder.Length = lastField;
+        return builder.ToString();
     }
-
-    private enum TokenKind
-    {
-        Field,
-        Literal,
-        Separator,
-    }
-
-    private readonly record struct Token(TokenKind Kind, string Text);
 }

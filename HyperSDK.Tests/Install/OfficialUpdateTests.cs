@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using HyperSDK.Content;
 using HyperSDK.Install;
+using HyperSDK.Games;
 using HyperSDK.Models;
 using Xunit;
 
@@ -14,8 +15,11 @@ public sealed class OfficialUpdateTests
     private const string AesArchiveBase64 =
         "UEsDBDMAAQBjAMcCFF0AAAAARQAAACkAAAALAAsAcGF5bG9hZC50eHQBmQcAAgBBRQMAAMoq+sGfFXd9MQQ9mfiMAcYUHUqnZeG6XGFF7bz0i5sbLIcQpPp5Z65KrwledFy8APUZSB/xdbtRuQI5EyhEMI06F82Dm1BLAQI/ADMAAQBjAMcCFF0AAAAARQAAACkAAAALAC8AAAAAAAAAIAAAAAAAAABwYXlsb2FkLnR4dAoAIAAAAAAAAQAYABIH4uT2L90BAAAAAAAAAAAAAAAAAAAAAAGZBwACAEFFAwAAUEsFBgAAAAABAAEAaAAAAHkAAAAAAA==";
 
-    [Fact]
-    public async Task OfficialUpdateRunsArchiveManifestAndJournalPipeline()
+    [Theory]
+    [InlineData("ProbeSecret42", 2)]
+    [InlineData("ProbeSecret42", 1)]
+    [InlineData("incorrect-key", 2)]
+    public async Task OfficialUpdateRunsArchiveManifestAndJournalPipeline(string? password, int cachedVolumes)
     {
         using var fixture = new TempFixture();
         var installRoot = Path.Combine(fixture.Root, "game");
@@ -25,14 +29,24 @@ public sealed class OfficialUpdateTests
         await File.WriteAllTextAsync(Path.Combine(installRoot, "payload.txt"), "old");
 
         var archive = Convert.FromBase64String(AesArchiveBase64);
-        var archivePath = Path.Combine(sourceRoot, "patch.zip.001");
-        await File.WriteAllBytesAsync(archivePath, archive);
-        var preDownloadRoot = Path.Combine(fixture.Root, "predownload");
-        var preDownloadPayload = InstallPaths.PayloadDirectory(preDownloadRoot);
-        Directory.CreateDirectory(preDownloadPayload);
-        await File.WriteAllBytesAsync(Path.Combine(preDownloadPayload, "patch.zip.001"), archive);
+        var preDownloadRoot = await CreateOfficialPreloadAsync(installRoot);
+        var split = archive.Length / 2;
+        var first = archive[..split];
+        var second = archive[split..];
+        var firstCached = Path.Combine(preDownloadRoot, "formal.zip.001.tmp");
+        var secondCached = Path.Combine(preDownloadRoot, "formal.zip.002.tmp");
+        var unrelatedVolume = Path.Combine(preDownloadRoot, "pre-download.zip.001.tmp");
+        var firstRemote = Path.Combine(sourceRoot, "formal.zip.001");
+        var secondRemote = Path.Combine(sourceRoot, "formal.zip.002");
+        await File.WriteAllBytesAsync(firstCached, first);
+        await File.WriteAllBytesAsync(secondCached, cachedVolumes == 2 ? second : new byte[second.Length]);
+        if (cachedVolumes == 1)
+            await File.WriteAllBytesAsync(secondRemote, second);
+        await File.WriteAllBytesAsync(unrelatedVolume, first);
         var expected = Encoding.UTF8.GetBytes("HyperLauncher official v2 archive probe.\n");
         var expectedMd5 = Convert.ToHexStringLower(MD5.HashData(expected));
+        var regularPath = Path.Combine(sourceRoot, "patch.zip");
+        await File.WriteAllBytesAsync(regularPath, BuildZip("payload.txt", expected));
 
         var patchJson = $$"""
                           {"version":"2.0.0","vfs_base_path":"","files":[{"name":"payload.txt","name_path":"","md5":"{{expectedMd5}}","size":{{expected.Length}},"diffType":1,"local_path":"payload.txt"}]}
@@ -56,67 +70,84 @@ public sealed class OfficialUpdateTests
             InstalledAt = DateTimeOffset.UtcNow,
         });
 
-        var target = ManifestParser.FromFiles(
-        [
-            new ManifestFile
-            {
-                Path = "payload.txt",
-                Md5 = expectedMd5,
-                Size = expected.Length,
-                Section = ManifestSection.Move,
-            },
-        ]);
+        var targetConfig = BuildGameConfig("2.0.0");
+        await File.WriteAllBytesAsync(Path.Combine(sourceRoot, GameConfigReader.FileName), targetConfig);
+        var targetConfigMd5 = ManifestCrypto.Md5Hex(targetConfig);
+        var gameFilesText = $$"""
+            {"path":"payload.txt","md5":"{{expectedMd5}}","size":{{expected.Length}}}
+            {"path":"config.ini","md5":"{{targetConfigMd5}}","size":{{targetConfig.Length}}}
+            """;
+        var targetGameFiles = ManifestCrypto.Encrypt(Encoding.UTF8.GetBytes(gameFilesText));
+        var target = ManifestCrypto.ReadManifest(targetGameFiles);
+        target = new GameManifest(target.Files, target.Rejected) { OfficialBytes = targetGameFiles };
         var installer = new GameInstaller(
             new LocalFileDownloader { ComputeHash = true },
             new ManagedSingleStreamPatchApplier(),
             new InstallerOptions { EnforceDiskSpace = false });
 
-        var result = await installer.UpdateAsync(new UpdateRequest
+        var request = new UpdateRequest
         {
             InstallRoot = installRoot,
             TargetManifest = target,
             TargetVersion = "2.0.0",
             FileUrlPrefix = new Uri(sourceRoot + Path.DirectorySeparatorChar),
-            PreDownloadStagingRoot = preDownloadRoot,
-            PreDownloadSourceVersion = "1.0.0",
-            PreDownloadTargetVersion = "2.0.0",
+            AppCode = "endfield",
             OfficialPatch = new OfficialPatchPackage
             {
                 SourceVersion = "1.0.0",
                 TargetVersion = "2.0.0",
-                Password = "ProbeSecret42",
+                Password = password,
                 ExpandedSize = expected.Length,
                 Parts =
                 [
                     new OfficialArchivePart
                     {
-                        Url = new Uri(Path.Combine(sourceRoot, "formal-package-must-not-download.zip.001")),
-                        FileName = "patch.zip.001",
-                        Size = archive.Length,
-                        Md5 = Convert.ToHexStringLower(MD5.HashData(archive)),
+                        Url = new Uri(firstRemote),
+                        FileName = "formal.zip.001",
+                        Size = first.Length,
+                        Md5 = Convert.ToHexStringLower(MD5.HashData(first)),
+                    },
+                    new OfficialArchivePart
+                    {
+                        Url = new Uri(secondRemote),
+                        FileName = "formal.zip.002",
+                        Size = second.Length,
+                        Md5 = Convert.ToHexStringLower(MD5.HashData(second)),
                     },
                 ],
-                RegularPackage = new OfficialRemoteFile
-                {
-                    Url = new Uri(Path.Combine(sourceRoot, "formal-package-must-not-download.zip")),
-                    Size = 1,
-                    IsSizeAuthoritative = false,
-                    Md5 = "00000000000000000000000000000000",
-                },
+                RegularPackage = RemoteFile(regularPath),
                 PatchInfo = RemoteFile(patchInfoPath),
                 VerifyFiles = RemoteFile(verifyPath),
             },
-        });
+        };
 
+        if (password != "ProbeSecret42")
+        {
+            // 解密失败时保留缓存和源安装。正式清单有分卷时，备用 URL 不参与选包。
+            var failure = await Record.ExceptionAsync(() => installer.UpdateAsync(request));
+            Assert.True(failure is InvalidDataException or CryptographicException, failure?.ToString());
+            Assert.Equal("old", await File.ReadAllTextAsync(Path.Combine(installRoot, "payload.txt")));
+            Assert.True(File.Exists(firstCached));
+            Assert.True(File.Exists(secondCached));
+            return;
+        }
+
+        var result = await installer.UpdateAsync(request);
         Assert.Equal(InstallStatus.Completed, result.Status);
+        Assert.Equal(cachedVolumes == 2 ? 2 : 3, result.FilesDownloaded);
         Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(installRoot, "payload.txt")));
+        Assert.Equal(targetGameFiles, await File.ReadAllBytesAsync(InstallPaths.InstalledManifestFile(installRoot)));
+        Assert.Equal("2.0.0", (await GameConfigReader.TryReadAsync(installRoot))?.Version);
+        Assert.Equal(verifyCipher, await File.ReadAllBytesAsync(Path.Combine(installRoot, "verify_files")));
         Assert.Equal("2.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
         Assert.False(File.Exists(InstallPaths.JournalFile(installRoot)));
-        Assert.False(Directory.Exists(preDownloadRoot));
+        Assert.False(File.Exists(firstCached));
+        Assert.Equal(cachedVolumes == 1, File.Exists(secondCached));
+        Assert.Equal(first, await File.ReadAllBytesAsync(unrelatedVolume));
     }
 
     [Fact]
-    public async Task OfficialUpdateWithoutCompletePreDownloadUsesRegularUnencryptedZip()
+    public async Task OfficialUpdateWithoutFormalPartsUsesSinglePackage()
     {
         using var fixture = new TempFixture();
         var installRoot = Path.Combine(fixture.Root, "game");
@@ -124,10 +155,9 @@ public sealed class OfficialUpdateTests
             "payload.txt", "regular formal archive\n"u8.ToArray()));
         Directory.CreateDirectory(installRoot);
         await File.WriteAllTextAsync(Path.Combine(installRoot, "payload.txt"), "old");
-        var preDownloadRoot = Path.Combine(fixture.Root, "predownload");
-        var preDownloadPayload = InstallPaths.PayloadDirectory(preDownloadRoot);
-        Directory.CreateDirectory(preDownloadPayload);
-        await File.WriteAllBytesAsync(Path.Combine(preDownloadPayload, "must-not-download-aes.zip.001"), [1]);
+        var preDownloadRoot = await CreateOfficialPreloadAsync(installRoot);
+        var corruptVolume = Path.Combine(preDownloadRoot, "must-not-download-aes.zip.001.tmp");
+        await File.WriteAllBytesAsync(corruptVolume, [1]);
 
         var expected = "regular formal archive\n"u8.ToArray();
         var expectedMd5 = Convert.ToHexStringLower(MD5.HashData(expected));
@@ -162,26 +192,15 @@ public sealed class OfficialUpdateTests
             }]),
             TargetVersion = "2.0.0",
             FileUrlPrefix = new Uri(fixture.Root + Path.DirectorySeparatorChar),
-            PreDownloadStagingRoot = preDownloadRoot,
-            PreDownloadSourceVersion = "1.0.0",
-            PreDownloadTargetVersion = "2.0.0",
+            AppCode = "endfield",
             OfficialPatch = new OfficialPatchPackage
             {
                 SourceVersion = "1.0.0",
                 TargetVersion = "2.0.0",
-                Password = "published-password",
-                Parts =
-                [new OfficialArchivePart
-                {
-                    Url = new Uri(Path.Combine(fixture.Root, "must-not-download-aes.zip.001")),
-                    FileName = "must-not-download-aes.zip.001",
-                    Size = 1,
-                    Md5 = "00000000000000000000000000000000",
-                }],
                 RegularPackage = new OfficialRemoteFile
                 {
                     Url = new Uri(archivePath),
-                    // 该字段在正式 patch 中可能只是预下载分卷总量，不能用于长度拒绝。
+                    // 没有权威长度时仍可按 MD5 校验。
                     Size = 1,
                     IsSizeAuthoritative = false,
                     Md5 = Convert.ToHexStringLower(MD5.HashData(await File.ReadAllBytesAsync(archivePath))),
@@ -195,7 +214,7 @@ public sealed class OfficialUpdateTests
         Assert.Equal(InstallStatus.Completed, result.Status);
         Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(installRoot, "payload.txt")));
         Assert.Equal("2.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
-        Assert.False(Directory.Exists(preDownloadRoot));
+        Assert.True(File.Exists(corruptVolume));
     }
 
     [Fact]
@@ -267,34 +286,6 @@ public sealed class OfficialUpdateTests
 
         Assert.Equal("old", await File.ReadAllTextAsync(Path.Combine(installRoot, "payload.txt")));
         Assert.Equal("1.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
-    }
-
-    [Fact]
-    public void OfficialPreDownloadReuseRequiresMatchingSourceAndTargetVersions()
-    {
-        var package = new OfficialPatchPackage
-        {
-            SourceVersion = "1.4.4",
-            TargetVersion = "1.5.3",
-            Password = "published-password",
-            Parts = [],
-        };
-        var request = new UpdateRequest
-        {
-            InstallRoot = "C:\\game",
-            TargetManifest = ManifestParser.FromFiles([]),
-            TargetVersion = "1.5.3",
-            FileUrlPrefix = new Uri("https://cdn.example.invalid/files/"),
-            PreDownloadStagingRoot = "C:\\cache",
-            PreDownloadSourceVersion = "1.4.4",
-            PreDownloadTargetVersion = "1.5.3",
-        };
-
-        Assert.True(GameInstaller.CanReusePreDownload(request, package));
-        Assert.False(GameInstaller.CanReusePreDownload(
-            request with { PreDownloadSourceVersion = "1.3.3" }, package));
-        Assert.False(GameInstaller.CanReusePreDownload(
-            request with { PreDownloadTargetVersion = "1.4.4" }, package));
     }
 
     [Fact]
@@ -380,27 +371,6 @@ public sealed class OfficialUpdateTests
     }
 
     [Fact]
-    public async Task AesArchiveCanBeExtractedFromSplitVolumes()
-    {
-        using var fixture = new TempFixture();
-        var archive = Convert.FromBase64String(AesArchiveBase64);
-        var volumes = new List<string>();
-        for (var offset = 0; offset < archive.Length; offset += 16)
-        {
-            var length = Math.Min(16, archive.Length - offset);
-            volumes.Add(fixture.Write(
-                $"probe.zip.{volumes.Count + 1:D3}", archive.AsSpan(offset, length).ToArray()));
-        }
-
-        await ArchiveExtractor.ExtractWithPasswordAsync(
-            volumes, "ProbeSecret42", fixture.Root, ct: CancellationToken.None);
-
-        Assert.Equal(
-            "HyperLauncher official v2 archive probe.\n",
-            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "payload.txt")));
-    }
-
-    [Fact]
     public async Task FullInstallDownloadsRegularZipVolumesAndExtractsIntoInstallRoot()
     {
         using var fixture = new TempFixture();
@@ -472,60 +442,6 @@ public sealed class OfficialUpdateTests
         Assert.False(Directory.Exists(Path.Combine(fixture.Root, "staging")));
     }
 
-    [Fact]
-    public async Task FullInstallUsesFilesCdnOnlyForContentMissingFromArchive()
-    {
-        using var fixture = new TempFixture();
-        var installRoot = Path.Combine(fixture.Root, "game");
-        var sourceRoot = Path.Combine(fixture.Root, "files");
-        Directory.CreateDirectory(sourceRoot);
-        var missing = "downloaded from the file tree"u8.ToArray();
-        await File.WriteAllBytesAsync(Path.Combine(sourceRoot, "missing.bin"), missing);
-
-        var archivePath = fixture.Write("full.zip", BuildZip("present.bin", "from archive"u8.ToArray()));
-        var package = new PackageEntry
-        {
-            Path = "full.zip",
-            Url = new Uri(archivePath),
-            Size = new FileInfo(archivePath).Length,
-            Md5 = Convert.ToHexStringLower(MD5.HashData(File.ReadAllBytes(archivePath))),
-        };
-        var manifest = ManifestParser.FromFiles(
-        [
-            new ManifestFile
-            {
-                Path = "present.bin",
-                Md5 = Convert.ToHexStringLower(MD5.HashData("from archive"u8.ToArray())),
-                Size = 12,
-                Section = ManifestSection.Move,
-            },
-            new ManifestFile
-            {
-                Path = "missing.bin",
-                Md5 = Convert.ToHexStringLower(MD5.HashData(missing)),
-                Size = missing.Length,
-                Section = ManifestSection.Move,
-            },
-        ]);
-
-        var result = await new GameInstaller(
-            new LocalFileDownloader { ComputeHash = true },
-            options: new InstallerOptions { EnforceDiskSpace = false })
-            .InstallAsync(new InstallRequest
-            {
-                InstallRoot = installRoot,
-                Manifest = manifest,
-                Version = "1.0.0",
-                FileUrlPrefix = new Uri(sourceRoot + Path.DirectorySeparatorChar),
-                Packages = [package],
-                StagingRoot = Path.Combine(fixture.Root, "staging"),
-            });
-
-        Assert.Equal(InstallStatus.Completed, result.Status);
-        Assert.Equal(missing, await File.ReadAllBytesAsync(Path.Combine(installRoot, "missing.bin")));
-        Assert.Equal(2, result.FilesPlaced);
-    }
-
     private static byte[] BuildZip(string path, byte[] content)
     {
         using var output = new MemoryStream();
@@ -537,18 +453,6 @@ public sealed class OfficialUpdateTests
         }
 
         return output.ToArray();
-    }
-
-    [Fact]
-    public async Task AesArchiveRejectsWrongPassword()
-    {
-        using var fixture = new TempFixture();
-        var archive = Convert.FromBase64String(AesArchiveBase64);
-        var volume = fixture.Write("probe.zip.001", archive);
-
-        await Assert.ThrowsAnyAsync<Exception>(() => ArchiveExtractor.ExtractWithPasswordAsync(
-            [volume], "wrong-password", fixture.Root, ct: CancellationToken.None));
-        Assert.False(File.Exists(Path.Combine(fixture.Root, "payload.txt")));
     }
 
     [Fact]
@@ -569,33 +473,6 @@ public sealed class OfficialUpdateTests
         await Assert.ThrowsAsync<ZipSlipException>(() => ArchiveExtractor.ExtractWithPasswordAsync(
             [archivePath], "unused", output, ct: CancellationToken.None));
         Assert.False(File.Exists(Path.Combine(fixture.Root, "outside.txt")));
-    }
-
-    [Fact]
-    public async Task MultiVolumeStreamReadsAndSeeksAcrossBoundaries()
-    {
-        using var fixture = new TempFixture();
-        var paths = new[]
-        {
-            fixture.Write("one.part", [0, 1, 2]),
-            fixture.Write("two.part", [3, 4]),
-            fixture.Write("three.part", [5, 6, 7, 8]),
-        };
-
-        await using var stream = new MultiVolumeReadStream(paths);
-        var all = new byte[9];
-        await stream.ReadExactlyAsync(all);
-        Assert.Equal(Enumerable.Range(0, 9).Select(static i => (byte)i), all);
-
-        stream.Seek(2, SeekOrigin.Begin);
-        var crossing = new byte[5];
-        await stream.ReadExactlyAsync(crossing);
-        Assert.Equal([2, 3, 4, 5, 6], crossing);
-
-        stream.Seek(-2, SeekOrigin.End);
-        Assert.Equal(7, stream.ReadByte());
-        Assert.Equal(8, stream.ReadByte());
-        Assert.Equal(-1, stream.ReadByte());
     }
 
     [Theory]
@@ -656,21 +533,6 @@ public sealed class OfficialUpdateTests
         Assert.False(File.Exists(outputPath));
     }
 
-    [Fact]
-    public void OfficialPathsCombineAllManifestPrefixes()
-    {
-        Assert.Equal(
-            "Endfield_Data/StreamingAssets/VFS/group/file.chk",
-            GameInstaller.JoinOfficialPath(
-                "Endfield_Data/StreamingAssets/VFS", "group", "file.chk"));
-        Assert.Equal(
-            "vfs_files/vfs_patch/diff/group_file.chk_patch",
-            GameInstaller.JoinOfficialPath(
-                "vfs_files/vfs_patch", "diff", "group_file.chk_patch"));
-        Assert.Throws<InstallException>(() =>
-            GameInstaller.JoinOfficialPath("vfs_files/vfs_patch", "..", "outside.bin"));
-    }
-
     private static byte[] BuildPatch(int oldSize, byte[] literal, bool compressed)
     {
         var newSize = checked(oldSize + literal.Length + 1);
@@ -720,6 +582,17 @@ public sealed class OfficialUpdateTests
         patch.Write(payload);
         return patch.ToArray();
     }
+
+    private static async Task<string> CreateOfficialPreloadAsync(string root)
+    {
+        await File.WriteAllBytesAsync(Path.Combine(root, GameConfigReader.FileName),
+            BuildGameConfig("1.0.0"));
+        var uuid = GameConfigReader.DeriveUuid("6LL0KJuqHBVz33WK", "1", "cn")!;
+        return Directory.CreateDirectory(Path.Combine(root, "launcher_tmp", uuid, "preload")).FullName;
+    }
+
+    private static byte[] BuildGameConfig(string version) => ManifestCrypto.Encrypt(Encoding.UTF8.GetBytes(
+        $"[Game]\nappcode=6LL0KJuqHBVz33WK\nchannel=1\nsub_channel=1\nregion=cn\nversion={version}\n"));
 
     private static OfficialRemoteFile RemoteFile(string path)
     {

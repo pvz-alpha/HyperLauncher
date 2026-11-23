@@ -4,7 +4,7 @@ using System.Text;
 using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
-using HyperSDK.Platform.Interop;
+using Windows.Win32;
 
 namespace HyperSDK.Platform;
 
@@ -271,7 +271,7 @@ public sealed class SingleInstanceGuard : ISingleInstanceGuard
     {
         try
         {
-            return Kernel32.ProcessIdToSessionId(Kernel32.GetCurrentProcessId(), out var session)
+            return PInvoke.ProcessIdToSessionId((uint)Environment.ProcessId, out var session)
                 ? session
                 : 0;
         }

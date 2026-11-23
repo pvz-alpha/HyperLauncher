@@ -23,6 +23,7 @@ public class MainViewModel : ViewModelBase
     private readonly ObservableAsPropertyHelper<AppPage> _currentPage;
     private readonly ObservableAsPropertyHelper<Game?> _currentGame;
     private readonly ObservableAsPropertyHelper<ChromeStrings> _strings;
+    private readonly ObservableAsPropertyHelper<bool> _useMotion;
 
     private bool _isImmersion;
     private bool _openedFirstMicrocodeNotice;
@@ -47,6 +48,11 @@ public class MainViewModel : ViewModelBase
         ShowAccountEntry = bootstrap.Channel == LauncherChannel.Official;
 
         _isImmersion = settings.Launcher.ImmersionMode;
+        _useMotion = settings.LauncherChanged
+            .Select(static launcher => !Motion.IsReduced(launcher.ReduceMotion))
+            .DistinctUntilChanged()
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .ToProperty(this, nameof(UseMotion), !Motion.IsReduced(settings.Launcher.ReduceMotion));
 
         _currentPage = navigation.Current
             .ObserveOn(AvaloniaScheduler.Instance)
@@ -196,6 +202,8 @@ public class MainViewModel : ViewModelBase
     public Game? CurrentGame => _currentGame.Value;
 
     public ChromeStrings Strings => _strings.Value;
+
+    public bool UseMotion => _useMotion.Value;
 
     public string AccountCaption
     {

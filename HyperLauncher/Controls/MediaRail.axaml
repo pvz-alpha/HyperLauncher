@@ -19,6 +19,8 @@
       <Setter Property="Width" Value="54" />
       <Setter Property="Height" Value="30" />
       <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="ToolTip.Placement" Value="Left" />
+      <Setter Property="ToolTip.HorizontalOffset" Value="20" />
       <Setter Property="Template">
         <ControlTemplate>
           <Panel Background="Transparent">
@@ -93,10 +95,10 @@
                   </Grid>
                 </Button>
 
-                <Popup PlacementTarget="{Binding #MediaTarget}"
+                <controls:HoverPopup PlacementTarget="{Binding #MediaTarget}"
                        Placement="LeftEdgeAlignedTop"
-                       IsLightDismissEnabled="False"
-                       IsOpen="{Binding IsFlyoutOpen, Mode=TwoWay}">
+                       FadeDuration="{StaticResource HlDurationNormal}"
+                       IsShown="{Binding IsFlyoutOpen, Mode=TwoWay}">
                   <Grid ColumnDefinitions="Auto,10"
                         Background="Transparent"
                         HorizontalAlignment="Left"
@@ -107,7 +109,7 @@
                                             Item="{Binding Item}" />
                     <Border Grid.Column="1" Background="Transparent" />
                   </Grid>
-                </Popup>
+                </controls:HoverPopup>
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -131,7 +133,6 @@
                     PointerEntered="OnButtonPointerEntered" PointerExited="OnButtonPointerExited"
                     Command="{Binding ToggleDashboard}"
                     ToolTip.Tip="{Binding DashboardToggleLabel}"
-                    ToolTip.Placement="Left"
                     IsVisible="{Binding Dashboard.IsAvailable}">
               <Image Width="{StaticResource HlIconSizeRail}"
                      Height="{StaticResource HlIconSizeRail}"
@@ -144,8 +145,7 @@
                       PointerEntered="OnButtonPointerEntered" PointerExited="OnButtonPointerExited"
                       Command="{Binding Survey.Open}"
                       AutomationProperties.Name="{Binding SurveyLabel}"
-                      ToolTip.Tip="{Binding SurveyLabel}"
-                      ToolTip.Placement="Left">
+                      ToolTip.Tip="{Binding SurveyLabel}">
                 <Canvas Width="30" Height="30">
                   <Path Data="{StaticResource IconSidebarSurveyClipboard}" Stroke="White" StrokeThickness="1.77778" />
                 </Canvas>

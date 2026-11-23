@@ -155,12 +155,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         var plan = await PlanAsync(session, root, progress, ct).ConfigureAwait(false);
 
         DiskSpacePreflight.Ensure(root, plan.BytesStillNeeded, _options.FreeSpaceMarginBytes);
-        Log($"plan: {plan.Pending.Count} to fetch, {plan.FilesAlreadyPresent} present, " +
+        Log($"plan {session.SessionId}: {plan.Pending.Count} to fetch, {plan.FilesAlreadyPresent} present, " +
             $"{plan.BytesStillNeeded:N0} B needed, {plan.BytesAlreadyPresent:N0} B on disk");
-
-        var sessionFile = session.SessionFilePath();
-        var created = ResumeStore.TryReadSession(sessionFile)?.CreatedUtc ?? DateTimeOffset.UtcNow;
-        await WriteSessionAsync(session, sessionFile, plan, created, SessionStatus.Running, ct).ConfigureAwait(false);
 
         var state = new RunState();
 
@@ -207,16 +203,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             StopKind.Cancel or StopKind.CancelAndClear => DownloadOutcome.Canceled,
             _ => failures.Length == 0 ? DownloadOutcome.Completed : DownloadOutcome.Failed,
         };
-
-        var status = outcome switch
-        {
-            DownloadOutcome.Paused => SessionStatus.Paused,
-            DownloadOutcome.Canceled => SessionStatus.Canceled,
-            DownloadOutcome.Completed => SessionStatus.Completed,
-            _ => SessionStatus.Failed,
-        };
-
-        await WriteSessionAsync(session, sessionFile, plan, created, status, CancellationToken.None).ConfigureAwait(false);
 
         return new DownloadResult
         {
@@ -273,7 +259,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                 continue;
             }
 
-            pending.Add(BuildPlannedFile(session.SessionId, item, destination, ref resumedBytes));
+            await ResumeStore.ImportOfficialPartialAsync(item, destination, ct).ConfigureAwait(false);
+            pending.Add(BuildPlannedFile(item, destination, ref resumedBytes));
         }
 
         if (hashCandidates.Count > 0)
@@ -308,7 +295,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
                 Log($"existing file failed md5, refetching: {item.RelativePath}");
                 ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
-                pending.Add(BuildPlannedFile(session.SessionId, item, destination, ref resumedBytes));
+                await ResumeStore.ImportOfficialPartialAsync(item, destination, ct).ConfigureAwait(false);
+                pending.Add(BuildPlannedFile(item, destination, ref resumedBytes));
             }
         }
 
@@ -329,7 +317,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         };
     }
 
-    private PlannedFile BuildPlannedFile(string sessionId, DownloadItem item, string destination, ref long resumedBytes)
+    private PlannedFile BuildPlannedFile(DownloadItem item, string destination, ref long resumedBytes)
     {
         var partPath = PathSafety.PartPathFor(destination);
         var part = new FileInfo(partPath);
@@ -369,7 +357,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             Item = item,
             Destination = destination,
             PartPath = partPath,
-            SessionId = sessionId,
             ResumeOffset = offset,
             State = state,
 
@@ -640,8 +627,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             IsSizeKnown = file.Item.IsSizeKnown,
             Md5 = file.Item.Md5,
             Validator = validator,
-            SessionId = file.SessionId,
-            StartedUtc = DateTimeOffset.UtcNow,
             CleanStop = false,
         };
 
@@ -840,44 +825,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         pump.Publish();
     }
 
-    private async Task WriteSessionAsync(
-        DownloadSession session,
-        string sessionFile,
-        DownloadPlan plan,
-        DateTimeOffset created,
-        SessionStatus status,
-        CancellationToken ct)
-    {
-        List<SessionItemState>? items = null;
-        if (_options.PersistItemList)
-        {
-            items = [with(session.Items.Count)];
-            foreach (var item in session.Items)
-            {
-                items.Add(new SessionItemState
-                {
-                    Path = item.RelativePath,
-                    Url = item.Url.AbsoluteUri,
-                    Size = item.Size,
-                    IsSizeKnown = item.IsSizeKnown,
-                    Md5 = item.Md5,
-                });
-            }
-        }
-
-        await ResumeStore.WriteSessionAsync(sessionFile, new DownloadSessionState
-        {
-            SessionId = session.SessionId,
-            InstallRoot = Path.GetFullPath(session.InstallRoot),
-            Status = status,
-            FileCount = session.Items.Count,
-            TotalBytes = plan.TotalBytes,
-            CreatedUtc = created,
-            UpdatedUtc = DateTimeOffset.UtcNow,
-            Items = items,
-        }, ct).ConfigureAwait(false);
-    }
-
     private async Task<bool> DelayBeforeRetryAsync(int attempt, TransferContext ctx)
     {
         var scale = Math.Pow(2, attempt - 1);
@@ -944,7 +891,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         public required DownloadItem Item { get; init; }
         public required string Destination { get; init; }
         public required string PartPath { get; init; }
-        public string? SessionId { get; set; }
         public long ResumeOffset { get; set; }
         public PartialFileState? State { get; set; }
         public bool ForceVerify { get; set; }

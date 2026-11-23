@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using Windows.Win32;
+using Windows.Win32.System.Com;
 
 namespace HyperSDK.Platform.Interop;
 
@@ -60,12 +62,15 @@ internal static class ShellLinkNative
 
     internal static readonly StrategyBasedComWrappers Wrappers = new();
 
-    internal static int TryCreateShellLink(out object? instance)
+    internal static unsafe int TryCreateShellLink(out object? instance)
     {
         instance = null;
 
         var iid = IidIUnknown;
-        var hr = Ole32.CoCreateInstance(in ClsidShellLink, 0, Ole32.ClsctxInprocServer, in iid, out var punk);
+        var clsid = ClsidShellLink;
+        void* pointer;
+        var hr = PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_INPROC_SERVER, &iid, &pointer).Value;
+        var punk = (nint)pointer;
         if (hr < 0 || punk == 0) return hr < 0 ? hr : unchecked((int)0x8000_4005);
 
         try
@@ -109,9 +114,9 @@ internal static class StaComThread
 
         var thread = new Thread(() =>
         {
-            var hr = Ole32.CoInitializeEx(0, Ole32.CoinitApartmentThreaded | Ole32.CoinitDisableOle1Dde);
+            var hr = PInvoke.CoInitializeEx(COINIT.COINIT_APARTMENTTHREADED | COINIT.COINIT_DISABLE_OLE1DDE).Value;
 
-            var balanced = hr is Ole32.SOk or Ole32.SFalse;
+            var balanced = hr >= 0;
             try
             {
                 tcs.TrySetResult(work());
@@ -122,7 +127,7 @@ internal static class StaComThread
             }
             finally
             {
-                if (balanced) Ole32.CoUninitialize();
+                if (balanced) PInvoke.CoUninitialize();
             }
         })
         {

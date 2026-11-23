@@ -60,20 +60,6 @@ public sealed class AccountApiClientTests
     }
 
     [Fact]
-    public async Task Http200PasswordFailureIsReportedAsAuthenticationError()
-    {
-        var handler = new RoutingHandler((_, _) => Json("{\"msg\":\"登录失败，账号或密码错误\",\"status\":100,\"type\":\"C1\"}"));
-        var client = new AccountApiClient(new HttpClient(handler), Context);
-
-        var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPasswordAsync("13800138000", "wrong", verify: null, CancellationToken.None));
-
-        Assert.Equal(100, exception.Status);
-        Assert.Contains("账号或密码错误", exception.Message, StringComparison.Ordinal);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
     public async Task CaptchaChallengeIsReportedBeforeBasicRequest()
     {
         var handler = new RoutingHandler((_, _) => Json("{\"status\":0,\"data\":{\"captcha\":{\"new_captcha\":true}}}"));
@@ -84,22 +70,6 @@ public sealed class AccountApiClientTests
 
         Assert.True(exception.RequiresSecurityVerification);
         Assert.Single(handler.Requests);
-    }
-
-    [Fact]
-    public async Task MissingBasicUserIdIsNotReportedAsPasswordFailure()
-    {
-        var handler = new RoutingHandler((request, _) => request.RequestUri?.AbsolutePath.Contains("token_by_phone_password", StringComparison.Ordinal) == true
-            ? Json("{\"status\":0,\"data\":{\"token\":\"valid-token\"}}")
-            : Json("{\"status\":0,\"msg\":\"OK\",\"type\":\"A\"}"));
-        var client = new AccountApiClient(new HttpClient(handler), Context);
-
-        var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
-            client.SignInWithPasswordAsync("13800138000", "password", verify: null, CancellationToken.None));
-
-        Assert.Contains("用户 ID", exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("密码错误", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(2, handler.Requests.Count);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)

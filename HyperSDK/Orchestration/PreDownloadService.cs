@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
@@ -10,16 +9,10 @@ using HyperSDK.Models;
 namespace HyperSDK.Orchestration;
 
 /// <summary>
-/// 管理官方预下载缓存。预下载只保存已校验的加密分卷和身份标记，正式更新阶段才在取得密码后复用并解压。
+/// 管理官方预下载缓存。预下载只保存已校验的加密分卷，正式更新取得密码后才解压。
 /// </summary>
 public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, IDisposable
 {
-
-    public const string CompletionMarkerName = "completed";
-
-    public const string IdentityMarkerName = "identity";
-
-    private const int CheckReportInterval = 256;
 
     private readonly IGameSelectionService _selection;
     private readonly IGameRegistry _registry;
@@ -121,24 +114,36 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { }
 
-        var staging = root is null ? null : InstallLocations.PreDownloadStagingRoot(root);
+        var complete = false;
+        var hasStaged = false;
+        if (root is not null && version?.OfficialPreDownload is { } package &&
+            installedVersion == package.SourceVersion &&
+            await OfficialStaging.FindCacheIdAsync(root, appCode, package.SourceVersion, cancellationToken)
+                .ConfigureAwait(false) is { } uuid &&
+            (version.OfficialCacheId is null || version.OfficialCacheId == uuid))
+        {
+            var shared = OfficialStaging.FindDirectory(root, uuid, "preload");
+            complete = shared is not null && OfficialStaging.HasCompleteVolumes(shared, package.Parts);
+            if (!complete)
+            {
+                var payload = OfficialStaging.PreDownloadWorkDirectory(root, uuid, package);
+                var tasks = await ReadOfficialTasksAsync(root, uuid, cancellationToken).ConfigureAwait(false);
+                hasStaged = InstallLocations.HasAnyFile(payload) || package.Parts.Any(part =>
+                    OfficialStaging.FindPartial(shared, tasks, part.FileName, part.Size, part.Md5) is not null);
+            }
+        }
+        else
+        {
+            version = null;
+        }
 
-        var payload = staging is null ? null : InstallPaths.PayloadDirectory(staging);
-        var official = version?.OfficialPreDownload;
-        var identity = staging is null ? null : ReadIdentity(staging);
-        var identityMatches = official is null || identity is not null &&
-            string.Equals(identity.Value.SourceVersion, official.SourceVersion, StringComparison.Ordinal) &&
-            string.Equals(identity.Value.TargetVersion, official.TargetVersion, StringComparison.Ordinal);
         var snapshot = new Snapshot
         {
             AppCode = appCode,
             InstallRoot = root,
             Version = version,
-            IsComplete = version is not null && staging is not null &&
-                         identityMatches &&
-                         string.Equals(ReadMarker(staging), version.Version, StringComparison.Ordinal) &&
-                         (official is null || OfficialPartsHaveExpectedSize(official, payload!)),
-            HasStaged = identityMatches && InstallLocations.HasStagedPreDownload(root),
+            IsComplete = complete,
+            HasStaged = hasStaged,
         };
 
         lock (_gate)
@@ -355,43 +360,22 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         var version = await _content
             .GetPreDownloadAsync(job.AppCode, forceRefresh: true, job.Cts.Token)
             .ConfigureAwait(false);
-        if (version is null ||
+        if (version?.OfficialPreDownload is not { } package ||
             !string.Equals(root, ResolveRoot(job.AppCode), StringComparison.OrdinalIgnoreCase) ||
-            version.OfficialPreDownload is { } officialPlan &&
-            officialPlan.SourceVersion != _registry.Find(job.AppCode)?.Version)
+            package.SourceVersion != _registry.Find(job.AppCode)?.Version)
         {
             SetStatus(job, OperationStatus.Idle);
             return;
         }
 
-        var staging = InstallLocations.PreDownloadStagingRoot(root);
-        var payload = InstallPaths.PayloadDirectory(staging);
         using var installLock = new InstallStateStore(root).TryAcquireLock() ?? throw new InstallLockedException(root);
+        var uuid = await OfficialStaging.FindCacheIdAsync(root, job.AppCode, package.SourceVersion, job.Cts.Token)
+            .ConfigureAwait(false);
+        if (uuid is null || (version.OfficialCacheId is { } expected && expected != uuid) ||
+            OfficialStaging.PreDownloadWorkDirectory(root, uuid, package) is not { } payload)
+            throw new InstallException("The official pre-download plan no longer matches the installation.");
 
-        if (version.OfficialPreDownload is { } official)
-        {
-            if (!PrepareOfficialStaging(job, official, staging)) return;
-            await WriteIdentityAsync(
-                    staging, official.SourceVersion, official.TargetVersion, job.Cts.Token)
-                .ConfigureAwait(false);
-            if (!await StageOfficialAsync(job, version, official, root, payload).ConfigureAwait(false)) return;
-            if (!await CheckOfficialStagedAsync(job, official, payload).ConfigureAwait(false)) return;
-        }
-        else
-        {
-            var manifest = await _content.GetManifestAsync(version, job.Cts.Token).ConfigureAwait(false);
-            if (manifest is null || manifest.Count == 0)
-            {
-                Fail(job.AppCode, $"no usable manifest for the {job.AppCode} pre-load", "error.manifestUnavailable");
-                SetStatus(job, OperationStatus.Faulted);
-                return;
-            }
-
-            if (!await StageAsync(job, version, manifest, root, payload).ConfigureAwait(false)) return;
-            if (!CheckStaged(job, manifest, root, payload)) return;
-        }
-
-        await WriteMarkerAsync(staging, version.Version, job.Cts.Token).ConfigureAwait(false);
+        if (!await StageOfficialAsync(job, version, package, root, uuid, payload).ConfigureAwait(false)) return;
 
         lock (_gate)
         {
@@ -415,104 +399,44 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         SetStatus(job, OperationStatus.Idle);
     }
 
-    private bool PrepareOfficialStaging(
-        Job job,
-        OfficialPreDownloadPackage package,
-        string staging)
-    {
-        var existing = ReadIdentity(staging);
-        if (existing is null && !DurableFile.DirectoryExists(staging)) return true;
-        if (existing is not null &&
-            string.Equals(existing.Value.SourceVersion, package.SourceVersion, StringComparison.Ordinal) &&
-            string.Equals(existing.Value.TargetVersion, package.TargetVersion, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (DurableFile.TryDeleteDirectory(staging)) return true;
-
-        Fail(job.AppCode, "the previous pre-download cache could not be cleared");
-        SetStatus(job, OperationStatus.Faulted);
-        return false;
-    }
-
-    private async Task<bool> StageAsync(Job job, GameVersionInfo version, GameManifest manifest, string root, string payload)
-    {
-        var items = TransferPlan.Build(manifest, version.FileUrlPrefix, root, payload);
-
-        SetStatus(job, OperationStatus.Running);
-        if (items.Count == 0) return true;
-
-        var session = new DownloadSession
-        {
-            SessionId = TransferPlan.SessionIdFor(job.AppCode, version),
-            InstallRoot = payload,
-            StateDirectory = InstallLocations.TransfersDirectory(root),
-            Items = items,
-        };
-
-        using var engine = _host.CreateEngine();
-        job.Engine = engine;
-
-        DownloadResult result;
-        try
-        {
-            result = await engine
-                .RunAsync(session, new JobProgress(this, job), job.Cts.Token)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            job.Engine = null;
-        }
-
-        switch (result.Outcome)
-        {
-            case DownloadOutcome.Completed:
-                return true;
-
-            case DownloadOutcome.Paused:
-                SetStatus(job, OperationStatus.Paused);
-                return false;
-
-            case DownloadOutcome.Canceled:
-                SetStatus(job, OperationStatus.Idle);
-                return false;
-
-            default:
-                Fail(job.AppCode, result.Failures.Count > 0
-                    ? result.Failures[0].ToString()
-                    : "the pre-load failed with no reported cause");
-                SetStatus(job, OperationStatus.Faulted);
-                return false;
-        }
-    }
-
     private async Task<bool> StageOfficialAsync(
         Job job,
         GameVersionInfo version,
         OfficialPreDownloadPackage package,
         string root,
+        string uuid,
         string payload)
     {
-        var items = package.Parts.Select(static part => new DownloadItem
+        SetStatus(job, OperationStatus.Running);
+        var shared = OfficialStaging.FindDirectory(root, uuid, "preload");
+        var pending = new List<OfficialArchivePart>(package.Parts.Count);
+        foreach (var part in package.Parts)
+        {
+            if (shared is null ||
+                await OfficialStaging.FindVerifiedVolumeAsync(shared, part, null, job.Cts.Token).ConfigureAwait(false) is null)
+                pending.Add(part);
+        }
+        if (pending.Count == 0) return true;
+
+        var tasks = await ReadOfficialTasksAsync(root, uuid, job.Cts.Token).ConfigureAwait(false);
+        var items = pending.Select(part => new DownloadItem
         {
             RelativePath = part.FileName,
             Url = part.Url,
             Size = part.Size,
             Md5 = part.Md5,
+            OfficialPartialPath = OfficialStaging.FindPartial(shared, tasks, part.FileName, part.Size, part.Md5),
         }).ToArray();
 
-        SetStatus(job, OperationStatus.Running);
         var session = new DownloadSession
         {
             SessionId = TransferPlan.SessionIdFor(job.AppCode, version) + "-official-v2",
             InstallRoot = payload,
-            StateDirectory = InstallLocations.TransfersDirectory(root),
+
             Items = items,
         };
 
-        using var engine = _host.CreateEngine();
+        using var engine = _host.CreateEngine(log: null, verifyFiles: true);
         job.Engine = engine;
         DownloadResult result;
         try
@@ -529,6 +453,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         switch (result.Outcome)
         {
             case DownloadOutcome.Completed:
+                await OfficialStaging.PublishVerifiedVolumesAsync(root, job.AppCode, uuid, package with { Parts = pending },
+                    payload, job.Cts.Token).ConfigureAwait(false);
+                DurableFile.TryDeleteDirectory(payload);
                 return true;
             case DownloadOutcome.Paused:
                 SetStatus(job, OperationStatus.Paused);
@@ -545,91 +472,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
     }
 
-    private async Task<bool> CheckOfficialStagedAsync(
-        Job job, OfficialPreDownloadPackage package, string payload)
-    {
-        var total = package.Parts.Sum(static part => part.Size);
-        ReportCheck(job, 0, total);
-        long verified = 0;
-        foreach (var part in package.Parts)
-        {
-            job.Cts.Token.ThrowIfCancellationRequested();
-            var path = Path.Combine(payload, part.FileName);
-            if (DurableFile.LengthOf(path) != part.Size)
-            {
-                Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' has the wrong size");
-                SetStatus(job, OperationStatus.Faulted);
-                return false;
-            }
-
-            if (part.Md5 is { Length: 32 })
-            {
-                var actual = await DurableFile.TryComputeMd5Async(
-                    path, null, job.Cts.Token).ConfigureAwait(false);
-                if (!string.Equals(actual, part.Md5, StringComparison.OrdinalIgnoreCase))
-                {
-                    Fail(job.AppCode, $"the official pre-load volume '{part.FileName}' failed MD5 verification");
-                    SetStatus(job, OperationStatus.Faulted);
-                    return false;
-                }
-            }
-
-            verified += part.Size;
-            ReportCheck(job, verified, total);
-        }
-
-        ReportCheck(job, total, total);
-        return true;
-    }
-
-    private static bool OfficialPartsHaveExpectedSize(
-        OfficialPreDownloadPackage package,
-        string payload)
-    {
-        foreach (var part in package.Parts)
-        {
-            if (DurableFile.LengthOf(Path.Combine(payload, part.FileName)) != part.Size) return false;
-        }
-
-        return true;
-    }
-
-    private bool CheckStaged(Job job, GameManifest manifest, string root, string payload)
-    {
-        var total = manifest.TotalSize;
-        ReportCheck(job, 0, total);
-        long verified = 0;
-        var index = 0;
-
-        foreach (var file in manifest.Files)
-        {
-            job.Cts.Token.ThrowIfCancellationRequested();
-
-            var stagedPath = Path.Combine(payload, file.Path.Replace('/', Path.DirectorySeparatorChar));
-            var installedPath = Path.Combine(root, file.Path.Replace('/', Path.DirectorySeparatorChar));
-
-            if (DurableFile.LengthOf(stagedPath) != file.Size && DurableFile.LengthOf(installedPath) != file.Size)
-            {
-                Fail(job.AppCode, $"the staged pre-load is missing or short at '{file.Path}'");
-                SetStatus(job, OperationStatus.Faulted);
-                return false;
-            }
-
-            verified += file.Size;
-
-            if (++index % CheckReportInterval == 0) ReportCheck(job, verified, total);
-        }
-
-        ReportCheck(job, total, total);
-        return true;
-    }
-
-    private void ReportCheck(Job job, long value, long total) =>
-        OnProgress(job, new DownloadState
-        {
-            Step = DownloadPhase.Check,
-            Progress = new DownloadProgress { From = 0, To = total, Value = value },
-        });
+    private static Task<ILookup<string, OfficialStaging.Partial>?> ReadOfficialTasksAsync(
+        string root, string uuid, CancellationToken ct) =>
+        OfficialStaging.ReadSdkPartialsAsync(OfficialStaging.FindDirectory(root, uuid, "predownload"), ct);
 
     private Job? BeginJob(string appCode)
     {
@@ -808,57 +653,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         InstallLocations.Resolve(
             _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode },
             _registry, _settings);
-
-    public static string? ReadMarker(string stagingRoot)
-    {
-        var path = Path.Combine(stagingRoot, CompletionMarkerName);
-
-        try
-        {
-            return DurableFile.Exists(path) ? File.ReadAllText(LongPath.Io(path)).Trim() : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-    }
-
-    public static (string SourceVersion, string TargetVersion)? ReadIdentity(string stagingRoot)
-    {
-        var path = Path.Combine(stagingRoot, IdentityMarkerName);
-
-        try
-        {
-            if (!DurableFile.Exists(path)) return null;
-            var lines = File.ReadAllLines(LongPath.Io(path));
-            if (lines.Length != 2 || string.IsNullOrWhiteSpace(lines[0]) || string.IsNullOrWhiteSpace(lines[1]))
-                return null;
-            return (lines[0].Trim(), lines[1].Trim());
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-    }
-
-    private static async Task WriteMarkerAsync(string stagingRoot, string version, CancellationToken ct)
-    {
-        try
-        {
-            await DurableFile
-                .WriteAllBytesAtomicAsync(
-                    Path.Combine(stagingRoot, CompletionMarkerName), Encoding.UTF8.GetBytes(version), ct)
-                .ConfigureAwait(false);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
-    private static Task WriteIdentityAsync(
-        string stagingRoot,
-        string sourceVersion,
-        string targetVersion,
-        CancellationToken ct) =>
-        DurableFile.WriteAllBytesAtomicAsync(
-            Path.Combine(stagingRoot, IdentityMarkerName),
-            Encoding.UTF8.GetBytes(sourceVersion + "\n" + targetVersion),
-            ct);
 
     private void Fail(string appCode, string message, string? messageKey = null)
     {

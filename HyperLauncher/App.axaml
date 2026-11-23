@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls"
              x:Class="HyperLauncher.App"
              RequestedThemeVariant="Dark">
 
@@ -21,6 +22,12 @@
 
     <Application.Styles>
         <FluentTheme />
+        <Style Selector="controls|TooltipBubble">
+            <Setter Property="MaxWidth" Value="{StaticResource HlTooltipMaxWidth}" />
+            <Setter Property="Padding" Value="{StaticResource HlTooltipPadding}" />
+            <Setter Property="Background" Value="{StaticResource HlTooltipBackgroundBrush}" />
+            <Setter Property="Effect" Value="{StaticResource HlTooltipBubbleShadow}" />
+        </Style>
     </Application.Styles>
 
 </Application>

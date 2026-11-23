@@ -1,23 +1,6 @@
-using System.Runtime.InteropServices;
+using Windows.Win32;
 
 namespace HyperSDK.Install;
-
-internal static partial class VolumeNative
-{
-    [LibraryImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", SetLastError = true,
-        StringMarshalling = StringMarshalling.Utf16)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static partial bool GetDiskFreeSpaceEx(
-        string lpDirectoryName,
-        out ulong lpFreeBytesAvailableToCaller,
-        out ulong lpTotalNumberOfBytes,
-        out ulong lpTotalNumberOfFreeBytes);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumePathNameW", SetLastError = true,
-        StringMarshalling = StringMarshalling.Utf16)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static unsafe partial bool GetVolumePathName(string lpszFileName, char* lpszVolumePathName, uint cchBufferLength);
-}
 
 public sealed record VolumeRequirement(string Volume, long Required, long Available)
 {
@@ -53,7 +36,7 @@ public static class DiskSpace
         if (probe is null) return -1;
 
         if (OperatingSystem.IsWindows() &&
-            VolumeNative.GetDiskFreeSpaceEx(probe, out var availableToCaller, out _, out _))
+            PInvoke.GetDiskFreeSpaceEx(probe, out var availableToCaller, out _, out _))
         {
             return (long)Math.Min(availableToCaller, (ulong)long.MaxValue);
         }
@@ -68,16 +51,15 @@ public static class DiskSpace
         catch (UnauthorizedAccessException) { return -1; }
     }
 
-    public static unsafe string VolumeOf(string path)
+    public static string VolumeOf(string path)
     {
         var probe = NearestExistingDirectory(path) ?? LongPath.Full(path);
 
         if (OperatingSystem.IsWindows())
         {
-            const int max = 261;
-            char* buffer = stackalloc char[max];
-            if (VolumeNative.GetVolumePathName(probe, buffer, max))
-                return new string(buffer);
+            Span<char> buffer = stackalloc char[261];
+            if (PInvoke.GetVolumePathName(probe, buffer) && buffer.IndexOf('\0') is >= 0 and var end)
+                return new string(buffer[..end]);
         }
 
         return Path.GetPathRoot(probe) ?? probe;

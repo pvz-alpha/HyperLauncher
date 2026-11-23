@@ -125,7 +125,8 @@ public static class AppHost
             sp.GetRequiredService<IGameRegistry>(),
             LauncherApiOptions.Default,
             sp.GetRequiredService<BootstrapContext>(),
-            sp.GetRequiredService<ITelemetry>()));
+            sp.GetRequiredService<ITelemetry>(),
+            sp.GetRequiredService<ISettingsService>()));
 
         services.AddSingleton<IGameCatalogSource>(sp => new OfficialGameCatalogSource(
             sp.GetRequiredService<LauncherApiClient>(), bootstrap, sp.GetRequiredService<IGameRegistry>(),
@@ -142,6 +143,7 @@ public static class AppHost
 
         services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
+        services.AddSingleton<Services.GameIntegrityFlow>();
 
         services.AddSingleton<PreDownloadService>();
         services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());

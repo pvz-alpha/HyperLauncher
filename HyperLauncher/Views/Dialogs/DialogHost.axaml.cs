@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels.Dialogs;
+using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
@@ -67,7 +68,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
     }
 
     private static bool SuppressMotion =>
-        ReducedMotion.IsRequestedByOs || Resolve<ISettingsService>().Launcher.ReduceMotion;
+        Motion.IsReduced(Resolve<ISettingsService>().Launcher.ReduceMotion);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -469,6 +470,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IChannelSwitchService>(),
             this,
             Resolve<RunningGameGuard>(),
+            Resolve<GameIntegrityFlow>(),
             parameter as string),
 
         AppDialog.InjectionSettings => new InjectionSettingsViewModel(
@@ -526,28 +528,12 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<ISettingsService>(),
             this),
 
-        AppDialog.IntegrityCheck => new IntegrityCheckViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IIntegrityService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<IToastService>(),
-            Resolve<RunningGameGuard>(),
-            AsIntegrityRequest(parameter)),
-
         AppDialog.About => new AboutViewModel(
             _dialogs,
             _localization,
             Resolve<BootstrapContext>(),
             this),
 
-        _ => null,
-    };
-
-    private static IntegrityCheckRequest? AsIntegrityRequest(object? parameter) => parameter switch
-    {
-        IntegrityCheckRequest request => request,
         _ => null,
     };
 
@@ -561,7 +547,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
         MessageCenterViewModel => new MessageCenterView(),
         SingleEntViewModel => new SingleEntView(),
         MicrocodeNoticeViewModel => new MicrocodeNoticeView(),
-        IntegrityCheckViewModel => new IntegrityCheckView(),
         AboutViewModel => new AboutView(),
         ConfirmViewModel => new ConfirmView(),
         AccountRestrictionViewModel => new AccountRestrictionView(),

@@ -47,7 +47,8 @@ public static class MainButtonStateMachine
         if (availability.ServiceStopped) return MainButtonState.GameServiceStopped;
         if (availability.DownloadDisabled) return MainButtonState.DisableDownload;
 
-        if (inputs.Operation is LauncherOperation.Install or LauncherOperation.Update or LauncherOperation.Repair)
+        if (inputs.Operation is LauncherOperation.Install or LauncherOperation.Update or LauncherOperation.Repair or
+            LauncherOperation.Verify)
         {
             if (inputs.Status == OperationStatus.Paused) return MainButtonState.DownloadPaused;
             if (inputs.Status == OperationStatus.Faulted) return MainButtonState.DownloadExcept;
@@ -67,7 +68,8 @@ public static class MainButtonStateMachine
 
         if (inputs.IsInstalled)
         {
-            if (inputs.NeedsRepair) return MainButtonState.ContinueDownload;
+            if (inputs.NeedsRepair || (inputs.UpdateAvailable && inputs.HasResumableDownload))
+                return MainButtonState.ContinueDownload;
             return inputs.UpdateAvailable ? MainButtonState.UpdateGame : MainButtonState.StartGame;
         }
 
@@ -79,7 +81,6 @@ public static class MainButtonStateMachine
     {
         if (inputs.Status == OperationStatus.Queued) return MainButtonState.QueuingDownload;
 
-        if (inputs.Operation == LauncherOperation.Verify) return MainButtonState.CheckingGameComplete;
         if (inputs.Operation == LauncherOperation.Launch) return MainButtonState.PrepareStartGame;
         if (inputs.Operation == LauncherOperation.Uninstall) return MainButtonState.Installing;
 
@@ -103,7 +104,7 @@ public static class MainButtonStateMachine
         MainButtonState.ContinueDownload => MainButtonAction.Resume,
         MainButtonState.Downloading => MainButtonAction.Pause,
         MainButtonState.DownloadPaused => MainButtonAction.Resume,
-        MainButtonState.QueuingDownload => MainButtonAction.Pause,
+        MainButtonState.QueuingDownload => MainButtonAction.Resume,
         MainButtonState.DownloadExcept => MainButtonAction.Resume,
         MainButtonState.UpdateGame => MainButtonAction.Update,
         MainButtonState.StartGame => MainButtonAction.Launch,

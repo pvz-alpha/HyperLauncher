@@ -17,7 +17,6 @@ public sealed class DownloadEngineTests
         using var http = new HttpClient(new StaticHandler(payload));
         using var downloader = new EngineFileDownloader(
             http,
-            Path.Combine(fixture.Root, "state"),
             new DownloadEngineOptions { FreeSpaceMarginBytes = 0 },
             concurrency: 1);
         var destination = Path.Combine(fixture.Root, "patch.zip");

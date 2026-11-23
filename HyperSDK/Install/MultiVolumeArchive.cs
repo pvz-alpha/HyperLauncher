@@ -54,9 +54,11 @@ internal sealed class MultiVolumeReadStream : Stream
         {
             var index = FindPart(_position);
             var offset = _position - _starts[index];
-            var available = _parts[index].Length - offset;
+            var part = _parts[index];
+            var available = part.Length - offset;
             var requested = (int)Math.Min(buffer.Length, available);
-            var read = RandomAccess.Read(_parts[index].SafeFileHandle, buffer[..requested], offset);
+            if (part.Position != offset) part.Position = offset;
+            var read = part.Read(buffer[..requested]);
             if (read <= 0) throw new EndOfStreamException($"Archive volume {index + 1} ended unexpectedly.");
 
             _position += read;
@@ -77,11 +79,11 @@ internal sealed class MultiVolumeReadStream : Stream
 
             var index = FindPart(_position);
             var offset = _position - _starts[index];
-            var available = _parts[index].Length - offset;
+            var part = _parts[index];
+            var available = part.Length - offset;
             var requested = (int)Math.Min(buffer.Length, available);
-            var read = await RandomAccess
-                .ReadAsync(_parts[index].SafeFileHandle, buffer[..requested], offset, cancellationToken)
-                .ConfigureAwait(false);
+            if (part.Position != offset) part.Position = offset;
+            var read = await part.ReadAsync(buffer[..requested], cancellationToken).ConfigureAwait(false);
             if (read <= 0) throw new EndOfStreamException($"Archive volume {index + 1} ended unexpectedly.");
 
             _position += read;

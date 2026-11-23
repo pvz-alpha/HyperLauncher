@@ -5,7 +5,6 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
@@ -208,7 +207,12 @@ public partial class GameHomeView : UserControl
             UpdatePageVisibility();
     }
 
-    private void UpdatePageVisibility() => _model.Dashboard.IsPageVisible = IsPageVisible;
+    private void UpdatePageVisibility()
+    {
+        var visible = IsPageVisible;
+        _model.Dashboard.IsPageVisible = visible;
+        if (!visible) CloseDownloadPopups();
+    }
 
     private void OnContentRefreshTick(object? sender, EventArgs e) =>
         RequestRefresh(refreshSurvey: true, refreshDashboard: false);
@@ -377,19 +381,17 @@ public partial class GameHomeView : UserControl
     private void SetPreDownloadHover(bool hovered)
     {
         _preDownloadHovered = hovered;
-        PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
-        UpdateProgressPopup(PreDownloadProgressPopup, hovered, _model.Action.PreDownloadButton.Card);
-        UpdatePersistentTip();
+        UpdatePreDownloadPopups();
     }
 
-    // Popup 是独立顶层窗口，按钮隐藏或切换游戏时必须显式关闭，不能依赖父级可见性。
-    private void UpdatePersistentTip()
+    private void UpdatePreDownloadPopups()
     {
         var button = _model.Action.PreDownloadButton;
-        PreDownloadPersistentTip.PlacementTarget = PreDownloadButton;
-        PreDownloadPersistentTip.DataContext = _model;
-        PreDownloadPersistentTip.IsOpen = button.IsVisible && button.HasPersistentTip &&
-                                          !_preDownloadHovered && IsPageVisible;
+        var visible = button.IsVisible && IsPageVisible;
+        var tip = _preDownloadHovered ? button.Tooltip : button.PersistentTip;
+        HoverTip.SetText(PreDownloadButton, visible ? tip : null);
+        PreDownloadProgressCard.DataContext = button.Card;
+        UpdateProgressPopup(PreDownloadProgressPopup, visible && _preDownloadHovered, button.Card);
     }
 
     private void OnProgressCardChanged(object? sender, EventArgs e) =>
@@ -400,21 +402,21 @@ public partial class GameHomeView : UserControl
         if (!IsPageVisible) return;
 
         MainDownloadProgressCard.DataContext = _model.Action.MainDownloadCard;
-        PreDownloadProgressCard.DataContext = _model.Action.PreDownloadButton.Card;
         UpdateProgressPopup(MainDownloadProgressPopup, _mainActionHovered, _model.Action.MainDownloadCard);
-        UpdateProgressPopup(PreDownloadProgressPopup, _preDownloadHovered, _model.Action.PreDownloadButton.Card);
-        UpdatePersistentTip();
+        UpdatePreDownloadPopups();
     }
 
     private void CloseDownloadPopups()
     {
-        MainDownloadProgressPopup.IsOpen = false;
-        PreDownloadProgressPopup.IsOpen = false;
-        PreDownloadPersistentTip.IsOpen = false;
+        _mainActionHovered = false;
+        _preDownloadHovered = false;
+        MainDownloadProgressPopup.Dismiss();
+        PreDownloadProgressPopup.Dismiss();
+        HoverTip.Dismiss(PreDownloadButton);
     }
 
-    private static void UpdateProgressPopup(Popup popup, bool hovered, DownloadCardModel card) =>
-        popup.IsOpen = hovered && card.IsActive;
+    private static void UpdateProgressPopup(HoverPopup popup, bool hovered, DownloadCardModel card) =>
+        popup.IsShown = hovered && card.IsActive;
 
     private void OnPresentationPrepared(object? sender, EventArgs e)
     {

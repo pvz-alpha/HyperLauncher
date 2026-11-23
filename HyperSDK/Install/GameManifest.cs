@@ -32,10 +32,13 @@ public sealed class GameManifest
 {
     private readonly Dictionary<string, ManifestFile> _byPath;
 
-    internal GameManifest(IReadOnlyList<ManifestFile> files, IReadOnlyList<RejectedManifestEntry> rejected)
+    internal GameManifest(
+        IReadOnlyList<ManifestFile> files, IReadOnlyList<RejectedManifestEntry> rejected,
+        ManifestFile? sourceFile = null)
     {
         Files = files;
         Rejected = rejected;
+        SourceFile = sourceFile;
         _byPath = new Dictionary<string, ManifestFile>(files.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var file in files) _byPath[file.Path] = file;
         TotalSize = files.Sum(f => f.Size);
@@ -46,6 +49,10 @@ public sealed class GameManifest
     public IReadOnlyList<ManifestFile> Files { get; }
 
     public IReadOnlyList<RejectedManifestEntry> Rejected { get; }
+
+    internal ManifestFile? SourceFile { get; }
+
+    internal ReadOnlyMemory<byte> OfficialBytes { get; init; }
 
     public long TotalSize { get; }
 

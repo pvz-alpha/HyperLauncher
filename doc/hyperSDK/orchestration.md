@@ -75,7 +75,7 @@ GameActionService 协调游戏安装和更新：
 - 托管应用无压缩/zlib HDIFFSF20 补丁
 - 补丁不支持的格式或校验失败时回退到完整文件 CDN
 - 事务日志（InstallJournal）先于文件位移持久化
-- installed_files.json 与游戏文件一同回滚
+- `config.ini`、`game_files`、`verify_files` 与游戏文件一同回滚
 
 ## 主按钮状态合成
 

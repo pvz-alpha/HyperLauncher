@@ -299,7 +299,10 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         {
             AppCode = appCode,
             InstallPath = detected.InstallPath,
-            Version = state?.Version ?? detected.Config?.Version ?? recorded.InstalledVersion,
+            Version = detected.Version ?? (string.Equals(
+                recorded.InstallPath, detected.InstallPath, StringComparison.OrdinalIgnoreCase)
+                ? recorded.InstalledVersion
+                : null),
             ExecutablePath = detected.ExecutablePath,
             SizeOnDisk = _measured.TryGetValue(detected.InstallPath, out var measured)
                 ? measured

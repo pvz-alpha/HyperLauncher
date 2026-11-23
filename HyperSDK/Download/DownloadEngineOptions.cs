@@ -47,7 +47,6 @@ public sealed class DownloadEngineOptions
 
     public bool FlushToDiskOnStop { get; set; } = true;
 
-    public bool PersistItemList { get; set; } = true;
 
     public string? UserAgent { get; set; }
 

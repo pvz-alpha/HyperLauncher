@@ -1,39 +1,24 @@
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using HyperSDK.Install;
 
 namespace HyperSDK.Download;
-
-[JsonConverter(typeof(JsonStringEnumConverter<SessionStatus>))]
-public enum SessionStatus
-{
-    [JsonStringEnumMemberName("running")] Running,
-    [JsonStringEnumMemberName("paused")] Paused,
-    [JsonStringEnumMemberName("canceled")] Canceled,
-    [JsonStringEnumMemberName("completed")] Completed,
-    [JsonStringEnumMemberName("failed")] Failed,
-}
 
 public sealed record PartialFileState
 {
 
-    [JsonPropertyName("v")] public int Version { get; init; } = ResumeStore.FormatVersion;
+    public int Version { get; init; } = ResumeStore.FormatVersion;
 
-    [JsonPropertyName("url")] public string Url { get; init; } = "";
+    public string Url { get; init; } = "";
 
-    [JsonPropertyName("size")] public long Size { get; init; }
+    public long Size { get; init; }
 
-    [JsonPropertyName("size_known")] public bool IsSizeKnown { get; init; } = true;
+    public bool IsSizeKnown { get; init; } = true;
 
-    [JsonPropertyName("md5")] public string? Md5 { get; init; }
+    public string? Md5 { get; init; }
 
-    [JsonPropertyName("validator")] public string? Validator { get; init; }
+    public string? Validator { get; init; }
 
-    [JsonPropertyName("session")] public string? SessionId { get; init; }
-
-    [JsonPropertyName("started_utc")] public DateTimeOffset StartedUtc { get; init; }
-
-    [JsonPropertyName("clean")] public bool CleanStop { get; init; }
+    public bool CleanStop { get; init; }
 
     public bool Matches(DownloadItem item)
     {
@@ -47,71 +32,63 @@ public sealed record PartialFileState
     }
 }
 
-public sealed record SessionItemState
-{
-    [JsonPropertyName("path")] public string Path { get; init; } = "";
-    [JsonPropertyName("url")] public string Url { get; init; } = "";
-    [JsonPropertyName("size")] public long Size { get; init; }
-    [JsonPropertyName("size_known")] public bool IsSizeKnown { get; init; } = true;
-    [JsonPropertyName("md5")] public string? Md5 { get; init; }
-}
-
-public sealed record DownloadSessionState
-{
-    [JsonPropertyName("v")] public int Version { get; init; } = ResumeStore.FormatVersion;
-    [JsonPropertyName("session_id")] public string SessionId { get; init; } = "";
-    [JsonPropertyName("install_root")] public string InstallRoot { get; init; } = "";
-    [JsonPropertyName("status")] public SessionStatus Status { get; init; }
-    [JsonPropertyName("file_count")] public int FileCount { get; init; }
-    [JsonPropertyName("total_bytes")] public long TotalBytes { get; init; }
-    [JsonPropertyName("created_utc")] public DateTimeOffset CreatedUtc { get; init; }
-    [JsonPropertyName("updated_utc")] public DateTimeOffset UpdatedUtc { get; init; }
-
-    [JsonPropertyName("items")] public IReadOnlyList<SessionItemState>? Items { get; init; }
-}
-
-[JsonSourceGenerationOptions(
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    ReadCommentHandling = JsonCommentHandling.Skip,
-    AllowTrailingCommas = true,
-    WriteIndented = false)]
-[JsonSerializable(typeof(PartialFileState))]
-[JsonSerializable(typeof(DownloadSessionState))]
-[JsonSerializable(typeof(SessionItemState))]
-public sealed partial class DownloadJsonContext : JsonSerializerContext;
-
 public static class ResumeStore
 {
 
     public const int FormatVersion = 1;
 
-    internal static async Task WriteAtomicAsync(string path, byte[] payload, CancellationToken ct)
+    internal static async Task WritePartialStateAsync(
+        string destinationFullPath, PartialFileState state, CancellationToken ct)
     {
-        PathSafety.EnsureParentDirectory(path);
-        var temp = path + ".tmp";
-
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.Create,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-            PreallocationSize = payload.Length,
-        };
-
-        await using (var stream = new FileStream(temp, options))
-        {
-            await stream.WriteAsync(payload, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        File.Move(temp, path, overwrite: true);
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        writer.Write(state.Version);
+        writer.Write(state.Url);
+        writer.Write(state.Size);
+        writer.Write(state.IsSizeKnown);
+        writer.Write(state.Md5 ?? "");
+        writer.Write(state.Validator ?? "");
+        writer.Write(state.CleanStop);
+        await DurableFile.WriteAllBytesAtomicAsync(PathSafety.StatePathFor(destinationFullPath),
+            bytes.GetBuffer().AsMemory(0, (int)bytes.Length), ct).ConfigureAwait(false);
     }
 
-    internal static Task WritePartialStateAsync(string destinationFullPath, PartialFileState state, CancellationToken ct)
+    internal static async Task ImportOfficialPartialAsync(
+        DownloadItem item, string destination, CancellationToken ct)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(state, DownloadJsonContext.Default.PartialFileState);
-        return WriteAtomicAsync(PathSafety.StatePathFor(destinationFullPath), json, ct);
+        if (item.OfficialPartialPath is not { } source || !item.IsSizeKnown || item.Md5 is not { Length: 32 })
+            return;
+
+        var length = DurableFile.LengthOf(source);
+        if (length <= 0 || length > item.Size) return;
+
+        var part = PathSafety.PartPathFor(destination);
+        if (TryReadPartialState(destination)?.Matches(item) == true && DurableFile.LengthOf(part) >= length)
+            return;
+
+        var temporary = part + ".importing";
+        try
+        {
+            await DurableFile.CopyAsync(source, temporary, null, ct).ConfigureAwait(false);
+            var copied = DurableFile.LengthOf(temporary);
+            if (copied <= 0 || copied > item.Size) return;
+
+            await WritePartialStateAsync(destination, new PartialFileState
+            {
+                Url = item.Url.AbsoluteUri,
+                Size = item.Size,
+                Md5 = item.Md5,
+                // 导入只复用已落盘的前缀，最终提交前必须验证整个文件。
+                CleanStop = false,
+            }, ct).ConfigureAwait(false);
+            await DurableFile.ReplaceAsync(temporary, part, ct).ConfigureAwait(false);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        finally
+        {
+            DurableFile.TryDelete(temporary);
+        }
     }
 
     internal static PartialFileState? TryReadPartialState(string destinationFullPath)
@@ -119,13 +96,20 @@ public static class ResumeStore
         var path = PathSafety.StatePathFor(destinationFullPath);
         try
         {
-            if (!File.Exists(path)) return null;
-            var bytes = File.ReadAllBytes(path);
-            if (bytes.Length == 0) return null;
-            var state = JsonSerializer.Deserialize(bytes, DownloadJsonContext.Default.PartialFileState);
-            return state?.Version == FormatVersion ? state : null;
+            if (DurableFile.LengthOf(path) is <= 0 or > 64 * 1024) return null;
+            using var reader = new BinaryReader(DurableFile.OpenRead(path));
+            if (reader.ReadInt32() != FormatVersion) return null;
+            return new PartialFileState
+            {
+                Url = reader.ReadString(),
+                Size = reader.ReadInt64(),
+                IsSizeKnown = reader.ReadBoolean(),
+                Md5 = reader.ReadString() is { Length: > 0 } md5 ? md5 : null,
+                Validator = reader.ReadString() is { Length: > 0 } validator ? validator : null,
+                CleanStop = reader.ReadBoolean(),
+            };
         }
-        catch (JsonException)
+        catch (FormatException)
         {
             return null;
         }
@@ -142,7 +126,6 @@ public static class ResumeStore
     internal static void DeletePartialArtefacts(string destinationFullPath, bool deletePayload)
     {
         TryDelete(PathSafety.StatePathFor(destinationFullPath));
-        TryDelete(PathSafety.StatePathFor(destinationFullPath) + ".tmp");
         if (deletePayload) TryDelete(PathSafety.PartPathFor(destinationFullPath));
     }
 
@@ -158,67 +141,6 @@ public static class ResumeStore
         catch (UnauthorizedAccessException)
         {
         }
-    }
-
-    internal static async Task WriteSessionAsync(string path, DownloadSessionState state, CancellationToken ct)
-    {
-        try
-        {
-            var json = JsonSerializer.SerializeToUtf8Bytes(state, DownloadJsonContext.Default.DownloadSessionState);
-            await WriteAtomicAsync(path, json, ct).ConfigureAwait(false);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
-
-    public static DownloadSessionState? TryReadSession(string sessionFilePath)
-    {
-        try
-        {
-            if (!File.Exists(sessionFilePath)) return null;
-            var bytes = File.ReadAllBytes(sessionFilePath);
-            if (bytes.Length == 0) return null;
-            var state = JsonSerializer.Deserialize(bytes, DownloadJsonContext.Default.DownloadSessionState);
-            return state?.Version == FormatVersion ? state : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    public static IReadOnlyList<DownloadItem> ItemsFrom(DownloadSessionState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        if (state.Items is null) return [];
-
-        var items = new List<DownloadItem>(state.Items.Count);
-        foreach (var item in state.Items)
-        {
-            if (!Uri.TryCreate(item.Url, UriKind.Absolute, out var uri)) continue;
-            items.Add(new DownloadItem
-            {
-                RelativePath = item.Path,
-                Url = uri,
-                Size = item.Size,
-                IsSizeKnown = item.IsSizeKnown,
-                Md5 = item.Md5,
-            });
-        }
-
-        return items;
     }
 
     public static int ClearStagingArtefacts(string installRoot)

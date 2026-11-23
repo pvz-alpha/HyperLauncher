@@ -55,11 +55,18 @@ public static class ButtonCaptions
         string appCode,
         MainButtonState state,
         ILocalizationService? localization,
-        string? subTipKey = null)
+        string? subTipKey = null,
+        DownloadPhase phase = DownloadPhase.Download)
     {
         var wire = WireName(state);
-        var normal = Lookup(localization, NormalPrefix + wire);
-        var hover = Lookup(localization, HoverPrefix + wire);
+        var normal = Lookup(localization, state switch
+        {
+            MainButtonState.InGame => "download.game",
+            MainButtonState.Installing when phase == DownloadPhase.Decompress => "download.decompressing",
+            _ => NormalPrefix + wire,
+        });
+        var hover = state is MainButtonState.Installing or MainButtonState.InGame
+            ? normal : Lookup(localization, HoverPrefix + wire);
 
         return new MainButtonPresentation
         {
@@ -67,7 +74,7 @@ public static class ButtonCaptions
             State = state,
             TextNormal = normal,
             TextHover = string.Equals(hover, normal, StringComparison.Ordinal) ? null : hover,
-            Tooltip = Lookup(localization, TooltipPrefix + wire),
+            Tooltip = state == MainButtonState.InGame ? null : Lookup(localization, TooltipPrefix + wire),
             SubTip = subTipKey is { Length: > 0 } ? Lookup(localization, SubTipPrefix + subTipKey) : null,
         };
     }
@@ -78,13 +85,16 @@ public static class ButtonCaptions
         ILocalizationService? localization)
     {
         var wire = WireName(state);
+        var normal = Lookup(localization, PreDownloadNormalPrefix + wire);
 
         return new PreDownloadPresentation
         {
             AppCode = appCode,
             State = state,
-            TextNormal = Lookup(localization, PreDownloadNormalPrefix + wire),
-            Tooltip = Lookup(localization, PreDownloadTooltipPrefix + wire),
+            TextNormal = normal,
+            Tooltip = state == PreDownloadState.PreDownloadFinish
+                ? normal
+                : Lookup(localization, PreDownloadTooltipPrefix + wire),
         };
     }
 

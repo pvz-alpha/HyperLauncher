@@ -10,7 +10,6 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly DownloadEngineOptions _template;
-    private readonly string _sessionDirectory;
     private readonly DownloadTransferBudget _transferBudget;
     private readonly Lock _liveGate = new();
     private readonly HashSet<DownloadEngine> _live = [with(ReferenceEqualityComparer.Instance)];
@@ -26,40 +25,35 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
 
     public EngineFileDownloader(
         HttpClient http,
-        string sessionDirectory,
         DownloadEngineOptions? options = null,
         int concurrency = 4,
         bool ownsHttp = false)
-        : this(http, sessionDirectory, options, concurrency, ownsHttp, transferBudget: null)
+        : this(http, options, concurrency, ownsHttp, transferBudget: null)
     {
     }
 
     internal EngineFileDownloader(
         HttpClient http,
-        string sessionDirectory,
         DownloadEngineOptions options,
         int concurrency,
         DownloadTransferBudget transferBudget)
-        : this(http, sessionDirectory, options, concurrency, ownsHttp: false, transferBudget)
+        : this(http, options, concurrency, ownsHttp: false, transferBudget)
     {
     }
 
     private EngineFileDownloader(
         HttpClient http,
-        string sessionDirectory,
         DownloadEngineOptions? options,
         int concurrency,
         bool ownsHttp,
         DownloadTransferBudget? transferBudget)
     {
         ArgumentNullException.ThrowIfNull(http);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionDirectory);
         ArgumentOutOfRangeException.ThrowIfLessThan(concurrency, 1);
 
         _http = http;
         _ownsHttp = ownsHttp;
         _template = options ?? new DownloadEngineOptions();
-        _sessionDirectory = Path.GetFullPath(sessionDirectory);
         _transferBudget = transferBudget ?? new DownloadTransferBudget(
             concurrency,
             _template.SpeedLimitBytesPerSecond);
@@ -150,7 +144,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
         {
             SessionId = SessionIdFor(request),
             InstallRoot = root,
-            StateDirectory = _sessionDirectory,
+
             Items =
             [
                 new DownloadItem
@@ -160,6 +154,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
                     Size = request.ExpectedSize > 0 ? request.ExpectedSize : 0,
                     IsSizeKnown = request.ExpectedSize >= 0,
                     Md5 = request.ExpectedMd5,
+                    OfficialPartialPath = request.AllowResume ? request.OfficialPartialPath : null,
                 },
             ],
         };
@@ -209,7 +204,9 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
             };
         }
 
-        return new DownloadedFile(destination, size, request.ExpectedMd5);
+        var md5 = options.VerifyAfterDownload && options.ExistingFilePolicy == ExistingFilePolicy.SizeAndHash
+            ? request.ExpectedMd5 : null;
+        return new DownloadedFile(destination, size, md5);
     }
 
     private void ApplyPendingStop(DownloadEngine engine)

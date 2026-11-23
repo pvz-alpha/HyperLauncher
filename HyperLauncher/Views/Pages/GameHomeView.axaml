@@ -144,6 +144,13 @@
     <Style Selector="Panel.pre-download-show-on-hover">
       <Setter Property="Opacity" Value="0" />
     </Style>
+    <Style Selector="Button.pre-download:not(.motion-reduced) Panel.pre-download-show-on-hover, Button.pre-download:not(.motion-reduced) Panel.pre-download-hide-on-hover">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="{StaticResource HlDurationQuick}" Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Setter>
+    </Style>
     <Style Selector="Button.pre-download:pointerover Panel.pre-download-hide-on-hover">
       <Setter Property="Opacity" Value="0" />
     </Style>
@@ -391,13 +398,14 @@
             <Border CornerRadius="{DynamicResource HlCornerRadiusPillLarge}"
                     BoxShadow="{DynamicResource HlShadowLevel3}">
               <Button Name="PreDownloadButton"
+                      ToolTip.Placement="Top"
                       Classes="pre-download"
+                      Classes.motion-reduced="{Binding IsMotionReduced}"
                       Classes.endfield="{Binding Action.PreDownloadButton.IsEndfield}"
                       Classes.arknights="{Binding Action.PreDownloadButton.IsArknights}"
                       Classes.popucom="{Binding Action.PreDownloadButton.IsPopucom}"
                       Theme="{StaticResource PreDownloadButtonTheme}"
                       Command="{Binding Action.PreDownload}"
-                      ToolTip.Tip="{Binding Action.PreDownloadButton.Tooltip}"
                       AutomationProperties.Name="{Binding Action.PreDownloadButton.AccessibleName}"
                       PointerEntered="OnPreDownloadPointerEntered"
                       PointerExited="OnPreDownloadPointerExited">
@@ -531,32 +539,15 @@
               </Button>
             </Border>
             <!-- 官方 top-center、offset 4、subOffset -65：浮窗中心在按钮中心右侧 65px，贴近主按钮一侧。 -->
-            <Popup Name="PreDownloadProgressPopup"
+            <controls:HoverPopup Name="PreDownloadProgressPopup"
                    Placement="Top"
                    HorizontalOffset="65"
                    VerticalOffset="-4"
-                   IsLightDismissEnabled="False">
+                   ShouldUseOverlayLayer="True"
+                   IsHitTestVisible="False">
               <controls:DownloadProgressCard Name="PreDownloadProgressCard"
                                               DataContext="{Binding Action.PreDownloadButton.Card}" />
-            </Popup>
-            <!-- 预下载异常时官方不等待悬停即显示 tooltip；悬停时让位给下载浮窗。 -->
-            <Popup Name="PreDownloadPersistentTip"
-                   Placement="Top"
-                   VerticalOffset="-12"
-                   IsLightDismissEnabled="False"
-                   IsHitTestVisible="False">
-              <Border Background="#EFEFEF"
-                      CornerRadius="8"
-                      Padding="12"
-                      MaxWidth="297"
-                      BoxShadow="0 2 8 0 #40000000">
-                <TextBlock Text="{Binding Action.PreDownloadButton.PersistentTip}"
-                           Foreground="#18171A"
-                           FontSize="13"
-                           LineHeight="18"
-                           TextWrapping="Wrap" />
-              </Border>
-            </Popup>
+            </controls:HoverPopup>
           </Panel>
 
           <Panel>
@@ -565,25 +556,26 @@
                                           HorizontalAlignment="Right"
                                           State="{Binding Action.State}"
                                           Label="{Binding Action.Label}"
+                                          HoverLabel="{Binding Action.HoverLabel}"
                                           SubLine="{Binding Action.SubLine}"
                                           Ratio="{Binding Action.Ratio}"
                                           Accent="{Binding Action.Accent}"
                                           MenuItems="{Binding Action.Menu}"
                                           IsMenuVisible="{Binding Action.IsMenuVisible}"
-                                          MenuTooltip="{Binding Action.MenuTooltip}"
+                                          MenuLabel="{Binding Action.MenuLabel}"
                                           IsMotionReduced="{Binding IsMotionReduced}"
                                           Command="{Binding Action.Primary}"
                                           ToolTip.Tip="{Binding Action.Tooltip}"
-                                          PrimaryPointerEntered="OnMainActionPointerEntered"
-                                          PrimaryPointerExited="OnMainActionPointerExited" />
-            <Popup Name="MainDownloadProgressPopup"
-                   Placement="Top"
-                   HorizontalOffset="-56"
+                                          PointerEntered="OnMainActionPointerEntered"
+                                          PointerExited="OnMainActionPointerExited" />
+            <controls:HoverPopup Name="MainDownloadProgressPopup"
+                   Placement="TopEdgeAlignedRight"
                    VerticalOffset="-4"
-                   IsLightDismissEnabled="False">
+                   ShouldUseOverlayLayer="True"
+                   IsHitTestVisible="False">
               <controls:DownloadProgressCard Name="MainDownloadProgressCard"
                                               DataContext="{Binding Action.MainDownloadCard}" />
-            </Popup>
+            </controls:HoverPopup>
           </Panel>
         </StackPanel>
       </Grid>

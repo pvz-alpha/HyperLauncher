@@ -41,6 +41,8 @@
   <BoxShadows x:Key="HlShadowLevel3">0 3 10 0 #8C000000</BoxShadows>
   <BoxShadows x:Key="HlShadowPane">0 2 8 0 #73000000</BoxShadows>
   <BoxShadows x:Key="HlShadowTooltip">0 2 8 0 #40000000</BoxShadows>
+  <!-- Web 的 8px 模糊对应标准差 4。 -->
+  <DropShadowEffect x:Key="HlTooltipBubbleShadow" OffsetX="0" OffsetY="2" BlurRadius="12.12" Color="#40000000" />
   <BoxShadows x:Key="HlShadowCard">3 3 6 0 #8C000000</BoxShadows>
   <BoxShadows x:Key="HlShadowPage">0 0 10 0 #80000000</BoxShadows>
   <BoxShadows x:Key="HlShadowProgressGlow">0 0 12 3 #5918171A</BoxShadows>

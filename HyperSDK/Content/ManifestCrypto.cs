@@ -17,7 +17,12 @@ public static class ManifestCrypto
     private static readonly byte[] Key = Convert.FromHexString(KeyHex);
     private static readonly byte[] Iv = Convert.FromHexString(IvHex);
 
-    public static string Md5Hex(ReadOnlySpan<byte> payload) => Convert.ToHexStringLower(MD5.HashData(payload));
+    public static string Md5Hex(ReadOnlySpan<byte> payload)
+    {
+        Span<byte> digest = stackalloc byte[MD5.HashSizeInBytes];
+        MD5.HashData(payload, digest);
+        return Convert.ToHexStringLower(digest);
+    }
 
     public static bool Md5Matches(ReadOnlySpan<byte> payload, string? expected) =>
         string.IsNullOrWhiteSpace(expected) ||
@@ -37,6 +42,13 @@ public static class ManifestCrypto
         {
             return null;
         }
+    }
+
+    internal static byte[] Encrypt(ReadOnlySpan<byte> plaintext)
+    {
+        using var aes = Aes.Create();
+        aes.Key = Key;
+        return aes.EncryptCbc(plaintext, Iv, PaddingMode.PKCS7);
     }
 
     public static ReadOnlyMemory<byte> Decode(ReadOnlyMemory<byte> payload)
