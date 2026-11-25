@@ -107,10 +107,10 @@
             </HeaderedContentControl>
 
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding DownloadHeader}">
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto,36" ColumnSpacing="10">
-                  <TextBlock Classes="dialog-label" Text="{Binding ConcurrencyLabel}" />
-                  <Slider Grid.Column="1" Classes="dialog" Minimum="1" Maximum="16" TickFrequency="1"
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16">
+                <TextBlock Classes="dialog-label" Text="{Binding ConcurrencyLabel}" />
+                <Grid Grid.Column="1" ColumnDefinitions="*,36" ColumnSpacing="10">
+                  <Slider Classes="dialog" Minimum="1" Maximum="16" TickFrequency="1"
                           IsSnapToTickEnabled="True" Value="{Binding ConcurrencyValue, Mode=TwoWay}"
                           Foreground="{DynamicResource HlTextSecondaryBrush}"
                           AutomationProperties.Name="{Binding ConcurrencyLabel}">
@@ -122,31 +122,30 @@
                       <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#BDBDBD" />
                     </Slider.Resources>
                   </Slider>
-                  <TextBlock Grid.Column="2" Classes="dialog-value" VerticalAlignment="Center" TextAlignment="Right"
+                  <TextBlock Grid.Column="1" Classes="dialog-value" VerticalAlignment="Center" TextAlignment="Right"
                              Text="{Binding ConcurrencyText}" />
                 </Grid>
 
-                <StackPanel>
-                  <TextBlock Classes="dialog-label" Margin="0,2,0,0" Text="{Binding SpeedLimitLabel}" />
-                  <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="DownloadLimit" Margin="-8,0"
-                               Content="{Binding UnlimitedLabel}" IsChecked="{Binding IsSpeedUnlimited, Mode=TwoWay}" />
-                  <Grid ColumnDefinitions="24,120,*">
-                    <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="DownloadLimit" Margin="-8,0,0,0"
-                                 IsChecked="{Binding IsSpeedLimited, Mode=TwoWay}"
-                                 AutomationProperties.Name="{Binding SpeedLimitLabel}" />
-                    <TextBox Name="SpeedLimitInput" Grid.Column="1" Classes="dialog"
-                             MinHeight="28" Height="28" Padding="6,0"
-                             VerticalAlignment="Center" TextAlignment="Center"
-                             Background="{DynamicResource HlSurfaceBrush}" BorderBrush="Transparent"
-                             SelectionBrush="{DynamicResource HlOverlay25Brush}" CaretBrush="{DynamicResource HlTextPrimaryBrush}"
-                             IsEnabled="{Binding IsSpeedLimited}" Text="{Binding SpeedLimitText, Mode=OneWay}"
-                             AutomationProperties.Name="{Binding SpeedLimitLabel}"
-                             KeyDown="OnSpeedLimitKeyDown" LostFocus="OnSpeedLimitLostFocus" />
-                    <TextBlock Grid.Column="2" Classes="dialog-hint" Margin="8,0,0,0" VerticalAlignment="Center"
-                               Text="{Binding SpeedLimitRange}" />
-                  </Grid>
-                </StackPanel>
-              </StackPanel>
+                <TextBlock Grid.Row="1" Classes="dialog-label" Text="{Binding SpeedLimitLabel}" />
+                <RadioButton Grid.Row="1" Grid.Column="1" Theme="{DynamicResource HlSettingsRadio}"
+                             GroupName="DownloadLimit" Margin="-8,0" HorizontalAlignment="Left"
+                             Content="{Binding UnlimitedLabel}" IsChecked="{Binding IsSpeedUnlimited, Mode=TwoWay}" />
+                <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="24,120,*">
+                  <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="DownloadLimit" Margin="-8,0,0,0"
+                               IsChecked="{Binding IsSpeedLimited, Mode=TwoWay}"
+                               AutomationProperties.Name="{Binding SpeedLimitLabel}" />
+                  <TextBox Name="SpeedLimitInput" Grid.Column="1" Classes="dialog"
+                           MinHeight="28" Height="28" Padding="6,0"
+                           VerticalAlignment="Center" TextAlignment="Center"
+                           Background="{DynamicResource HlSurfaceBrush}" BorderBrush="Transparent"
+                           SelectionBrush="{DynamicResource HlOverlay25Brush}" CaretBrush="{DynamicResource HlTextPrimaryBrush}"
+                           IsEnabled="{Binding IsSpeedLimited}" Text="{Binding SpeedLimitText, Mode=OneWay}"
+                           AutomationProperties.Name="{Binding SpeedLimitLabel}"
+                           KeyDown="OnSpeedLimitKeyDown" LostFocus="OnSpeedLimitLostFocus" />
+                  <TextBlock Grid.Column="2" Classes="dialog-hint" Margin="8,0,0,0" VerticalAlignment="Center"
+                             Text="{Binding SpeedLimitRange}" />
+                </Grid>
+              </Grid>
             </HeaderedContentControl>
 
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding AppearanceHeader}">
