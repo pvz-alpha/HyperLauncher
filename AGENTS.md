@@ -309,7 +309,8 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - `DownloadHost.BindSettings` 把 `MaxParallelDownloads` 与 `DownloadSpeedLimit` 接入所有真实下载器共享的总预算；两项设置都会实时约束运行中和后续创建的传输。
 - 「下载」分组包含同时下载数和下载限速。同时下载数使用中性色滑块。下载限速在回车或失焦时以 `100–20480 KB/s` 的整数提交，默认 `4096 KB/s`。不限速以 `DownloadSpeedLimit = 0` 停用限速，通过 `LastDownloadSpeedLimit` 记住上次的数值，已有正限速在用户提交新值前原样保留。
 - `ReduceMotion` 与 `DynamicWallpaper` 相互独立。减少动态效果可取消背景和轮播过渡，但不得借此隐藏或停止视频背景。
-- `launcher.dev_mode` 默认不写入 `settings.json`。完全退出启动器后手动加入 `"dev_mode": true` 并重启，当前游戏的 DLL 注入配置在游戏设置的隐藏页签内显示。
+- `launcher.audit_mode` 默认关闭，可在「启动器设置」页底部切换。开启时显示发行方选择和已安装游戏的渠道切换。
+- `launcher.dev_mode` 默认不写入 `settings.json`，完全退出启动器后手动加入 `"dev_mode": true` 并重启。只有 `dev_mode` 与 `audit_mode` 同时为 `true` 时才显示 DLL 注入等开发设置。
 - 根 `MainViewModel` 必须在应用生命周期中激活，否则沉浸模式和内容订阅不会响应设置变化。
 - 开机启动使用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，默认不得注册；设置或注册表写入失败时必须回滚两侧状态并提示。启动时以持久设置为准清理残留项，已启用时同步刷新移动后的可执行文件路径。
 - GUI 启动参数由 `LauncherArguments` 使用 `System.CommandLine` 解析。`--game` 和深链接 `open?ta=...` 只选择已支持的游戏；第二实例只向主实例转交规范 appcode。空目标或未知目标只唤醒窗口。`--register-links` 显式注册项目自己的 `hyperlauncher` URI 协议。官方依据见 `Temp/findings/R33-launcher-activation.md`。

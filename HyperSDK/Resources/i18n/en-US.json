@@ -704,7 +704,7 @@
   "settings.common.exit_app": "Exit launcher",
   "settings.common.immersion_mode": "Immersive mode",
   "settings.common.immersion_mode_hint": "Hides home page announcements, banners, artwork links, and the right sidebar.",
-  "settings.common.language_and_publisher": "Language and Publisher",
+  "settings.common.audit_mode": "Audit Mode",
   "settings.common.language_hint": "Takes effect immediately.",
   "settings.common.launguage_setting": "Language Settings",
   "settings.common.limit_download_speed": "Download Speed Limit",

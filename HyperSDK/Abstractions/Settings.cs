@@ -35,6 +35,8 @@ public sealed record LauncherSettings
 
     public bool ReduceMotion { get; init; }
 
+    public bool AuditMode { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DevMode { get; init; }
 

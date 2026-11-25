@@ -59,31 +59,35 @@
               </StackPanel>
             </HeaderedContentControl>
 
-            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding S[settings.common.language_and_publisher]}">
-              <Grid ColumnDefinitions="*,180" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="8">
-                <TextBlock Classes="dialog-label" Text="{Binding LanguageLabel}" />
-                <ComboBox Grid.Column="1" Classes="dialog"
-                          ItemsSource="{Binding Languages}"
-                          SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                          AutomationProperties.Name="{Binding LanguageLabel}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="abs:LocaleInfo">
-                      <TextBlock Text="{Binding NativeName}" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-                <TextBlock Grid.Row="1" Classes="dialog-label" Text="{Binding PublisherLabel}" />
-                <ComboBox Grid.Row="1" Grid.Column="1" Classes="dialog"
-                          ItemsSource="{Binding Publishers}"
-                          SelectedItem="{Binding SelectedPublisher, Mode=TwoWay}"
-                          AutomationProperties.Name="{Binding PublisherLabel}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:PublisherChoice">
-                      <TextBlock Text="{Binding DisplayName}" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </Grid>
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Classes="headerless" Padding="14,10">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,180" ColumnSpacing="16">
+                  <TextBlock Classes="dialog-label" Text="{Binding LanguageLabel}" />
+                  <ComboBox Grid.Column="1" Classes="dialog" HorizontalAlignment="Right"
+                            ItemsSource="{Binding Languages}"
+                            SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                            AutomationProperties.Name="{Binding LanguageLabel}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="abs:LocaleInfo">
+                        <TextBlock Text="{Binding NativeName}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </Grid>
+                <Grid ColumnDefinitions="*,180" ColumnSpacing="16" IsVisible="{Binding AuditMode}">
+                  <TextBlock Classes="dialog-label" Text="{Binding PublisherLabel}" />
+                  <ComboBox Grid.Column="1" Classes="dialog" HorizontalAlignment="Right"
+                            ItemsSource="{Binding Publishers}"
+                            SelectedItem="{Binding SelectedPublisher, Mode=TwoWay}"
+                            AutomationProperties.Name="{Binding PublisherLabel}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PublisherChoice">
+                        <TextBlock Text="{Binding DisplayName}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </Grid>
+              </StackPanel>
             </HeaderedContentControl>
 
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
@@ -179,6 +183,16 @@
                 </StackPanel>
                 <Button Grid.Column="1" Classes="dialog-danger" Content="{Binding ClearCacheLabel}"
                         Command="{Binding ClearCache}" IsEnabled="{Binding !IsBusy}" />
+              </Grid>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Classes="headerless" Padding="14,10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <TextBlock Classes="dialog-label" Text="{Binding AuditModeLabel}" FontWeight="SemiBold" />
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}"
+                              IsChecked="{Binding AuditMode, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding AuditModeLabel}"
+                              Click="OnAuditModeClick" />
               </Grid>
             </HeaderedContentControl>
 

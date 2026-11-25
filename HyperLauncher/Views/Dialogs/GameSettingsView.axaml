@@ -98,7 +98,7 @@
             </HeaderedContentControl>
 
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
-                                    Header="{Binding ChannelHeader}" IsVisible="{Binding IsInstalled}">
+                                    Header="{Binding ChannelHeader}" IsVisible="{Binding ShowChannelSettings}">
               <StackPanel Spacing="8">
                 <TextBlock Classes="dialog-label" Text="{Binding CurrentChannelText}" />
                 <TextBlock Classes="dialog-hint"

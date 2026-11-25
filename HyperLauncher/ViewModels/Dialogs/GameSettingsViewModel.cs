@@ -23,6 +23,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     private bool _applying;
     private readonly string _appCode;
+    private readonly bool _auditMode;
     private InstalledGame? _installed;
     private string? _installPath;
     private string? _installedVersion;
@@ -68,7 +69,9 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         SupportsRenderMode = known?.SupportsRenderMode == true;
         SupportsTroubleshooting = known?.SupportsDeepProfiler == true;
         GameIcon = GameArtwork.Icon(game?.Theme);
-        if (settings.Launcher.DevMode && _appCode.Length > 0)
+        var launcher = settings.Launcher;
+        _auditMode = launcher.AuditMode;
+        if (_auditMode && launcher.DevMode && _appCode.Length > 0)
             Injection = new InjectionSettingsViewModel(dialogs, localization, settings, platform, _appCode);
         Reload();
 
@@ -211,6 +214,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string ChannelHeader => S["gamesetting.channel.header"];
 
+    public bool ShowChannelSettings => _auditMode && IsInstalled;
+
     public string PublisherUnavailable => S["gamesetting.publisher.unavailable"];
 
     public bool IsPublisherUnavailable => GameChannel.ForPublisher(_appCode, _settings.Launcher.Publisher).Count == 0;
@@ -320,7 +325,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             })
             .DisposeWith(disposables);
 
-        _ = RefreshChannelAsync();
+        if (_auditMode) _ = RefreshChannelAsync();
     }
 
     private void Reload()
@@ -348,6 +353,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
         this.RaisePropertyChanged(nameof(IsInstalled));
         this.RaisePropertyChanged(nameof(IsNotInstalled));
+        this.RaisePropertyChanged(nameof(ShowChannelSettings));
         this.RaisePropertyChanged(nameof(VersionText));
         this.RaisePropertyChanged(nameof(SizeOnDiskText));
         this.RaisePropertyChanged(nameof(CanSwitchChannel));

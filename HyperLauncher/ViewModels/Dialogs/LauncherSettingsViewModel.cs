@@ -89,6 +89,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string PublisherLabel => S["settings.common.publisher"];
 
+    public string AuditModeLabel => S["settings.common.audit_mode"];
+
     public string DownloadHeader => S["settings.common.download_setting"];
 
     public string StartupHeader => S["settings.common.startup_setting"];
@@ -126,6 +128,18 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             this.RaiseAndSetIfChanged(ref field, value);
 
             if (!_applying) Persist(s => s with { Publisher = value.Region });
+        }
+    }
+
+    public bool AuditMode
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+
+            if (!_applying) Persist(s => s with { AuditMode = value });
         }
     }
 
@@ -380,6 +394,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
                 Languages.FirstOrDefault(l => string.Equals(l.Tag, settings.Language, StringComparison.OrdinalIgnoreCase))
                 ?? (Languages.Count > 0 ? Languages[0] : null);
             SelectedPublisher = Publishers.FirstOrDefault(choice => choice.Region == settings.Publisher) ?? Publishers[0];
+            AuditMode = settings.AuditMode;
 
             InstallRoot = settings.InstallRoot;
             MaxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);

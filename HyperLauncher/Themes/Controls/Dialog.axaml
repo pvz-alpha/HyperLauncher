@@ -241,7 +241,7 @@
         <ControlTemplate>
           <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
             <Grid RowDefinitions="Auto,*">
-              <Border Padding="14,14" BorderBrush="{DynamicResource HlDividerBrush}" BorderThickness="0,0,0,1">
+              <Border Name="CardHeader" Padding="14,14" BorderBrush="{DynamicResource HlDividerBrush}" BorderThickness="0,0,0,1">
                 <ContentPresenter Name="PART_HeaderPresenter"
                                   Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
                                   FontSize="{DynamicResource HlFontSizeBody}" FontWeight="SemiBold" />
@@ -253,6 +253,9 @@
           </Border>
         </ControlTemplate>
       </Setter>
+      <Style Selector="^.headerless /template/ Border#CardHeader">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
     </ControlTheme>
 
     <ControlTheme x:Key="HlSettingsSwitch" TargetType="ToggleButton">
