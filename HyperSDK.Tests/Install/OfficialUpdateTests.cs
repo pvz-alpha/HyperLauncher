@@ -19,7 +19,7 @@ public sealed class OfficialUpdateTests
     [InlineData("ProbeSecret42", 2)]
     [InlineData("ProbeSecret42", 1)]
     [InlineData("incorrect-key", 2)]
-    public async Task OfficialUpdateRunsArchiveManifestAndJournalPipeline(string? password, int cachedVolumes)
+    public async Task OfficialUpdateUsesSharedArchivesAndOfficialState(string? password, int cachedVolumes)
     {
         using var fixture = new TempFixture();
         var installRoot = Path.Combine(fixture.Root, "game");
@@ -63,12 +63,6 @@ public sealed class OfficialUpdateTests
         var verifyPath = Path.Combine(sourceRoot, "verify_files");
         await File.WriteAllBytesAsync(verifyPath, verifyCipher);
 
-        await new InstallStateStore(installRoot).SaveAsync(new InstallStateDocument
-        {
-            InstallRoot = installRoot,
-            Version = "1.0.0",
-            InstalledAt = DateTimeOffset.UtcNow,
-        });
 
         var targetConfig = BuildGameConfig("2.0.0");
         await File.WriteAllBytesAsync(Path.Combine(sourceRoot, GameConfigReader.FileName), targetConfig);
@@ -134,16 +128,16 @@ public sealed class OfficialUpdateTests
 
         var result = await installer.UpdateAsync(request);
         Assert.Equal(InstallStatus.Completed, result.Status);
-        Assert.Equal(cachedVolumes == 2 ? 2 : 3, result.FilesDownloaded);
+        Assert.Equal(cachedVolumes == 2 ? 3 : 4, result.FilesDownloaded);
         Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(installRoot, "payload.txt")));
         Assert.Equal(targetGameFiles, await File.ReadAllBytesAsync(InstallPaths.InstalledManifestFile(installRoot)));
         Assert.Equal("2.0.0", (await GameConfigReader.TryReadAsync(installRoot))?.Version);
         Assert.Equal(verifyCipher, await File.ReadAllBytesAsync(Path.Combine(installRoot, "verify_files")));
-        Assert.Equal("2.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
-        Assert.False(File.Exists(InstallPaths.JournalFile(installRoot)));
+        Assert.Equal("2.0.0", result.Version);
+        Assert.False(Directory.Exists(Path.Combine(installRoot, "launcher_tmp", "HyperLauncher")));
         Assert.False(File.Exists(firstCached));
-        Assert.Equal(cachedVolumes == 1, File.Exists(secondCached));
-        Assert.Equal(first, await File.ReadAllBytesAsync(unrelatedVolume));
+        Assert.False(File.Exists(secondCached));
+        Assert.False(File.Exists(unrelatedVolume));
     }
 
     [Fact]
@@ -171,12 +165,6 @@ public sealed class OfficialUpdateTests
             },
             InstallJsonContext.Default.VerifyManifest)));
 
-        await new InstallStateStore(installRoot).SaveAsync(new InstallStateDocument
-        {
-            InstallRoot = installRoot,
-            Version = "1.0.0",
-            InstalledAt = DateTimeOffset.UtcNow,
-        });
 
         var installer = new GameInstaller(
             new LocalFileDownloader { ComputeHash = true },
@@ -213,12 +201,12 @@ public sealed class OfficialUpdateTests
 
         Assert.Equal(InstallStatus.Completed, result.Status);
         Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(installRoot, "payload.txt")));
-        Assert.Equal("2.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
-        Assert.True(File.Exists(corruptVolume));
+        Assert.Equal("2.0.0", result.Version);
+        Assert.False(File.Exists(corruptVolume));
     }
 
     [Fact]
-    public async Task OfficialUpdateRollsBackWhenPostCopyVerificationFails()
+    public async Task OfficialUpdateKeepsOfficialStateWhenRepairDownloadFails()
     {
         using var fixture = new TempFixture();
         var installRoot = Path.Combine(fixture.Root, "game");
@@ -227,6 +215,7 @@ public sealed class OfficialUpdateTests
         Directory.CreateDirectory(sourceRoot);
         await File.WriteAllTextAsync(Path.Combine(installRoot, "payload.txt"), "old");
 
+        await CreateOfficialPreloadAsync(installRoot);
         var expected = Encoding.UTF8.GetBytes("HyperLauncher official v2 archive probe.\n");
         var archive = BuildZip("payload.txt", expected);
         var archivePath = fixture.Write("patch.zip", archive);
@@ -241,12 +230,6 @@ public sealed class OfficialUpdateTests
             },
             InstallJsonContext.Default.VerifyManifest);
         var verifyPath = fixture.Write("verify_files", EncryptManifest(verifyPlain));
-        await new InstallStateStore(installRoot).SaveAsync(new InstallStateDocument
-        {
-            InstallRoot = installRoot,
-            Version = "1.0.0",
-            InstalledAt = DateTimeOffset.UtcNow,
-        });
 
         var installer = new GameInstaller(
             new LocalFileDownloader { ComputeHash = true },
@@ -260,7 +243,7 @@ public sealed class OfficialUpdateTests
             }
         };
 
-        await Assert.ThrowsAsync<InstallException>(() => installer.UpdateAsync(new UpdateRequest
+        await Assert.ThrowsAsync<FileDownloadException>(() => installer.UpdateAsync(new UpdateRequest
         {
             InstallRoot = installRoot,
             TargetManifest = ManifestParser.FromFiles(
@@ -284,8 +267,11 @@ public sealed class OfficialUpdateTests
             },
         }));
 
-        Assert.Equal("old", await File.ReadAllTextAsync(Path.Combine(installRoot, "payload.txt")));
-        Assert.Equal("1.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
+        Assert.Equal("corrupted", await File.ReadAllTextAsync(Path.Combine(installRoot, "payload.txt")));
+        var config = await GameConfigReader.TryReadAsync(installRoot);
+        Assert.Equal("1.0.0", config?.Version);
+        var status = await new OfficialUpdateState(installRoot, config!.Uuid!, "2.0.0").ReadAsync(default);
+        Assert.Equal(new OfficialUpdateState.Entry("2.0.0", OfficialUpdateStep.Verification, OfficialUpdateStatus.Started), status);
     }
 
     [Fact]
@@ -298,6 +284,7 @@ public sealed class OfficialUpdateTests
         Directory.CreateDirectory(sourceRoot);
         await File.WriteAllTextAsync(Path.Combine(installRoot, "payload.txt"), "old");
 
+        await CreateOfficialPreloadAsync(installRoot);
         var expected = Encoding.UTF8.GetBytes("full file fallback after an unusable patch\n");
         var archive = BuildZip("other.bin", "unrelated archive entry"u8.ToArray());
         var archivePath = Path.Combine(sourceRoot, "patch.zip");
@@ -318,12 +305,6 @@ public sealed class OfficialUpdateTests
         var verifyPath = Path.Combine(sourceRoot, "verify_files");
         await File.WriteAllBytesAsync(verifyPath, EncryptManifest(verifyPlain));
 
-        await new InstallStateStore(installRoot).SaveAsync(new InstallStateDocument
-        {
-            InstallRoot = installRoot,
-            Version = "1.0.0",
-            InstalledAt = DateTimeOffset.UtcNow,
-        });
         var target = ManifestParser.FromFiles(
         [
             new ManifestFile
@@ -427,6 +408,7 @@ public sealed class OfficialUpdateTests
             .InstallAsync(new InstallRequest
             {
                 InstallRoot = installRoot,
+                OfficialCacheId = GameConfigReader.DeriveUuid("6LL0KJuqHBVz33WK", "1", "cn"),
                 Manifest = manifest,
                 Version = "1.0.0",
                 FileUrlPrefix = new Uri(fixture.Root + Path.DirectorySeparatorChar),
@@ -438,8 +420,9 @@ public sealed class OfficialUpdateTests
         Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(installRoot, "bin", "payload.txt")));
         Assert.Equal("archive metadata", await File.ReadAllTextAsync(Path.Combine(installRoot, "game_files")));
         Assert.Equal("package bookkeeping", await File.ReadAllTextAsync(Path.Combine(installRoot, "package_files")));
-        Assert.Equal("1.0.0", (await new InstallStateStore(installRoot).LoadAsync())?.Version);
+        Assert.Equal("1.0.0", result.Version);
         Assert.False(Directory.Exists(Path.Combine(fixture.Root, "staging")));
+        Assert.False(Directory.Exists(Path.Combine(installRoot, "launcher_tmp", "HyperLauncher")));
     }
 
     private static byte[] BuildZip(string path, byte[] content)

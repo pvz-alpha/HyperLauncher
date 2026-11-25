@@ -62,6 +62,7 @@ public static class ButtonCaptions
         var normal = Lookup(localization, state switch
         {
             MainButtonState.InGame => "download.game",
+            MainButtonState.DownloadPaused => "download.download_paused",
             MainButtonState.Installing when phase == DownloadPhase.Decompress => "download.decompressing",
             _ => NormalPrefix + wire,
         });

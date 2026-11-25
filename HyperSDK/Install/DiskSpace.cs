@@ -68,26 +68,26 @@ public static class DiskSpace
     public static bool SameVolume(string a, string b) =>
         string.Equals(VolumeOf(a), VolumeOf(b), StringComparison.OrdinalIgnoreCase);
 
-    public static DiskSpacePlan Plan(string stagingRoot, string installRoot, long payloadBytes)
+    public static DiskSpacePlan Plan(string stagingRoot, string installRoot, long payloadBytes, bool includeMargin = true)
     {
-        var margin = FixedMargin + payloadBytes / 100;
+        var required = includeMargin ? payloadBytes + FixedMargin + payloadBytes / 100 : payloadBytes;
         var stagingVolume = VolumeOf(stagingRoot);
         var installVolume = VolumeOf(installRoot);
 
         if (string.Equals(stagingVolume, installVolume, StringComparison.OrdinalIgnoreCase))
         {
             return new DiskSpacePlan([
-                new VolumeRequirement(stagingVolume, payloadBytes + margin, AvailableFor(stagingRoot)),
+                new VolumeRequirement(stagingVolume, required, AvailableFor(stagingRoot)),
             ]);
         }
 
         return new DiskSpacePlan([
-            new VolumeRequirement(stagingVolume, payloadBytes + margin, AvailableFor(stagingRoot)),
-            new VolumeRequirement(installVolume, payloadBytes + margin, AvailableFor(installRoot)),
+            new VolumeRequirement(stagingVolume, required, AvailableFor(stagingRoot)),
+            new VolumeRequirement(installVolume, required, AvailableFor(installRoot)),
         ]);
     }
 
-    private static string? NearestExistingDirectory(string path)
+    internal static string? NearestExistingDirectory(string path)
     {
         string current;
         try

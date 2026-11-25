@@ -1,4 +1,3 @@
-using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 
@@ -8,8 +7,6 @@ namespace HyperLauncher.ViewModels.Dialogs;
 public sealed class InjectionSettingsViewModel : DialogViewModelBase
 {
     private readonly ISettingsService _settings;
-    private readonly IGameSelectionService _selection;
-    private readonly IGameCatalogService _catalog;
     private readonly IDialogPlatform _platform;
     private readonly string _appCode;
 
@@ -20,45 +17,26 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
     private IReadOnlyList<InjectionMethodChoice> _methods = [];
     private IReadOnlyList<InjectionDllItem> _dlls = [];
     private InjectionDllItem? _selectedDll;
-    private string _gameName = "";
 
     public InjectionSettingsViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
         ISettingsService settings,
-        IGameSelectionService selection,
-        IGameCatalogService catalog,
         IDialogPlatform platform,
-        string? appCode = null)
+        string appCode)
         : base(dialogs, localization)
     {
         _settings = settings;
-        _selection = selection;
-        _catalog = catalog;
         _platform = platform;
-        _appCode = appCode ?? selection.CurrentGame?.AppCode ?? "";
+        _appCode = appCode;
         _methods = BuildMethods();
-        _gameName = ResolveGameName();
         ReadFromSettings(_settings.GetGame(_appCode));
 
         AddDlls = ReactiveCommand.CreateFromTask(AddDllsAsync);
         RemoveDll = ReactiveCommand.Create(RemoveSelectedDll);
     }
 
-    public InjectionSettingsViewModel()
-        : this(
-            AppHost.GetForDesign<IDialogService>(),
-            AppHost.GetForDesign<ILocalizationService>(),
-            AppHost.GetForDesign<ISettingsService>(),
-            AppHost.GetForDesign<IGameSelectionService>(),
-            AppHost.GetForDesign<IGameCatalogService>(),
-            NullDialogPlatform.Instance)
-    {
-    }
-
     public override string Title => S["gamesetting.injection.header"];
-
-    public override string? Subtitle => string.IsNullOrWhiteSpace(_gameName) ? null : _gameName;
 
     public string InjectionEnabledLabel => S["gamesetting.injection.enabled"];
 
@@ -150,15 +128,6 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFromSettings)
             .DisposeWith(disposables);
-
-        _catalog.Games
-            .ObserveOn(AvaloniaScheduler.Instance)
-            .Subscribe(_ =>
-            {
-                _gameName = ResolveGameName();
-                this.RaisePropertyChanged(nameof(Subtitle));
-            })
-            .DisposeWith(disposables);
     }
 
     protected override void OnLanguageChanged()
@@ -247,12 +216,6 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
             .Where(path => path is not null)
             .Select(path => new InjectionDllItem(path!, Path.GetFileName(path!)))
             .DistinctBy(item => item.FullPath, StringComparer.OrdinalIgnoreCase)];
-
-    private string ResolveGameName() => _catalog.Find(_appCode)?.DisplayName
-        ?? _catalog.Find(_appCode)?.GameName
-        ?? _selection.CurrentGame?.DisplayName
-        ?? _selection.CurrentGame?.GameName
-        ?? "";
 
     private static string? NormalizeDllPath(string? path)
     {

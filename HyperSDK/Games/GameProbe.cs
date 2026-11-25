@@ -27,16 +27,9 @@ public sealed record DetectedInstall
 
     public string? ExecutablePath { get; init; }
 
-    public InstallStateDocument? State { get; init; }
-
     public GameConfigIni? Config { get; init; }
 
-    // 安装事务中途可能已经替换 config.ini，恢复前仍应使用已提交的版本。
-    public string? Version => State?.Pending is not null
-        ? State.Version
-        : Config?.Version ?? State?.Version;
-
-    public long? RecordedSize { get; init; }
+    public string? Version => Config?.Version;
 
     public string? ChannelId => GameChannelId(Config?.Channel, Config?.SubChannel);
 
@@ -70,30 +63,26 @@ public static class GameProbe
 
         if (!DurableFile.DirectoryExists(root)) return null;
 
-        var state = await new InstallStateStore(root).LoadAsync(cancellationToken).ConfigureAwait(false);
         var config = await GameConfigReader.TryReadAsync(root, cancellationToken).ConfigureAwait(false);
         var product = FindProduct(root);
 
-        if (product is null && state is null && config is null) return null;
+        if (product is null && config is null) return null;
 
         // appcode 是跨渠道的游戏身份；config.ini 中的 uuid 只是当前渠道派生值。
         var appCode =
             KnownGames.ByIdentifier(config?.AppCode)?.AppCode ??
             Trimmed(config?.AppCode) ??
             KnownGames.ByProductName(product)?.AppCode ??
-            ResolveAppCodeFromState(state) ??
             product?.ToLowerInvariant();
 
         return new DetectedInstall
         {
             InstallPath = root,
-            Origin = state is not null ? InstallOrigin.HyperLauncher : origin,
+            Origin = origin,
             ProductName = product,
             AppCode = appCode,
             ExecutablePath = ResolveExecutable(root, product, config),
-            State = state,
             Config = config,
-            RecordedSize = state is { TotalSize: > 0 } ? state.TotalSize : null,
         };
     }
 
@@ -154,9 +143,6 @@ public static class GameProbe
 
         return null;
     }
-
-    private static string? ResolveAppCodeFromState(InstallStateDocument? state) =>
-        KnownGames.ByIdentifier(state?.AppCode)?.AppCode;
 
     private static string? Trimmed(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

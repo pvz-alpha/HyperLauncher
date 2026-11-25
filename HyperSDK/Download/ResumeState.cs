@@ -53,44 +53,6 @@ public static class ResumeStore
             bytes.GetBuffer().AsMemory(0, (int)bytes.Length), ct).ConfigureAwait(false);
     }
 
-    internal static async Task ImportOfficialPartialAsync(
-        DownloadItem item, string destination, CancellationToken ct)
-    {
-        if (item.OfficialPartialPath is not { } source || !item.IsSizeKnown || item.Md5 is not { Length: 32 })
-            return;
-
-        var length = DurableFile.LengthOf(source);
-        if (length <= 0 || length > item.Size) return;
-
-        var part = PathSafety.PartPathFor(destination);
-        if (TryReadPartialState(destination)?.Matches(item) == true && DurableFile.LengthOf(part) >= length)
-            return;
-
-        var temporary = part + ".importing";
-        try
-        {
-            await DurableFile.CopyAsync(source, temporary, null, ct).ConfigureAwait(false);
-            var copied = DurableFile.LengthOf(temporary);
-            if (copied <= 0 || copied > item.Size) return;
-
-            await WritePartialStateAsync(destination, new PartialFileState
-            {
-                Url = item.Url.AbsoluteUri,
-                Size = item.Size,
-                Md5 = item.Md5,
-                // 导入只复用已落盘的前缀，最终提交前必须验证整个文件。
-                CleanStop = false,
-            }, ct).ConfigureAwait(false);
-            await DurableFile.ReplaceAsync(temporary, part, ct).ConfigureAwait(false);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        finally
-        {
-            DurableFile.TryDelete(temporary);
-        }
-    }
-
     internal static PartialFileState? TryReadPartialState(string destinationFullPath)
     {
         var path = PathSafety.StatePathFor(destinationFullPath);

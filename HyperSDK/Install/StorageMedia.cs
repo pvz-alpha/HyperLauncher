@@ -5,9 +5,9 @@ using Windows.Win32.System.Ioctl;
 
 namespace HyperSDK.Install;
 
-internal static class StorageMedia
+public static class StorageMedia
 {
-    internal static unsafe bool IsSolidState(string path)
+    public static unsafe bool IsSolidState(string path)
     {
         if (!OperatingSystem.IsWindows()) return false;
         var root = DiskSpace.VolumeOf(path);

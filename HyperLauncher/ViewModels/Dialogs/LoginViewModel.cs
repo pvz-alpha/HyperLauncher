@@ -71,7 +71,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
     public override string Title => IsSignedIn ? S["header.userCenter"] : S["header.login"];
 
-    public override bool AllowLightDismiss => !IsBusy;
+    public override bool CanCloseWithEscape => !IsBusy;
 
     public bool IsSignedIn => _user?.IsSignedIn == true;
 
@@ -187,7 +187,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         {
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsIdle));
-            this.RaisePropertyChanged(nameof(AllowLightDismiss));
+            this.RaisePropertyChanged(nameof(CanCloseWithEscape));
             RaiseFormState();
         }
     }

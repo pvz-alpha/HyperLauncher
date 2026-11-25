@@ -1,9 +1,14 @@
+using System.Text;
 using ReactiveUI.Primitives;
 using ReactiveUI.Primitives.Disposables;
 using HyperSDK.Abstractions;
 using HyperSDK.Download;
+using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Storage.FileSystem;
 
 using ManifestPaths = HyperSDK.Install.PathSafety;
 
@@ -230,21 +235,25 @@ internal static class TransferPlan
     }
 }
 
+public enum InstallPathIssue
+{
+    None,
+    LauncherDirectory,
+    TooLong,
+    ContainsOtherFiles,
+    NotWritable,
+}
+
 public static class InstallLocations
 {
 
     public const string OfficialLauncherDirectoryName = "Hypergryph Launcher";
 
     public static string DefaultParentRoot =>
-        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Games"));
-
-    internal static string TransferStagingRoot(string installRoot, string? uuid) => uuid is null
-        ? InstallPaths.DefaultStagingRoot(installRoot)
-        : OfficialStaging.ResolveDirectory(installRoot, uuid, $"download/{InstallPaths.StateDirectoryName}")
-          ?? throw new InstallException("The official download workspace is unavailable.");
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "games"));
 
     public static IReadOnlyList<string> StagedDirectories(string installRoot) =>
-        [InstallPaths.DefaultStagingRoot(installRoot), .. OfficialStaging.Workspaces(installRoot, includePreDownload: true)];
+        [InstallPaths.DefaultStagingRoot(installRoot), .. OfficialStaging.Workspaces(installRoot)];
 
     public static string? Resolve(
         Game game,
@@ -292,6 +301,8 @@ public static class InstallLocations
     {
         ArgumentNullException.ThrowIfNull(game);
 
+        if (KnownGames.ByIdentifier(game.AppCode) is { } known) return known.DefaultInstallFolderName;
+
         var candidate = game.GameName ?? game.AppCode ?? string.Empty;
         Span<char> buffer = stackalloc char[candidate.Length];
         var invalid = Path.GetInvalidFileNameChars();
@@ -319,10 +330,60 @@ public static class InstallLocations
         return false;
     }
 
+    public static InstallPathIssue CheckNewInstallPath(string root, string appCode)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        if (string.Equals(path, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase) ||
+            IsOfficialLauncherPath(path) && !IsOfficialGameSubdirectory(path, appCode))
+            return InstallPathIssue.LauncherDirectory;
+
+        // 官方的路径上限按标准化路径的 UTF-8 字节数计算。
+        if (Encoding.UTF8.GetByteCount(path) > 160) return InstallPathIssue.TooLong;
+
+        if (!IsEmptyOrStagedInstall(path)) return InstallPathIssue.ContainsOtherFiles;
+        return CanCreateEntries(path) ? InstallPathIssue.None : InstallPathIssue.NotWritable;
+    }
+
+    private static unsafe bool CanCreateEntries(string path)
+    {
+        var parent = DiskSpace.NearestExistingDirectory(path);
+        if (parent is null) return false;
+
+        // 请求目录写入权限即可检查当前用户的访问权，无需创建试探文件。
+        var handle = PInvoke.CreateFile(LongPath.Io(parent),
+            (uint)(FILE_ACCESS_RIGHTS.FILE_ADD_FILE | FILE_ACCESS_RIGHTS.FILE_ADD_SUBDIRECTORY),
+            FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE,
+            null, FILE_CREATION_DISPOSITION.OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES.FILE_FLAG_BACKUP_SEMANTICS, default);
+        if (handle == HANDLE.INVALID_HANDLE_VALUE) return false;
+        _ = PInvoke.CloseHandle(handle);
+        return true;
+    }
+
+    internal static bool IsOfficialGameSubdirectory(string root, string appCode) =>
+        KnownGames.ByIdentifier(appCode) is { } game &&
+        Path.GetFileName(Path.TrimEndingDirectorySeparator(root)) is { } name &&
+        (name.Equals(game.OfficialFolderName, StringComparison.OrdinalIgnoreCase) ||
+         name.Equals(game.DefaultInstallFolderName, StringComparison.OrdinalIgnoreCase)) &&
+        string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))), "games",
+            StringComparison.OrdinalIgnoreCase);
+
     public static bool HasStagedWork(string? installRoot) =>
-        installRoot is { Length: > 0 } &&
-        (HasAnyFile(InstallPaths.DefaultStagingRoot(installRoot)) ||
-         OfficialStaging.Workspaces(installRoot, includePreDownload: false).Any(HasAnyFile));
+        installRoot is { Length: > 0 } && HasAnyFile(InstallPaths.DefaultStagingRoot(installRoot));
+
+    public static bool IsEmptyOrStagedInstall(string root)
+    {
+        if (DurableFile.Exists(root)) return false;
+        if (!DurableFile.DirectoryExists(root)) return true;
+        if (!OfficialStaging.IsPlain(root, FileAttributes.Directory)) return false;
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(LongPath.Io(root)).All(static item =>
+                string.Equals(Path.GetFileName(item), InstallPaths.LauncherTemporaryDirectoryName,
+                    StringComparison.OrdinalIgnoreCase) && OfficialStaging.IsPlain(item, FileAttributes.Directory));
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     public static bool HasAnyFile(string? directory)
     {

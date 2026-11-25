@@ -20,6 +20,8 @@ public sealed record PatchDescriptor
     public long PatchSize { get; init; }
 
     public int DiffType { get; init; }
+
+    internal bool WriteToPatchDirectory { get; init; }
 }
 
 public readonly record struct PatchResult(bool Applied, string? Reason)

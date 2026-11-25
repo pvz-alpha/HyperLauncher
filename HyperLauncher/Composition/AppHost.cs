@@ -144,6 +144,7 @@ public static class AppHost
         services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
         services.AddSingleton<Services.GameIntegrityFlow>();
+        services.AddSingleton<Services.GamePrimaryActionFlow>();
 
         services.AddSingleton<PreDownloadService>();
         services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());

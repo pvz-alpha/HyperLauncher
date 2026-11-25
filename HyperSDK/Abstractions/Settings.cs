@@ -12,6 +12,8 @@ public sealed record LauncherSettings
 
     public string? InstallRoot { get; init; }
 
+    public bool CreateDesktopShortcutOnInstall { get; init; } = true;
+
     public string? LastGameAppCode { get; init; }
 
     public IReadOnlyList<string> GameOrder { get; init; } = [];
@@ -32,6 +34,9 @@ public sealed record LauncherSettings
     public bool DynamicWallpaper { get; init; } = true;
 
     public bool ReduceMotion { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DevMode { get; init; }
 
     public WindowPlacement? Window { get; init; }
 
@@ -69,6 +74,9 @@ public sealed record GameSettings
     public bool AutoPreDownload { get; init; }
 
     public bool DeepProfiler { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DeepProfilerLaunchCount { get; init; }
 
     public long SurveyLastUpdate { get; init; }
 

@@ -54,6 +54,7 @@ public partial class GameHomeView : UserControl
         _mediaRailArea = MediaRailArea;
         _model = AppHost.Get<GameHomeViewModel>();
         Root.DataContext = _model;
+        MainActionButton.ActionHoverChanged += OnMainActionHoverChanged;
     }
 
     public bool IsPageActive
@@ -362,10 +363,8 @@ public partial class GameHomeView : UserControl
         SetContentMotion(hidden: true, animate: false);
     }
 
-    private void OnMainActionPointerEntered(object? sender, PointerEventArgs e) =>
-        SetMainDownloadHover(true);
-
-    private void OnMainActionPointerExited(object? sender, PointerEventArgs e) => SetMainDownloadHover(false);
+    private void OnMainActionHoverChanged(object? sender, EventArgs e) =>
+        SetMainDownloadHover(IsPageVisible && MainActionButton.IsActionHovered);
 
     private void OnPreDownloadPointerEntered(object? sender, PointerEventArgs e) => SetPreDownloadHover(true);
 

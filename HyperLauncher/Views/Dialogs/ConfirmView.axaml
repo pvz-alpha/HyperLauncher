@@ -11,16 +11,52 @@
   </Design.DataContext>
 
   <UserControl.Styles>
-    <Style Selector="TextBlock.dialog-hint.insufficient">
+    <Style Selector="dlg|DialogFrame">
+      <Setter Property="MaxWidth" Value="520" />
+    </Style>
+    <Style Selector="TextBlock.insufficient">
       <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+    </Style>
+    <Style Selector="dlg|DialogFrame.update-details /template/ Grid#DialogHeading">
+      <Setter Property="Margin" Value="24,24,24,0" />
+    </Style>
+    <Style Selector="dlg|DialogFrame.update-details /template/ ContentPresenter#DialogMainContent">
+      <Setter Property="Margin" Value="24,26,24,24" />
+    </Style>
+    <Style Selector="ProgressBar.update-space">
+      <Setter Property="Foreground" Value="{DynamicResource HlSuccessBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.update-space.insufficient">
+      <Setter Property="Foreground" Value="{DynamicResource HlErrorBrush}" />
+    </Style>
+    <Style Selector="Border.update-space-marker">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="2" />
+    </Style>
+    <Style Selector="Border.update-space-required">
+      <Setter Property="Background" Value="{DynamicResource HlSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.update-space-required.insufficient">
+      <Setter Property="Background" Value="{DynamicResource HlErrorBrush}" />
+    </Style>
+    <Style Selector="dlg|DialogFrame.install-path">
+      <Setter Property="MinWidth" Value="592" />
+      <Setter Property="MaxWidth" Value="592" />
+    </Style>
+    <Style Selector="Button.confirm-action">
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderThickness" Value="0" />
     </Style>
   </UserControl.Styles>
 
   <dlg:DialogFrame Title="{Binding Title}"
+                   Classes.install-path="{Binding IsInstallConfirmation}"
+                   Classes.update-details="{Binding IsUpdateConfirmation}"
                    CloseCommand="{Binding CloseCommand}"
                    ShowClose="{Binding ShowClose}"
-                   CloseTooltip="{Binding CloseTooltip}"
-                   MaxWidth="520">
+                   CloseTooltip="{Binding CloseTooltip}">
 
     <StackPanel Spacing="12" MinHeight="48">
       <TextBlock Classes="dialog-label"
@@ -29,42 +65,71 @@
 
       <ContentControl Content="{Binding Detail}" IsVisible="{Binding HasDetail}">
         <ContentControl.DataTemplates>
-          <!-- 官方更新确认框：空间信息（所需/剩余 + 占用条）+ “- ” 说明列表。 -->
-          <DataTemplate DataType="vm:UpdateConfirmDetail">
+          <DataTemplate DataType="vm:InstallConfirmDetail">
             <StackPanel Spacing="12">
-              <StackPanel Spacing="6">
-                <Border Height="8"
-                        CornerRadius="4"
-                        Background="#1AFFFFFF"
-                        ClipToBounds="True"
-                        IsVisible="{Binding ShowUsage}">
-                  <ProgressBar Minimum="0" Maximum="1"
-                               Value="{Binding UsageRatio}"
-                               Height="8" MinHeight="8"
-                               Background="Transparent"
-                               Foreground="{Binding AccentBrush}"
-                               CornerRadius="4" />
+              <StackPanel Spacing="8">
+                <TextBlock Classes="dialog-label" Text="{Binding PathLabel}" />
+                <Border Background="{DynamicResource HlControlBackgroundBrush}"
+                        BorderBrush="{DynamicResource HlBorderBrush}" BorderThickness="1"
+                        CornerRadius="8" ClipToBounds="True">
+                  <Grid ColumnDefinitions="*,Auto" MinHeight="44">
+                    <TextBlock Margin="12,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource HlTextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding DisplayPath}"
+                               ToolTip.Tip="{Binding DisplayPath}" />
+                    <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource HlDividerBrush}">
+                      <Button Classes="dialog-secondary" Width="44" MinWidth="0" Height="44"
+                              Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0"
+                              ToolTip.Tip="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}"
+                              Click="OnChooseInstallFolder">
+                        <Image Source="{StaticResource IconArtEdit}" Width="16" Height="16" />
+                      </Button>
+                    </Border>
+                  </Grid>
                 </Border>
-                <TextBlock Classes="dialog-hint" TextWrapping="Wrap">
-                  <Run Text="{Binding RequiredLabel}" /><Run Text="{Binding RequiredText}" />
-                </TextBlock>
-                <TextBlock Classes="dialog-hint"
-                           Classes.insufficient="{Binding !IsSufficient}"
-                           TextWrapping="Wrap">
-                  <Run Text="{Binding AvailableLabel}" /><Run Text="{Binding AvailableText}" />
-                </TextBlock>
               </StackPanel>
-              <ItemsControl ItemsSource="{Binding Notes}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Classes="dialog-hint"
-                               Margin="6,0,0,0"
-                               LineHeight="23"
-                               TextWrapping="Wrap"
-                               Text="{Binding StringFormat='- {0}'}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <StackPanel Spacing="4">
+                <TextBlock Classes="dialog-label" Text="{Binding Space}" TextWrapping="Wrap" />
+                <TextBlock Classes="dialog-hint insufficient" Text="{Binding Problem}"
+                           IsVisible="{Binding HasProblem}" TextWrapping="Wrap" />
+                <TextBlock Classes="dialog-hint" Text="{Binding SolidStateRecommendation}"
+                           IsVisible="{Binding ShowSolidStateRecommendation}" TextWrapping="Wrap" />
+              </StackPanel>
+              <CheckBox Theme="{DynamicResource HlCompactCheckBox}"
+                        HorizontalAlignment="Stretch"
+                        Background="{DynamicResource HlControlBackgroundBrush}"
+                        Content="{Binding ShortcutLabel}"
+                        Classes.install-shortcut="True"
+                        IsChecked="{Binding CreateDesktopShortcut, Mode=TwoWay}" />
+            </StackPanel>
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:UpdateConfirmDetail">
+            <StackPanel Spacing="8">
+              <ProgressBar Classes="dialog update-space" Classes.insufficient="{Binding !IsSufficient}"
+                           Height="8" Background="{DynamicResource HlOverlay20Brush}"
+                           IsVisible="{Binding ShowUsage}" Value="{Binding UsageRatio}"
+                           AutomationProperties.Name="{Binding RequiredLabel}" />
+              <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="8" RowSpacing="4">
+                <Border Classes="update-space-marker update-space-required"
+                        Classes.insufficient="{Binding !IsSufficient}" />
+                <TextBlock Grid.Column="1" Classes="dialog-value" Text="{Binding RequiredLabel}" />
+                <TextBlock Grid.Column="2" Classes="dialog-label" Text="{Binding RequiredText}" />
+                <Border Grid.Row="1" Classes="update-space-marker"
+                        Background="{DynamicResource HlOverlay20Brush}" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding AvailableLabel}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Classes="dialog-label" Text="{Binding AvailableText}" />
+              </Grid>
+              <TextBlock Classes="dialog-value insufficient" IsVisible="{Binding !IsSufficient}"
+                         Text="{Binding InsufficientText}" TextWrapping="Wrap" />
+              <Border Background="{DynamicResource HlOverlay10Brush}" CornerRadius="6"
+                      MinHeight="34" Padding="10,7" Margin="0,2,0,0">
+                <TextBlock Classes="dialog-hint" VerticalAlignment="Center"
+                           Text="{Binding Note, StringFormat='- {0}'}" />
+              </Border>
             </StackPanel>
           </DataTemplate>
         </ContentControl.DataTemplates>
@@ -72,19 +137,19 @@
     </StackPanel>
 
     <dlg:DialogFrame.Footer>
-
-      <StackPanel Orientation="Horizontal"
-                  Spacing="12"
-                  HorizontalAlignment="Right">
-        <Button Classes="dialog-secondary"
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <Button Classes="dialog-secondary confirm-action"
+                HorizontalAlignment="Stretch"
                 Content="{Binding CancelLabel}"
                 Command="{Binding Reject}"
                 IsCancel="True" />
-        <Button Classes="dialog-primary"
+        <Button Grid.Column="1"
+                Classes="dialog-primary confirm-action"
                 Classes.destructive="{Binding IsDestructive}"
+                HorizontalAlignment="Stretch"
                 Content="{Binding ConfirmLabel}"
                 Command="{Binding Accept}" />
-      </StackPanel>
+      </Grid>
     </dlg:DialogFrame.Footer>
   </dlg:DialogFrame>
 </UserControl>

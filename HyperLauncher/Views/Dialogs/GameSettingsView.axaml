@@ -10,172 +10,243 @@
     <vm:GameSettingsViewModel />
   </Design.DataContext>
 
-  <dlg:DialogFrame Title="{Binding Title}"
-                   Subtitle="{Binding Subtitle}"
+  <UserControl.Styles>
+    <Style Selector="Border.launch-arguments-field">
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.launch-arguments-field:pointerover, Border.launch-arguments-field:focus-within">
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
+    </Style>
+    <Style Selector="TextBox.launch-arguments-editor /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+  </UserControl.Styles>
+
+  <dlg:DialogFrame Classes="settings-pages"
+                   Title="{Binding Title}"
                    CloseCommand="{Binding CloseCommand}"
                    ShowClose="{Binding ShowClose}"
                    CloseTooltip="{Binding CloseTooltip}"
-                   MinWidth="560"
-                   MaxWidth="680">
-
-    <StackPanel Spacing="2">
-
-      <TextBlock Classes="settings-section" Text="{Binding LocationHeader}" Margin="0" />
-
-      <Border Classes="dialog-row last" IsVisible="{Binding IsNotInstalled}">
-        <TextBlock Classes="dialog-hint" Text="{Binding NotInstalledText}" />
-      </Border>
-
-      <Border Classes="dialog-row last" IsVisible="{Binding IsInstalled}">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-mono" Text="{Binding InstallPath}" />
-          <WrapPanel>
-            <TextBlock Classes="dialog-hint" Text="{Binding VersionText}" Margin="0,0,16,0" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Classes="dialog-hint" Text="{Binding SizeOnDiskLabel}" />
-              <TextBlock Classes="dialog-hint" Text="{Binding SizeOnDiskText}" />
-            </StackPanel>
-          </WrapPanel>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="dialog-inline"
-                    Content="{Binding ChangePathLabel}"
-                    Command="{Binding ChangeInstallPath}" />
-            <Button Classes="dialog-inline"
-                    Content="{Binding OpenFolderLabel}"
-                    Command="{Binding OpenInstallFolder}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding LaunchHeader}" />
-
-      <Border Classes="dialog-row" IsVisible="{Binding SupportsRenderMode}">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding RenderModeLabel}" />
-          <WrapPanel>
-            <RadioButton Classes="dialog"
-                         Margin="0,0,16,0"
-                         GroupName="RenderMode"
-                         Content="{Binding VulkanLabel}"
-                         IsChecked="{Binding UseVulkan, Mode=TwoWay}" />
-            <RadioButton Classes="dialog"
-                         GroupName="RenderMode"
-                         Content="{Binding DirectX11Label}"
-                         IsChecked="{Binding UseDirectX11, Mode=TwoWay}" />
-          </WrapPanel>
-        </StackPanel>
-      </Border>
-
-      <Border Classes="dialog-row last">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding ArgumentsLabel}" />
-          <TextBox Classes="dialog"
-                   Text="{Binding LaunchArguments, Mode=TwoWay}"
-                   AutomationProperties.Name="{Binding ArgumentsLabel}" />
-        </StackPanel>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding MaintenanceHeader}" />
-
-      <Border Classes="dialog-row" IsVisible="{Binding IsInstalled}">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding CurrentChannelText}" />
-          <TextBlock Classes="dialog-hint"
-                     IsVisible="{Binding IsPublisherUnavailable}"
-                     Text="{Binding PublisherUnavailable}" />
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowChannelSelector}">
-            <ComboBox Width="180"
-                      Classes="dialog"
-                      AutomationProperties.Name="{Binding ChannelHeader}"
-                      ItemsSource="{Binding AvailableChannels}"
-                      SelectedItem="{Binding SelectedChannel, Mode=TwoWay}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChannelChoice">
-                  <TextBlock Text="{Binding DisplayName}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-              <ComboBox.SelectionBoxItemTemplate>
-                <DataTemplate x:DataType="vm:ChannelChoice">
-                  <TextBlock Text="{Binding DisplayName}" />
-                </DataTemplate>
-              </ComboBox.SelectionBoxItemTemplate>
-            </ComboBox>
-            <Button Classes="dialog-inline"
-                    Content="{Binding ChannelSwitchLabel}"
-                    Command="{Binding SwitchChannel}"
-                    IsEnabled="{Binding CanSwitchChannel}" />
-          </StackPanel>
-
-          <Border Classes="dialog-card" IsVisible="{Binding HasPendingChannelPlan}">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="dialog-label" Text="{Binding ChannelDifferencesHeader}" />
-              <TextBlock Classes="dialog-hint" Text="{Binding ChannelDifferencesSummary}" />
-              <ListBox ItemsSource="{Binding ChannelDifferences}"
-                       Height="250"
-                       ScrollViewer.VerticalScrollBarVisibility="Auto"
-                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <ListBox.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <VirtualizingStackPanel />
-                  </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ChannelDifferenceItem">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,4">
-                      <TextBlock Grid.Column="0"
-                                 Classes="dialog-mono"
-                                 Text="{Binding Path}"
-                                 TextTrimming="CharacterEllipsis"
-                                 TextWrapping="NoWrap"
-                                 ToolTip.Tip="{Binding Tooltip}" />
-                      <TextBlock Grid.Column="1"
-                                 Classes="dialog-hint"
-                                 Text="{Binding ActionText}" />
-                      <TextBlock Grid.Column="2"
-                                 Classes="dialog-value"
-                                 Text="{Binding SizeText}" />
-                    </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <Button Classes="dialog-secondary"
-                        Content="{Binding DismissChannelDifferencesLabel}"
-                        Command="{Binding DismissChannelDifferences}" />
-                <Button Classes="dialog-primary"
-                        Content="{Binding ApplyChannelSwitchLabel}"
-                        Command="{Binding ApplyChannelSwitch}"
-                        IsEnabled="{Binding CanApplyChannelSwitch}" />
+                   Width="784" Height="448">
+    <TabControl Name="SettingsPages"
+                Theme="{DynamicResource HlSettingsTabs}"
+                SelectedIndex="0">
+      <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding S[gamesetting.game_resource]}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="settings-page">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Width="40" Height="40" CornerRadius="8" ClipToBounds="True">
+                <Image Source="{Binding GameIcon}" Stretch="UniformToFill" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Theme="{DynamicResource HlTextSectionHeader}" Text="{Binding GameName}" />
+                <TextBlock Classes="dialog-hint" IsVisible="{Binding IsInstalled}" Text="{Binding VersionText}" />
               </StackPanel>
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </Border>
+              <Button Grid.Column="2" Classes="dialog-inline" VerticalAlignment="Bottom"
+                      Background="Transparent" BorderThickness="0"
+                      Command="{Binding Uninstall}"
+                      AutomationProperties.Name="{Binding UninstallLabel}"
+                      IsVisible="{Binding IsInstalled}" IsEnabled="{Binding !IsBusy}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Path Data="{DynamicResource IconDelete}" Stroke="{DynamicResource HlTextMutedBrush}"
+                        StrokeThickness="2" Width="16" Height="16" Stretch="None"
+                        VerticalAlignment="Center" IsHitTestVisible="False" />
+                  <TextBlock Text="{Binding UninstallLabel}" Foreground="{DynamicResource HlTextMutedBrush}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
 
-      <Border Classes="dialog-row last">
-        <StackPanel Spacing="10">
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding LocationHeader}">
+              <StackPanel>
+                <TextBlock Classes="dialog-hint" IsVisible="{Binding IsNotInstalled}" Text="{Binding NotInstalledText}" />
+                <StackPanel IsVisible="{Binding IsInstalled}">
+                  <Button Theme="{DynamicResource HlSettingsRowAction}" Classes="install-path"
+                          Margin="-8,0" Padding="8,6,8,0"
+                          Command="{Binding ChangeInstallPath}"
+                          AutomationProperties.Name="{Binding ChangePathLabel}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding InstallPath}" Foreground="{DynamicResource HlTextPrimaryBrush}"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding InstallPath}"
+                                 ToolTip.ToolTipOpening="OnInstallPathToolTipOpening" />
+                      <Border MinHeight="40">
+                        <TextBlock Text="{Binding ChangePathLabel}" VerticalAlignment="Center" />
+                      </Border>
+                    </StackPanel>
+                  </Button>
+                  <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0"
+                          Content="{Binding OpenFolderLabel}" Command="{Binding OpenInstallFolder}" />
+                </StackPanel>
+              </StackPanel>
+            </HeaderedContentControl>
 
-          <WrapPanel Orientation="Horizontal">
-            <Button Classes="dialog-inline"
-                    Margin="0,0,8,8"
-                    Content="{Binding VerifyLabel}"
-                    Command="{Binding Verify}"
-                    IsEnabled="{Binding IsInstalled}" />
-            <Button Classes="dialog-inline"
-                    Margin="0,0,8,8"
-                    Content="{Binding ShortcutLabel}"
-                    Command="{Binding CreateShortcut}"
-                    IsEnabled="{Binding IsInstalled}" />
-          </WrapPanel>
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" IsVisible="{Binding SupportsRenderMode}">
+              <HeaderedContentControl.Header>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding RenderModeLabel}" FontWeight="SemiBold" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding S[gameresource.if_startup_abnormal_try_switching_options]}" />
+                </StackPanel>
+              </HeaderedContentControl.Header>
+              <StackPanel>
+                <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="RenderMode" Margin="-8,0"
+                             Content="{Binding VulkanLabel}" IsChecked="{Binding UseVulkan, Mode=TwoWay}" />
+                <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="RenderMode" Margin="-8,0"
+                             Content="{Binding DirectX11Label}" IsChecked="{Binding UseDirectX11, Mode=TwoWay}" />
+              </StackPanel>
+            </HeaderedContentControl>
 
-          <Button Classes="dialog-danger"
-                  HorizontalAlignment="Left"
-                  Content="{Binding UninstallLabel}"
-                  Command="{Binding Uninstall}"
-                  IsEnabled="{Binding IsInstalled}" />
-        </StackPanel>
-      </Border>
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                                    Header="{Binding ChannelHeader}" IsVisible="{Binding IsInstalled}">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="dialog-label" Text="{Binding CurrentChannelText}" />
+                <TextBlock Classes="dialog-hint"
+                           IsVisible="{Binding IsPublisherUnavailable}"
+                           Text="{Binding PublisherUnavailable}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowChannelSelector}">
+                  <ComboBox Width="180"
+                            Classes="dialog"
+                            AutomationProperties.Name="{Binding ChannelHeader}"
+                            ItemsSource="{Binding AvailableChannels}"
+                            SelectedItem="{Binding SelectedChannel, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ChannelChoice">
+                        <TextBlock Text="{Binding DisplayName}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.SelectionBoxItemTemplate>
+                      <DataTemplate x:DataType="vm:ChannelChoice">
+                        <TextBlock Text="{Binding DisplayName}" />
+                      </DataTemplate>
+                    </ComboBox.SelectionBoxItemTemplate>
+                  </ComboBox>
+                  <Button Classes="dialog-inline"
+                          Content="{Binding ChannelSwitchLabel}"
+                          Command="{Binding SwitchChannel}"
+                          IsEnabled="{Binding CanSwitchChannel}" />
+                </StackPanel>
 
-    </StackPanel>
+                <Border Classes="dialog-card" IsVisible="{Binding HasPendingChannelPlan}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="dialog-label" Text="{Binding ChannelDifferencesHeader}" />
+                    <TextBlock Classes="dialog-hint" Text="{Binding ChannelDifferencesSummary}" />
+                    <ListBox ItemsSource="{Binding ChannelDifferences}"
+                             Height="250"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                      <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                      </ListBox.ItemsPanel>
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ChannelDifferenceItem">
+                          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,4">
+                            <TextBlock Grid.Column="0"
+                                       Classes="dialog-mono"
+                                       Text="{Binding Path}"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="NoWrap"
+                                       ToolTip.Tip="{Binding Tooltip}" />
+                            <TextBlock Grid.Column="1"
+                                       Classes="dialog-hint"
+                                       Text="{Binding ActionText}" />
+                            <TextBlock Grid.Column="2"
+                                       Classes="dialog-value"
+                                       Text="{Binding SizeText}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                      <Button Classes="dialog-secondary"
+                              Content="{Binding DismissChannelDifferencesLabel}"
+                              Command="{Binding DismissChannelDifferences}" />
+                      <Button Classes="dialog-primary"
+                              Content="{Binding ApplyChannelSwitchLabel}"
+                              Command="{Binding ApplyChannelSwitch}"
+                              IsEnabled="{Binding CanApplyChannelSwitch}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding S[gamesetting.advanced_settings]}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="settings-page">
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding ArgumentsLabel}">
+              <StackPanel Spacing="7">
+                <Border Classes="launch-arguments-field" Background="{DynamicResource HlSurfaceBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource HlCornerRadiusMedium}" Padding="8,0">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Classes="launch-arguments-editor" MinHeight="36" MaxHeight="84"
+                             Background="Transparent" BorderThickness="0" Padding="0,8"
+                             Foreground="{DynamicResource HlTextPrimaryBrush}"
+                             SelectionBrush="{DynamicResource HlSelectionBrush}"
+                             CaretBrush="{DynamicResource HlTextPrimaryBrush}"
+                             AcceptsReturn="True" TextWrapping="Wrap"
+                             MaxLength="{Binding LaunchArgumentsLimit}"
+                             Text="{Binding LaunchArguments, Mode=TwoWay}"
+                             PlaceholderText="{Binding S[gamesetting.endfield.enter]}"
+                             AutomationProperties.Name="{Binding ArgumentsLabel}" />
+                    <TextBlock Grid.Column="1" Classes="dialog-hint" VerticalAlignment="Center"
+                               Text="{Binding LaunchArgumentsCount}" />
+                  </Grid>
+                </Border>
+                <TextBlock Classes="dialog-hint" Text="{Binding S[gamesetting.endfield.leave_field_empty_unless_absolutely_necessary]}" />
+              </StackPanel>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                                    Header="{Binding S[gamesetting.endfield.startup_settings]}"
+                                    IsVisible="{Binding SupportsTroubleshooting}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,3">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="dialog-label"
+                             Text="{Binding S[gamesetting.endfield.troubleshooting_abnormal_game_modes]}" />
+                  <TextBlock Classes="dialog-hint"
+                             Text="{Binding S[gamesetting.endfield.feature_activated_when_game_malfunctions_automatically_g]}" />
+                </StackPanel>
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding DeepProfiler, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding S[gamesetting.endfield.troubleshooting_abnormal_game_modes]}" />
+              </Grid>
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Theme="{DynamicResource HlSettingsPage}"
+               Header="{Binding S[gamesetting.game_logs]}"
+               IsVisible="{Binding SupportsTroubleshooting}"
+               IsEnabled="{Binding SupportsTroubleshooting}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="settings-page">
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                                    Header="{Binding S[gamesetting.endfield.log.logs_info]}"
+                                    Padding="14,6">
+              <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0"
+                      Content="{Binding S[gamesetting.endfield.log.open_client_logs]}"
+                      Command="{Binding OpenClientLogs}" IsEnabled="{Binding IsInstalled}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Theme="{DynamicResource HlSettingsPage}"
+               Header="{Binding S[gamesetting.injection.header]}"
+               IsVisible="{Binding HasDevelopmentSettings}"
+               IsEnabled="{Binding HasDevelopmentSettings}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <dlg:InjectionSettingsView DataContext="{Binding Injection}" Margin="0,0,8,0" />
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
   </dlg:DialogFrame>
 </UserControl>

@@ -393,7 +393,7 @@
   <Style Selector="Button.dialog-link">
     <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
     <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessNone}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
 
     <Setter Property="Padding" Value="2,4" />
     <Setter Property="MinWidth" Value="0" />
@@ -405,7 +405,7 @@
   </Style>
   <Style Selector="Button.dialog-link:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlAccentHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
     <Setter Property="TextBlock.TextDecorations" Value="Underline" />
   </Style>
 
@@ -520,11 +520,11 @@
     <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
     <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
     <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
-    <Setter Property="SelectionBrush" Value="{DynamicResource HlAccentSubtleBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource HlSelectionBrush}" />
     <Setter Property="CaretBrush" Value="{DynamicResource HlTextPrimaryBrush}" />
   </Style>
   <Style Selector="TextBox.dialog:focus /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderSelectedBrush}" />
     <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
   </Style>
   <Style Selector="TextBox.dialog:pointerover /template/ Border#PART_BorderElement">
@@ -566,7 +566,7 @@
   <Style Selector="Slider.dialog">
     <Setter Property="MinWidth" Value="160" />
     <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Foreground" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
   </Style>
 
   <Style Selector="ListBox.dialog">
@@ -585,7 +585,7 @@
   <Style Selector="Ellipse.unread-dot">
     <Setter Property="Width" Value="8" />
     <Setter Property="Height" Value="8" />
-    <Setter Property="Fill" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="Fill" Value="{DynamicResource HlTextPrimaryBrush}" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
@@ -593,7 +593,7 @@
     <Setter Property="Height" Value="{DynamicResource HlProgressBarHeight}" />
     <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusProgress}" />
     <Setter Property="Background" Value="{DynamicResource HlProgressTrackBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlProgressFillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
     <Setter Property="Minimum" Value="0" />
     <Setter Property="Maximum" Value="1" />
   </Style>
@@ -602,7 +602,7 @@
     <Setter Property="Width" Value="{DynamicResource HlIconSizeAvatar}" />
     <Setter Property="Height" Value="{DynamicResource HlIconSizeAvatar}" />
     <Setter Property="CornerRadius" Value="22" />
-    <Setter Property="Background" Value="{DynamicResource HlAccentSubtleBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
     <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
     <Setter Property="VerticalAlignment" Value="Center" />

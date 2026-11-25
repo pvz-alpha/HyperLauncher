@@ -135,6 +135,14 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return build?.UpdateStatus ?? GameUpdateStatus.Unknown;
     }
 
+    public async Task<GameVersionInfo?> GetInstallAsync(
+        string appCode, string destination, CancellationToken cancellationToken = default)
+    {
+        var build = await GetBuildAsync(appCode, forceRefresh: false, cancellationToken, "", destination)
+            .ConfigureAwait(false);
+        return build is null ? null : ToVersionInfo(build);
+    }
+
     public async Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
         bool forceRefresh = false,
@@ -273,12 +281,13 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     }
 
     private Task<GameBuild?> GetBuildAsync(
-        string appCode, bool forceRefresh, CancellationToken cancellationToken, string? requestedVersion = null)
+        string appCode, bool forceRefresh, CancellationToken cancellationToken, string? requestedVersion = null,
+        string? installDestination = null)
     {
         var canonical = CanonicalAppCode(appCode);
-        var installed = _registry?.Find(canonical) ?? _registry?.Find(appCode);
+        var installed = installDestination is null ? _registry?.Find(canonical) ?? _registry?.Find(appCode) : null;
         var installedVersion = requestedVersion ?? Trimmed(installed?.Version) ?? "";
-        var destination = installed?.InstallPath ?? (_settings is null ? null :
+        var destination = installDestination ?? installed?.InstallPath ?? (_settings is null ? null :
             InstallLocations.Resolve(_catalog?.Find(canonical) ?? new Game { AppCode = canonical }, settings: _settings));
         // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
         var cacheKey = $"{canonical}\0{installedVersion}\0{destination}\0{installed?.Channel}\0{installed?.SubChannel}";

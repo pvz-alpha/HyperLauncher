@@ -1,20 +1,48 @@
+using Avalonia.Platform;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Games;
+using HyperSDK.Install;
 
 namespace HyperLauncher.Services;
 
-public sealed class LauncherShortcutService(IShortcutService shortcuts, IGameRegistry registry)
+public sealed class LauncherShortcutService(
+    IShortcutService shortcuts, IGameCatalogService catalogue, BootstrapContext bootstrap)
 {
-    public Task<bool> CreateAsync(string name, string appCode)
+    public async Task<bool> CreateAsync(string appCode)
     {
-        if (KnownGames.ByAppCode(appCode) is not { } game) return Task.FromResult(false);
+        if (KnownGames.ByAppCode(appCode) is not { LegacyId: { } assetId } game ||
+            WindowsLauncherLinks.ExecutablePath is not { } launcher) return false;
 
-        if (WindowsLauncherLinks.ExecutablePath is not { } path) return Task.FromResult(false);
+        var icon = Path.Combine(bootstrap.DataDirectory, "Icons", $"{assetId}.ico");
+        try
+        {
+            // Shell 需要可长期读取的 ICO 文件，首次下载时游戏可执行文件还不存在。
+            if (!File.Exists(icon))
+            {
+                using var source = AssetLoader.Open(new Uri($"avares://HyperLauncher/Assets/Games/{assetId}/shortcut.ico"));
+                Directory.CreateDirectory(Path.GetDirectoryName(icon)!);
+                var temporary = $"{icon}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, useAsync: true))
+                        await source.CopyToAsync(output);
+                    File.Move(temporary, icon, overwrite: true);
+                }
+                finally
+                {
+                    _ = DurableFile.TryDelete(temporary);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
 
-        // 快捷方式只定位游戏页，真正启动时读取当前游戏设置。
-        var icon = registry.Find(appCode)?.ExecutablePath;
-        return shortcuts.CreateDesktopShortcutAsync(name, path, $"--game={game.ProductName} --reason=4",
-            File.Exists(icon) ? icon : null);
+        var name = catalogue.Find(appCode)?.DisplayName;
+        return await shortcuts.CreateDesktopShortcutAsync(
+            string.IsNullOrWhiteSpace(name) ? game.DefaultInstallFolderName : name,
+            launcher, $"--game={game.ProductName} --reason=4", icon);
     }
 }

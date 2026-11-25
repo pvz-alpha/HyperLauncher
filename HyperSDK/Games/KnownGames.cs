@@ -10,12 +10,15 @@ public sealed record KnownGame
 
     public required string ProductName { get; init; }
 
+    public required string DefaultInstallFolderName { get; init; }
     public required string OfficialFolderName { get; init; }
 
     /// <summary>早期开发版使用的显示 slug，仅供探测旧安装状态。</summary>
     public string? LegacyId { get; init; }
 
     public bool SupportsRenderMode { get; init; }
+
+    public bool SupportsDeepProfiler { get; init; }
 }
 
 public static class KnownGames
@@ -27,6 +30,7 @@ public static class KnownGames
             AppCode = "GzD1CpaWgmSq1wew",
             LegacyId = "arknights",
             ProductName = "Arknights",
+            DefaultInstallFolderName = "Arknights",
             OfficialFolderName = "Arknights Game",
         },
         new KnownGame
@@ -35,14 +39,17 @@ public static class KnownGames
             GlobalAppCode = "YDUTE5gscDZ229CW",
             LegacyId = "endfield",
             ProductName = "Endfield",
+            DefaultInstallFolderName = "Arknights Endfield",
             OfficialFolderName = "Endfield Game",
             SupportsRenderMode = true,
+            SupportsDeepProfiler = true,
         },
         new KnownGame
         {
             AppCode = "Vp2jukCCSUGztqli",
             LegacyId = "popucom",
             ProductName = "POPUCOM",
+            DefaultInstallFolderName = "POPUCOM",
             OfficialFolderName = "POPUCOM Game",
         },
     ];

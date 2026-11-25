@@ -1,13 +1,12 @@
-using Avalonia.Media;
+using System.Globalization;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
-using HyperSDK.Orchestration;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
 /// <summary>
 /// 更新确认框正文，对照官方 1.6.0 <c>CUpdateGameMsgBox</c>（sub_1401AE650）：
-/// 所需空间后追加“（包含补丁：X）”，剩余空间不足时追加“（磁盘空间不足…）”，下方为 “- ” 开头的说明列表。
+/// 包含所需空间、剩余空间和补丁信息。
 /// 官方机械硬盘完整补丁提醒尚未确认下载行为，暂不显示。
 /// </summary>
 public sealed record UpdateConfirmDetail
@@ -20,60 +19,68 @@ public sealed record UpdateConfirmDetail
 
     public required string AvailableText { get; init; }
 
+    public required string InsufficientText { get; init; }
+
     public bool IsSufficient { get; init; } = true;
 
     public bool ShowUsage { get; init; }
 
-    /// <summary>所需空间占剩余空间的比例，用于官方两色占用条。</summary>
+    /// <summary>所需空间占当前可用空间的比例。</summary>
     public double UsageRatio { get; init; }
 
-    public IBrush AccentBrush { get; init; } = Brushes.White;
+    public required string Note { get; init; }
 
-    public IReadOnlyList<string> Notes { get; init; } = [];
-
-    public static UpdateConfirmDetail From(UpdateEstimate estimate, ILocalizationService loc, IBrush accent)
+    public static UpdateConfirmDetail From(UpdateEstimate estimate, ILocalizationService loc)
     {
         ArgumentNullException.ThrowIfNull(estimate);
         ArgumentNullException.ThrowIfNull(loc);
 
-        var required = ProgressDisplay.FormatBytes(estimate.RequiredBytes);
+        var patchSize = FormatSpace(estimate.PatchBytes);
+        // 预检不足时显示实际门槛，避免已显示空间足够却无法确认。
+        var requiredBytes = estimate.IsSufficient ? estimate.PayloadBytes ?? estimate.RequiredBytes : estimate.RequiredBytes;
+        var required = FormatSpace(requiredBytes);
         if (estimate.PatchBytes > 0)
-            required += loc.Format("update.confirm.contain_patch", ProgressDisplay.FormatBytes(estimate.PatchBytes));
+            required += loc.Format("update.confirm.contain_patch", patchSize);
 
-        var available = estimate.IsAvailableKnown ? ProgressDisplay.FormatBytes(estimate.AvailableBytes) : "--";
-        if (!estimate.IsSufficient)
-            available += loc["update.confirm.space_insufficient"];
-
-        var notes = new List<string>();
-        if (!estimate.HasPatchInfo)
+        var note = estimate switch
         {
-            notes.Add(loc["update.confirm.play_while_downloading"]);
-        }
-        else if (estimate.PreDownloadedBytes > 0)
-        {
-            notes.Add(loc.Format(
-                "update.confirm.patch_size_predownloaded",
-                ProgressDisplay.FormatBytes(estimate.PatchBytes),
-                ProgressDisplay.FormatBytes(estimate.PreDownloadedBytes)));
-        }
-        else
-        {
-            notes.Add(loc.Format("update.confirm.patch_size", ProgressDisplay.FormatBytes(estimate.PatchBytes)));
-        }
+            { HasPatchInfo: false } => loc["update.confirm.play_while_downloading"],
+            { PreDownloadedBytes: > 0 } => loc.Format("update.confirm.patch_size_predownloaded",
+                patchSize, FormatSpace(estimate.PreDownloadedBytes)),
+            _ => loc.Format("update.confirm.patch_size", patchSize),
+        };
 
         return new UpdateConfirmDetail
         {
             RequiredLabel = loc["update.confirm.required_space"],
             RequiredText = required,
             AvailableLabel = loc["update.confirm.available_space"],
-            AvailableText = available,
+            AvailableText = estimate.IsAvailableKnown ? FormatSpace(estimate.AvailableBytes) : "--",
+            InsufficientText = loc["update.confirm.space_insufficient"],
             IsSufficient = estimate.IsSufficient,
-            ShowUsage = estimate.IsAvailableKnown && estimate.AvailableBytes > 0,
-            UsageRatio = estimate.IsAvailableKnown && estimate.AvailableBytes > 0
-                ? Math.Clamp((double)estimate.RequiredBytes / estimate.AvailableBytes, 0, 1)
-                : 0,
-            AccentBrush = accent,
-            Notes = notes,
+            ShowUsage = estimate.IsAvailableKnown,
+            UsageRatio = estimate.AvailableBytes > 0
+                ? Math.Clamp((double)requiredBytes / estimate.AvailableBytes, 0, 1)
+                : estimate.IsSufficient ? 0 : 1,
+            Note = note,
         };
+    }
+
+    // 更新确认使用原生空间单位，下载浮窗仍使用 Web 的下载量格式。
+    private static string FormatSpace(long bytes) => bytes switch
+    {
+        >= 1L << 40 => FormatFractionalSpace(bytes, 1L << 40, "T"),
+        >= 1L << 30 when (bytes & ((1L << 30) - 1)) != 0 =>
+            FormatFractionalSpace(bytes, 1L << 30, "G"),
+        >= 1L << 30 => string.Create(CultureInfo.InvariantCulture, $"{bytes >> 30} G"),
+        >= 1L << 20 => string.Create(CultureInfo.InvariantCulture, $"{bytes >> 20} M"),
+        >= 1L << 10 => string.Create(CultureInfo.InvariantCulture, $"{bytes >> 10} K"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{Math.Max(0, bytes)} Byte"),
+    };
+
+    private static string FormatFractionalSpace(long bytes, long unit, string suffix)
+    {
+        var hundredths = bytes % unit * 100 / unit;
+        return string.Create(CultureInfo.InvariantCulture, $"{bytes / unit}.{hundredths:00} {suffix}");
     }
 }

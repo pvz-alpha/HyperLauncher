@@ -116,6 +116,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
         var complete = false;
         var hasStaged = false;
+        DownloadState? sharedProgress = null;
         if (root is not null && version?.OfficialPreDownload is { } package &&
             installedVersion == package.SourceVersion &&
             await OfficialStaging.FindCacheIdAsync(root, appCode, package.SourceVersion, cancellationToken)
@@ -126,10 +127,12 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             complete = shared is not null && OfficialStaging.HasCompleteVolumes(shared, package.Parts);
             if (!complete)
             {
-                var payload = OfficialStaging.PreDownloadWorkDirectory(root, uuid, package);
-                var tasks = await ReadOfficialTasksAsync(root, uuid, cancellationToken).ConfigureAwait(false);
-                hasStaged = InstallLocations.HasAnyFile(payload) || package.Parts.Any(part =>
-                    OfficialStaging.FindPartial(shared, tasks, part.FileName, part.Size, part.Md5) is not null);
+                sharedProgress = await OfficialSdkTransfer.ReadProgressAsync(
+                    OfficialStaging.FindDirectory(root, uuid, "predownload"),
+                    OfficialSdkTransfer.VersionId(package.SourceVersion, package.TargetVersion),
+                    package.Parts, cancellationToken).ConfigureAwait(false);
+                hasStaged = sharedProgress is not null || package.Parts.Any(part =>
+                    OfficialStaging.FindFile(shared, part.FileName, part.Size, complete: true) is not null);
             }
         }
         else
@@ -144,13 +147,21 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             Version = version,
             IsComplete = complete,
             HasStaged = hasStaged,
+            SharedProgress = sharedProgress,
         };
 
         lock (_gate)
         {
             if (_disposed || installedVersion != _registry.Find(appCode)?.Version ||
                 !string.Equals(root, ResolveRoot(appCode), StringComparison.OrdinalIgnoreCase)) return;
+            _snapshots.TryGetValue(appCode, out var previous);
             _snapshots[appCode] = snapshot;
+            if (!_jobs.ContainsKey(appCode))
+            {
+                if (_selectedAppCode == appCode) _progress.PostNow(sharedProgress);
+                if (previous?.SharedProgress != sharedProgress)
+                    Report(appCode, sharedProgress is null ? OperationStatus.Idle : OperationStatus.Paused, sharedProgress);
+            }
         }
         PublishPresentation();
     }
@@ -209,7 +220,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         if (waiting || job.Engine is null) await job.CancelAsync().ConfigureAwait(false);
         _telemetry?.Event("pre_download_pause", new Dictionary<string, string> { ["app_code"] = job.AppCode });
 
-        SetStatus(job, OperationStatus.Paused);
+        if (job.Task is { } stopping) await stopping.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task CancelAsync(CancellationToken cancellationToken = default)
@@ -255,7 +266,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         Job[] jobs;
         lock (_gate)
         {
-            jobs = [.. _jobs.Values.Where(job => !job.IsBusy && (appCode is null || job.AppCode == appCode))];
+            jobs = [.. _jobs.Values.Where(job =>
+                job.Status != OperationStatus.Running && (appCode is null || job.AppCode == appCode))];
+            foreach (var job in jobs) job.Intent = StopIntent.Cancel;
         }
 
         foreach (var job in jobs)
@@ -368,14 +381,13 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             return;
         }
 
-        using var installLock = new InstallStateStore(root).TryAcquireLock() ?? throw new InstallLockedException(root);
+        using var installLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
         var uuid = await OfficialStaging.FindCacheIdAsync(root, job.AppCode, package.SourceVersion, job.Cts.Token)
             .ConfigureAwait(false);
-        if (uuid is null || (version.OfficialCacheId is { } expected && expected != uuid) ||
-            OfficialStaging.PreDownloadWorkDirectory(root, uuid, package) is not { } payload)
+        if (uuid is null || (version.OfficialCacheId is { } expected && expected != uuid))
             throw new InstallException("The official pre-download plan no longer matches the installation.");
 
-        if (!await StageOfficialAsync(job, version, package, root, uuid, payload).ConfigureAwait(false)) return;
+        if (!await StageOfficialAsync(job, package, root, uuid).ConfigureAwait(false)) return;
 
         lock (_gate)
         {
@@ -401,37 +413,39 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     private async Task<bool> StageOfficialAsync(
         Job job,
-        GameVersionInfo version,
         OfficialPreDownloadPackage package,
         string root,
-        string uuid,
-        string payload)
+        string uuid)
     {
         SetStatus(job, OperationStatus.Running);
-        var shared = OfficialStaging.FindDirectory(root, uuid, "preload");
+        var shared = OfficialStaging.ResolveDirectory(root, uuid, "preload") ??
+                     throw new InstallException("The official pre-download output directory is unavailable.");
         var pending = new List<OfficialArchivePart>(package.Parts.Count);
         foreach (var part in package.Parts)
         {
-            if (shared is null ||
-                await OfficialStaging.FindVerifiedVolumeAsync(shared, part, null, job.Cts.Token).ConfigureAwait(false) is null)
+            if (await OfficialStaging.FindVerifiedVolumeAsync(shared, part, null, job.Cts.Token).ConfigureAwait(false) is null)
                 pending.Add(part);
         }
         if (pending.Count == 0) return true;
 
-        var tasks = await ReadOfficialTasksAsync(root, uuid, job.Cts.Token).ConfigureAwait(false);
-        var items = pending.Select(part => new DownloadItem
+        var directory = OfficialStaging.ResolveDirectory(root, uuid, "predownload") ??
+                        throw new InstallException("The official pre-download directory is unavailable.");
+        var versionId = OfficialSdkTransfer.VersionId(package.SourceVersion, package.TargetVersion);
+        var transfer = await OfficialSdkTransfer.OpenAsync(directory, shared, versionId, pending, job.Cts.Token)
+            .ConfigureAwait(false);
+        var items = pending.Select((part, index) => new DownloadItem
         {
-            RelativePath = part.FileName,
+            RelativePath = Path.GetRelativePath(directory, transfer.PartialPath(index)),
             Url = part.Url,
             Size = part.Size,
             Md5 = part.Md5,
-            OfficialPartialPath = OfficialStaging.FindPartial(shared, tasks, part.FileName, part.Size, part.Md5),
+            UseDestinationAsPartial = true,
         }).ToArray();
 
         var session = new DownloadSession
         {
-            SessionId = TransferPlan.SessionIdFor(job.AppCode, version) + "-official-v2",
-            InstallRoot = payload,
+            SessionId = versionId,
+            InstallRoot = directory,
 
             Items = items,
         };
@@ -445,6 +459,11 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 .RunAsync(session, new JobProgress(this, job), job.Cts.Token)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            await transfer.SavePausedAsync().ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             job.Engine = null;
@@ -453,17 +472,21 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         switch (result.Outcome)
         {
             case DownloadOutcome.Completed:
-                await OfficialStaging.PublishVerifiedVolumesAsync(root, job.AppCode, uuid, package with { Parts = pending },
-                    payload, job.Cts.Token).ConfigureAwait(false);
-                DurableFile.TryDeleteDirectory(payload);
+                if (await OfficialStaging.FindCacheIdAsync(root, job.AppCode, package.SourceVersion, job.Cts.Token)
+                        .ConfigureAwait(false) != uuid)
+                    throw new InstallException("The official pre-download cache no longer matches the installation.");
+                await transfer.PublishAsync(job.Cts.Token).ConfigureAwait(false);
                 return true;
             case DownloadOutcome.Paused:
+                await transfer.SavePausedAsync().ConfigureAwait(false);
                 SetStatus(job, OperationStatus.Paused);
                 return false;
             case DownloadOutcome.Canceled:
+                await transfer.SavePausedAsync().ConfigureAwait(false);
                 SetStatus(job, OperationStatus.Idle);
                 return false;
             default:
+                await transfer.SavePausedAsync().ConfigureAwait(false);
                 Fail(job.AppCode, result.Failures.Count > 0
                     ? result.Failures[0].ToString()
                     : "the official pre-load failed with no reported cause");
@@ -471,10 +494,6 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 return false;
         }
     }
-
-    private static Task<ILookup<string, OfficialStaging.Partial>?> ReadOfficialTasksAsync(
-        string root, string uuid, CancellationToken ct) =>
-        OfficialStaging.ReadSdkPartialsAsync(OfficialStaging.FindDirectory(root, uuid, "predownload"), ct);
 
     private Job? BeginJob(string appCode)
     {
@@ -596,7 +615,8 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         lock (_gate)
         {
             _selectedAppCode = game?.AppCode;
-            _progress.PostNow(SelectedJob()?.Progress);
+            _progress.PostNow(SelectedJob()?.Progress ??
+                (game is null ? null : _snapshots.GetValueOrDefault(game.AppCode)?.SharedProgress));
         }
 
         PublishPresentation();
@@ -643,7 +663,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                      GameAvailability.FromCatalog(_catalog?.Find(appCode)).AllowsDownload),
                 IsComplete = snapshot?.IsComplete ?? false,
                 HasResumableDownload = snapshot?.HasStaged ?? false,
-                Status = job?.Status ?? OperationStatus.Idle,
+                Status = job?.Status ?? (snapshot?.SharedProgress is null ? OperationStatus.Idle : OperationStatus.Paused),
                 Phase = job?.Phase ?? DownloadPhase.Download,
             };
         }
@@ -733,6 +753,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         public GameVersionInfo? Version { get; init; }
         public bool IsComplete { get; init; }
         public bool HasStaged { get; init; }
+        public DownloadState? SharedProgress { get; init; }
     }
 
     private sealed class JobProgress(PreDownloadService owner, Job job) : IProgress<DownloadState>

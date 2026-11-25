@@ -310,7 +310,6 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
       <Grid Grid.Row="3"
@@ -565,9 +564,7 @@
                                           MenuLabel="{Binding Action.MenuLabel}"
                                           IsMotionReduced="{Binding IsMotionReduced}"
                                           Command="{Binding Action.Primary}"
-                                          ToolTip.Tip="{Binding Action.Tooltip}"
-                                          PointerEntered="OnMainActionPointerEntered"
-                                          PointerExited="OnMainActionPointerExited" />
+                                          ActionTooltip="{Binding Action.Tooltip}" />
             <controls:HoverPopup Name="MainDownloadProgressPopup"
                    Placement="TopEdgeAlignedRight"
                    VerticalOffset="-4"

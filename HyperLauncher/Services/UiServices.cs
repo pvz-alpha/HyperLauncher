@@ -103,7 +103,6 @@ public enum AppDialog
     AccountRestricted,
     LauncherSettings,
     GameSettings,
-    InjectionSettings,
     SingleEnt,
     MessageCenter,
     MicrocodeNotice,

@@ -7,7 +7,7 @@
       <GeometryDrawing Brush="Transparent" Geometry="M0,0 L16,0 L16,16 L0,16 Z" />
       <GeometryDrawing Geometry="{StaticResource IconCheckboxTick}">
         <GeometryDrawing.Pen>
-          <Pen Brush="{StaticResource HlOnAccentBrush}" Thickness="1.8182" LineCap="Flat" LineJoin="Miter" />
+          <Pen Brush="{StaticResource HlTextOnLightBrush}" Thickness="1.8182" LineCap="Flat" LineJoin="Miter" />
         </GeometryDrawing.Pen>
       </GeometryDrawing>
     </DrawingGroup>
@@ -34,11 +34,11 @@
       </ControlTemplate>
     </Setter>
     <Style Selector="^:checked /template/ Border#PART_Check">
-      <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource HlTooltipBackgroundBrush}" />
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="^:pointerover /template/ Border#PART_Check">
-      <Setter Property="BorderBrush" Value="{DynamicResource HlAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderEmphasisBrush}" />
     </Style>
     <Style Selector="^.settings-check:not(:checked) /template/ Border#PART_Check">
       <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
@@ -60,9 +60,6 @@
     <Style Selector="^.install-shortcut">
       <Setter Property="Padding" Value="12,9" />
       <Setter Property="CornerRadius" Value="8" />
-    </Style>
-    <Style Selector="^.install-shortcut:checked /template/ Border#PART_Check">
-      <Setter Property="Background" Value="{DynamicResource HlTooltipBackgroundBrush}" />
     </Style>
   </ControlTheme>
 

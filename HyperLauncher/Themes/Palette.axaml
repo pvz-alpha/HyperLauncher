@@ -12,26 +12,22 @@
   <!-- 官方 1.6.0 原生 bgWidget 使用 rgba(189, 189, 189, 88)。 -->
   <Color x:Key="HlWindowFrameColor">#58BDBDBD</Color>
 
-  <!-- 运行时会按当前游戏替换这些主题色。 -->
+  <!-- 未指定游戏时使用默认强调色。 -->
   <Color x:Key="HlAccentColor">#FFFDFC00</Color>
   <Color x:Key="HlAccentHoverColor">#FFFEFD4D</Color>
   <Color x:Key="HlAccentPressedColor">#FFE4E300</Color>
-  <Color x:Key="HlAccentSubtleColor">#33FDFC00</Color>
 
   <Color x:Key="HlAccentEndfieldColor">#FFFDFC00</Color>
   <Color x:Key="HlAccentEndfieldHoverColor">#FFFEFD4D</Color>
   <Color x:Key="HlAccentEndfieldPressedColor">#FFE4E300</Color>
-  <Color x:Key="HlAccentEndfieldSubtleColor">#33FDFC00</Color>
 
   <Color x:Key="HlAccentArknightsColor">#FF22BBFF</Color>
   <Color x:Key="HlAccentArknightsHoverColor">#FF38C2FF</Color>
   <Color x:Key="HlAccentArknightsPressedColor">#FF1FA8E5</Color>
-  <Color x:Key="HlAccentArknightsSubtleColor">#3322BBFF</Color>
 
   <Color x:Key="HlAccentPopucomColor">#FF1AA7FF</Color>
   <Color x:Key="HlAccentPopucomHoverColor">#FF31B0FF</Color>
   <Color x:Key="HlAccentPopucomPressedColor">#FF1796E5</Color>
-  <Color x:Key="HlAccentPopucomSubtleColor">#331AA7FF</Color>
 
   <Color x:Key="HlAccentDisabledColor">#FFA0A0A0</Color>
   <Color x:Key="HlAccentDisabledHoverColor">#FF888888</Color>
@@ -62,22 +58,18 @@
   <SolidColorBrush x:Key="HlAccentBrush" Color="{StaticResource HlAccentColor}" />
   <SolidColorBrush x:Key="HlAccentHoverBrush" Color="{StaticResource HlAccentHoverColor}" />
   <SolidColorBrush x:Key="HlAccentPressedBrush" Color="{StaticResource HlAccentPressedColor}" />
-  <SolidColorBrush x:Key="HlAccentSubtleBrush" Color="{StaticResource HlAccentSubtleColor}" />
 
   <SolidColorBrush x:Key="HlAccentEndfieldBrush" Color="{StaticResource HlAccentEndfieldColor}" />
   <SolidColorBrush x:Key="HlAccentEndfieldHoverBrush" Color="{StaticResource HlAccentEndfieldHoverColor}" />
   <SolidColorBrush x:Key="HlAccentEndfieldPressedBrush" Color="{StaticResource HlAccentEndfieldPressedColor}" />
-  <SolidColorBrush x:Key="HlAccentEndfieldSubtleBrush" Color="{StaticResource HlAccentEndfieldSubtleColor}" />
 
   <SolidColorBrush x:Key="HlAccentArknightsBrush" Color="{StaticResource HlAccentArknightsColor}" />
   <SolidColorBrush x:Key="HlAccentArknightsHoverBrush" Color="{StaticResource HlAccentArknightsHoverColor}" />
   <SolidColorBrush x:Key="HlAccentArknightsPressedBrush" Color="{StaticResource HlAccentArknightsPressedColor}" />
-  <SolidColorBrush x:Key="HlAccentArknightsSubtleBrush" Color="{StaticResource HlAccentArknightsSubtleColor}" />
 
   <SolidColorBrush x:Key="HlAccentPopucomBrush" Color="{StaticResource HlAccentPopucomColor}" />
   <SolidColorBrush x:Key="HlAccentPopucomHoverBrush" Color="{StaticResource HlAccentPopucomHoverColor}" />
   <SolidColorBrush x:Key="HlAccentPopucomPressedBrush" Color="{StaticResource HlAccentPopucomPressedColor}" />
-  <SolidColorBrush x:Key="HlAccentPopucomSubtleBrush" Color="{StaticResource HlAccentPopucomSubtleColor}" />
 
   <SolidColorBrush x:Key="HlAccentDisabledBrush" Color="{StaticResource HlAccentDisabledColor}" />
   <SolidColorBrush x:Key="HlAccentDisabledHoverBrush" Color="{StaticResource HlAccentDisabledHoverColor}" />
@@ -118,7 +110,7 @@
   <SolidColorBrush x:Key="HlErrorBrush" Color="{StaticResource HlErrorColor}" />
   <SolidColorBrush x:Key="HlWarningBrush" Color="{StaticResource HlWarningColor}" />
 
-  <SolidColorBrush x:Key="HlSuccessBrush" Color="{StaticResource HlAccentColor}" />
+  <SolidColorBrush x:Key="HlSuccessBrush" Color="#FF70C9A6" />
 
   <SolidColorBrush x:Key="HlFocusRingBrush" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="HlFocusRingContrastBrush" Color="{StaticResource HlSurfaceColor}" />
@@ -127,7 +119,6 @@
   <SolidColorBrush x:Key="HlProgressTrackBrush" Color="#1AFFFFFF" />
   <SolidColorBrush x:Key="HlProgressTickBrush" Color="#1AFFFFFF" />
 
-  <SolidColorBrush x:Key="HlProgressFillBrush" Color="{StaticResource HlAccentColor}" />
   <SolidColorBrush x:Key="HlProgressRingTrackBrush" Color="#59FFFFFF" />
 
   <SolidColorBrush x:Key="HlSelectionBrush" Color="#1AFFFFFF" />

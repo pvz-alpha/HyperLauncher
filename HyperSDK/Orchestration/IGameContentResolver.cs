@@ -44,6 +44,9 @@ public interface IGameContentResolver
     /// <summary>获取指定游戏与当前安装版本对应的正式目标版本。</summary>
     Task<GameVersionInfo?> GetLatestAsync(string appCode, CancellationToken cancellationToken = default);
 
+    Task<GameVersionInfo?> GetInstallAsync(string appCode, string destination, CancellationToken cancellationToken = default) =>
+        GetLatestAsync(appCode, cancellationToken);
+
     /// <summary>判定指定安装版本是否需要正式更新。</summary>
     async Task<GameUpdateStatus> CheckUpdateAsync(
         string appCode, string installedVersion, CancellationToken cancellationToken = default)

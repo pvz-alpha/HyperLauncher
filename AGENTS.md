@@ -49,7 +49,7 @@ dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```
 
 保留的回归测试覆盖启动参数、安装发现、媒体缓存、下载并发、开机注册回滚、会话失效，以及官方更新的 AES 分卷、
-`HDIFFSF20` 和隔离事务。UI 和真实大文件下载须另行实测。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
+`HDIFFSF20` 和官方暂存续作。UI 和真实大文件下载须另行实测。涉及 AOT、裁剪、JSON 源生成、COM 或原生视频依赖时还要运行：
 
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
@@ -96,7 +96,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
-- `HyperSDK.Tests/`：HyperSDK 单元测试，覆盖三款游戏的启动参数、能力门禁、缓存/设置边界，以及官方更新的格式和隔离事务链。
+- `HyperSDK.Tests/`：HyperSDK 单元测试，覆盖三款游戏的启动参数、能力门禁、缓存/设置边界，以及官方更新格式和中断状态。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
 
@@ -108,7 +108,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - 主内容网格为 `88,8,*`，中间 `8px` 的窄缝透出半透明外框。左栏和右侧页面各自按 `18px` 圆角裁剪内容，
   两块面板的投影分别画在外框上。对话框遮罩与外框共用边距和圆角。
 - 终末地、明日方舟、泡姆泡姆使用各自主题强调色；选中线、按钮和焦点态不能写死黄色。
-- 启动器设置与游戏设置的分组标题使用 `settings-section`，设置名称使用 `dialog-label`，补充说明和版本等次要信息使用灰色小字。省略重复开关或按钮文案的说明，保留会影响选择的说明，例如沉浸模式会隐藏哪些内容。
+- 启动器设置与游戏设置共用 `DialogFrame`、`HlSettingsTabs`、`HlSettingsPage` 与 `HlSettingsCard`。设置名称使用 `dialog-label`，补充说明使用灰色小字。保留会影响选择的说明，例如沉浸模式会隐藏哪些内容。
 - 主按钮上方只保留业务状态提示，不再用 `InstalledVersion` 补充副标题；游戏版本仍在设置页显示并参与更新判断。
 - 页面级变换动画必须用静态名称限定目标，例如 `Path#PreDownloadArrow` 与 `Panel#PreDownloadSpinner`。
   Avalonia 会在动态类条件生效前准备动画；只用 `Panel.xxx`/`Path.xxx` 可能触及其他模板控件并报变换类型不匹配。
@@ -148,7 +148,9 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - 轮播图片直接显示。多图时箭头与位置指示条共用悬停层，按 Web 0.2.15 在轮播区域进入或离开时以 `300ms` 淡入淡出。离开时立即释放命中，减少动态效果时直接切换。
   箭头使用官方 `16×16` 白色 SVG 路径，左箭头旋转 `180°`。两侧各距图片边缘 `8px`，按钮为 `26×36` 胶囊，悬停底色在 `150ms` 内从 55% 加深至 78%。
 - 公告页签使用一条随选中项平移并改变宽度的指示线，过渡时间 `300ms`。轮播与公告共享外层裁剪和边框，中间不得另加分隔条。
-- 游戏设置按钮以实际 `MenuFlyout.IsOpen` 为准：打开时先在 `100ms` 内汇聚三条线并隐藏中线，再用 `100ms` 旋转成 X；关闭时反向执行。`ReduceMotion` 或系统减少动画时直接切换最终状态。
+- 游戏设置菜单按官方 Web 0.2.15 使用 `300ms` 透明度过渡和 `220px` 最小宽度。
+  图标打开时先在 `100ms` 内汇聚三条线，再用 `100ms` 旋转成 X，关闭时反向执行。
+  退场开始时释放菜单项命中，减少动态效果时直接切换。主按钮悬停与菜单按钮各用自己的命中区。
 - 全部游戏页的 `200ms` 入场和 `100ms` 退场只作用于 `MotionContent`。主页壁纸保留在底层，目录背景加载后以 `400ms ease-in-out` 淡入并从 `1` 缩放至 `1.027`，返回时反向过渡。重复点击同一导航目标不得重启待定计时器。
 - 左栏游戏列表垂直居中，打开全部游戏页时只高亮全部游戏入口，返回主页恢复原游戏高亮。鼠标移过 `8px` 开始左栏拖动排序，磁贴沿纵轴移动并限制在滚动视口内。
 - 全部游戏卡片使用官方 `474 × 474` 国服封面，卡宽上限为 `256px`，图像区与卡片等宽等高。等比显示完整画面，状态、进度和快捷操作置于封面下方。卡片的状态图标按图形边界与文字垂直居中。保留横向排序。
@@ -198,13 +200,10 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   `patches` 字段时用 `patch.url`、`patch.md5` 和 `patch.package_size` 构造正式单包计划。两种计划都读取
   `patch.json` 和加密 `verify_files`，按正式响应的 `cd_key` 用 .NET 11 `ZipArchiveEntry.OpenAsync(password)`
   解压 AES，托管应用无压缩/
-  zlib `HDIFFSF20`，复制后按 `verify_files` 的 `move`/`patch` 子集逐项校验，再经 `InstallJournal` 提交；不能把
-  完整 `game_files` 当成本次更新的最终校验范围。补丁格式不支持、基础文件不匹配或结果校验失败时
-  从完整文件 CDN 回退并恢复下载阶段进度；归档路径和 `delete_files.txt` 都必须经过 `PathSafety`。事务日志先于
-  文件位移持久化，官方 `game_files`、`config.ini` 和本次更新的 `verify_files` 与游戏文件一同回滚；回滚未能恢复全部文件时保留事务和备份，
-  解除占用后可重试。终末地 `1.3.3 -> 1.4.4` 已按 Range
-  提取三份真实补丁完成托管 patch、隔离事务和目标校验，并用临时上游 HDiffPatch 窄 wrapper 交叉验证；没有下载
-  完整 16.6 GB 更新包，原生实现尚未接入产品。
+  zlib `HDIFFSF20`，输出至 `decompress/patch_tmp`。归档校验、解压、安装和复制后文件检查各发一次进度阶段。
+  复制后按当次 `verify_files` 的 `move`/`patch` 子集查 MD5，缺失或不符的文件才从 CDN 补下载。
+  归档路径和 `delete_files.txt` 都必须经过 `PathSafety`。终末地 `1.6.4 -> 1.7.2` 已验证 13 个真实差分、
+  18 个最终文件和中断后复用 `patch_tmp`。实测在隔离目录完成。
 - 明日方舟 `76.0.0 -> 77.0.0` 的生产 `pre_patch` 四卷已实测下载、校验和复用；`75.0.0 -> 76.0.0` 响应中的 AES
   `patch.patches[]` 已实测下载、解压和 patch/verify 元数据解析；因没有
   75.0.0 基础安装，也未执行最终文件替换。明日方舟正式包包含
@@ -214,16 +213,18 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   发现安装版本后会强制刷新一次内容，避免启动早期的空版本响应缓存隐藏按钮，用户点击时还会刷新短时效签名 URL。
 - 预下载完成状态按 `pre_patch` 检查 `preload` 中分卷的名称与长度。成品由下载引擎完成校验后发布。
   正式更新先在 `download` 和 `preload` 接管当次正式响应能识别的卷。完整时只取更新元数据并解密应用；缺失或损坏时
-  只取正式响应列出的对应卷。提交成功后清理实际使用的预下载卷。没有发现原始 `pre_patch` 清单另存机制。
+  只取正式响应列出的对应卷。成功后清理当前渠道的 `download`、`decompress` 和 `preload`。
 - `get_latest_game` 使用实际安装或下载目标盘的 `disk_type`。SSD 为 `0`，其余为 `1`。国服终末地 `1.6.4 → 1.7.2`
   实测分别返回 7 卷和 10 卷，官方目录的 7 卷与 SSD 版本全部通过长度及 MD5 校验。
-- GUI 共享 `launcher_tmp/<UUID>/preload` 中已完成的预下载分卷，查当前生产清单确认分卷身份。新增已校验分卷按官方
-  `.tmp` 命名发布。续传从 `download`、`predownload` 的官方 SDK 任务读出断点，使用当前清单的 URL、
-  长度和 MD5，整卷验证失败时从头下载。正式更新可复用匹配当前校验清单的 `decompress` 输出。证据和验证边界见
-  `Temp/scratch/official-staging-160/README.md`。
-- 安装版本取自官方 `config.ini`，已安装清单使用根目录 `game_files`。项目的未完成传输保存在对应阶段内的
-  `HyperLauncher` 子目录，安装锁、二进制事务记录和回滚备份位于独立的 `launcher_tmp/HyperLauncher`。
-  新版不读取旧暂存。显式清缓存可清理成品分卷和项目暂存，官方 SDK 活动任务表与内部断点保留。
+- GUI 的整包安装、正式分卷和预下载直接使用官方 SDK 的 `download_sdk_config` 与
+  `<源版本>-<目标版本>_file/<文件名>_<task_id/1000>_<file_id>`，全新安装源版本为 `0.0.0`。
+  接手续传时保留任务 ID 和已有文件路径，使用当前响应的签名 URL 和校验信息。完成时校验归档，按阶段发布 `.tmp`。
+  官方 SDK `2.6.3.1` 已与 GUI 使用的安装器在隔离目录双向续传。真实两窗口交接和多 GB 游戏下载仍待实测。
+  证据见 `Temp/scratch/official-staging-160/README.md`。
+- 安装版本取自官方 `config.ini`，已安装清单使用根目录 `game_files`。正式更新使用
+  `launcher_tmp/<UUID>/update_state.data` 记录目标版本和当前阶段，由官方 XXTEA + Base64 格式读写。
+  应用中断保留该标记和解压输出供续作。安装目录互斥由命名管道提供，游戏目录没有项目私有状态或事务文件。
+  通用文件传输缺少官方任务身份时使用系统临时目录。清理下载缓存会收掉本游戏的暂停或排队任务并清理暂存。
 - 主按钮对照官方 Web 0.2.15：胶囊始终为主题色（悬停/按下变色），只有游戏中、已预约、服务停止、不可用显示禁用灰；
   进度只体现在 26px 图标外圈进度环（`ActionProgressRing`），按钮内不填充、不显示百分比。下载中箭头循环下潜，悬停换暂停图标；
   暂停/排队/异常悬停换下载箭头。主游戏显示下载进度时隐藏预下载按钮；预下载 tooltip 只在 下载/继续/已完成 悬停显示，
@@ -232,6 +233,12 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   `UpdateConfirmDetail`）。估算与安装器预检共用 `GameInstaller.OfficialPayloadBytes`/`DiskSpace.Plan`；确认框按
   分卷名称和大小估算是否已有完整预下载包，实际更新时校验 MD5。估算失败返回 null，不得挡住更新。
   文案来自官方 1.6.0 `GlobalTranslator`（`update.confirm.*`，`i18n_build.py` 的 `gt160:` 来源）。机械硬盘提醒未确认下载行为，不得显示。
+- `GamePrimaryActionFlow` 为主页和全部游戏页共用安装及更新确认。首次安装弹窗使用 `gamepath.*` 文案，目录由系统选择器返回，
+  按新目标重新估算空间，校验官方的 160 字节路径限制。默认目录名取 `KnownGames.DefaultInstallFolderName`。
+  快捷方式以游戏显示名和各自的 ICO 创建，通过 `--game=<ProductName> --reason=4` 打开启动器，有同名外部快捷方式时保留两个入口。
+- 游戏主菜单包含设置、快捷方式、完整性检查、清理下载缓存。清缓存在主下载暂停、排队或异常，或预下载暂停或异常时可用。
+  执行后直接提示结果并重新计算主按钮和预下载状态。目录卡片使用已知更新判定，快捷操作在分派前刷新目标游戏，预下载卡片操作对应预下载任务。
+  暂停文案使用 `download.download_paused`，悬停使用 `mainBtn.hover.download_paused`。
 - 进度文本规则在 `ProgressDisplay`：字节按 1024 进位、单位止于 GB、`toFixed(1)` 后去掉多余的 0、与系统区域无关；解压隐藏
   已处理量，复制按文件数计数；同一阶段内收到 0/0 进度时保留上一次有效值。浮窗进度条为官方斜纹轨道（`HatchedProgressBar`）。
 - 主按钮和预下载按钮的活动进度使用官方 `320px` 悬浮下载卡，显示百分比、已处理量、速度和剩余时间；暂停、排队、
@@ -253,16 +260,16 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 全部游戏页、左侧游戏栏和游戏顺序持久化。
 - 游戏可用性对照官方 1.6.0 原生批量响应。 `batch_get_latest_game_rsp.latest_games` 的键表示停服，空对象表示均未停服；`batch_get_launcher_action_rsp.games` 的 `launcher_action` 为 0 开放、1 预约、2 限制下载。缓存缺项时保留上次状态，预约按游戏保存在本地设置。已开始的任务保留进度，主按钮及预下载的新操作使用最新可用性。证据见 `Temp/findings/R31-game-availability-and-updates.md`。
 - 正式更新检查使用活动安装的渠道、路径和版本。原请求的 `action=0` 确认无需更新，正值提示更新；空版本补查只补文件计划。网络或接口缺项保留同一路径、同一安装版本已知的判定。GUI 启动、激活及每 5 分钟刷新可用性和当前游戏，版本请求服从签名缓存时效；切换和安装变更仍触发对应的刷新。
-- 安装探测优先使用当前 `config.ini` 的版本。有未完成事务时保留已提交的版本和恢复状态。官方启动器目录里的手动完整性检查使用已安装版本的生产清单，独立安装只复用版本匹配的本地清单。清单本身的 `game_files` 条目按服务端摘要验证。浮窗按文件数计进度，按实际读取字节计速度。用户确认一键修复后，仅从相同版本下载有差异的文件，并在提交前复核安装身份。证据见 `Temp/scratch/current-integrity-160/README.md`。
+- 安装探测优先使用当前 `config.ini` 的版本。更新中断时按官方标记和当前已安装版本确定待续作状态。官方启动器目录里的手动完整性检查使用已安装版本的生产清单，独立安装只复用版本匹配的本地清单。清单本身的 `game_files` 条目按服务端摘要验证。浮窗按文件数计进度，按实际读取字节计速度。用户确认一键修复后，仅从相同版本下载有差异的文件，并在提交前复核安装身份。证据见 `Temp/scratch/current-integrity-160/README.md`。
 - GUI 在 `DownloadHost` 启用跨游戏任务调度。新的手动任务可让正在传输的不同游戏让位，校验、解压、提交阶段继续持有任务。自动接续项按后台队列处理，不得触发反向抢占；每游戏保留上次进度。排队对象绑定安装目录和源版本，启动前复核可用性与目标。
-- 主按钮清缓存只清活动游戏的安装暂存。设置页清理覆盖所有受管安装。逐文件预取、预下载、正式安装和缓存清理共用安装目录独占锁，未完成事务的暂存和备份必须保留。替换下载签名时只有权威长度和 MD5 都命中才跨 URL 续传，并强制校验结果。
+- 主按钮清缓存只清活动游戏的安装暂存。设置页清理覆盖所有受管安装。逐文件预取、预下载、正式安装和缓存清理共用安装目录互斥。主动清缓存时清理官方更新标记和对应暂存。替换下载签名时只有权威长度和 MD5 都命中才跨 URL 续传，并强制校验结果。
 - GUI 启动时恢复进程记录和扫描安装目录，激活及定时扫描补充外部启动的进程。更新、校验、修复和卸载入口使用运行中检查。当前确认后的关闭操作通过窗口消息请求游戏退出，等待超时会保留运行中状态。官方调用链和边界见 `Temp/findings/R32-background-download-and-process.md`。
 - 设置、消息、个人中心、角色看板及多种操作对话框；个人中心按当前游戏查询默认角色，不展示账号资料；下载并发、限速、沉浸模式、动态效果、动态壁纸、开机启动和关闭到托盘均已有实际消费者。
 - 个人中心仅在角色请求成功且结果为空时显示无角色。请求失败提供重试，任一接口已提供可用角色时仍显示角色。看板与角色列表通过查询参数提交凭据，SDK 异常和日志只保留安全诊断字段。
-- 发行方位于启动器设置，控制主页、全部游戏页素材请求、账号及游戏设置里的可选渠道。Hypergryph 使用国服官方 `1/1` 和哔哩哔哩 `2/2`，GRYPHLINE 接通终末地国际服官方 `6/6`。启动、下载和更新以实际安装渠道为准，必须确认渠道切换才换安装。终末地两边的官方 appcode 在本地归为同一游戏，出网时按发行方映射。已有独立安装时确认后切换启动路径，同目录跨发行方转换以当前发行版最新清单为源基线，复用共有文件并事务化替换差异。证据和验证见 `Temp/findings/R35-gryphline-regions.md`。
+- 发行方位于启动器设置，控制主页、全部游戏页素材请求、账号及游戏设置里的可选渠道。Hypergryph 使用国服官方 `1/1` 和哔哩哔哩 `2/2`，GRYPHLINE 接通终末地国际服官方 `6/6`。启动、下载和更新以实际安装渠道为准，必须确认渠道切换才换安装。终末地两边的官方 appcode 在本地归为同一游戏，出网时按发行方映射。已有独立安装时确认后切换启动路径，同目录跨发行方转换以当前发行版最新清单为源基线，复用共有文件并替换差异。证据和验证见 `Temp/findings/R35-gryphline-regions.md`。
 - 国服与 GRYPHLINE 各持有独立账号客户端和 DPAPI 会话文件。国服继续使用 `session.bin`，国际服使用 `session.gryphline.bin` 并接入邮箱密码。切回时恢复对应会话，过期处理只清理对应文件。国际服内容使用自己的会话，国服浏览器短时码不会发送给国际服页面。
 - 终末地专属渲染模式，以及三款游戏通用的自定义启动命令行。
-- 每个游戏独立保存 DLL 注入配置；启动时可按顺序使用 `RemoteThread` 或 `ThreadContext` 加载绝对 `.dll` 路径。两种方式均由 CsWin32 生成 Windows API，ThreadContext 的 x64 远程调用桩使用 Iced 生成；注入失败时不登记运行进程并终止刚创建的进程。已在管理员启动器下对明日方舟 `EndfieldToolkit.Runtime.dll` 分别完成两种方式的真实注入测试；其他游戏、其他用户 DLL、反向权限场景仍未完整验证。启动器清单要求 `requireAdministrator`，游戏由普通 `CreateProcess` 继承启动器管理员令牌，避免每次启动游戏单独 `runas`。
+- 每个游戏独立保存 DLL 注入配置；启动时可按顺序使用 `RemoteThread` 或 `ThreadContext` 加载绝对 `.dll` 路径。两种方式均由 CsWin32 生成 Windows API，ThreadContext 的 x64 远程调用桩使用 Iced 生成；注入失败时不登记运行进程并终止刚创建的进程。已在管理员启动器下对明日方舟 `EndfieldToolkit.Runtime.dll` 分别完成两种方式的真实注入测试；其他游戏、其他用户 DLL、反向权限场景仍未完整验证。
 
 ### 仍需谨慎声明
 
@@ -271,8 +278,8 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
   待实测。账号限制状态及撤销页面使用合成响应验证。账号协议更新与启动器协议更新仍属于独立待办。
 - 国际服邮箱密码和双边会话恢复、过期隔离已用合成响应验证。真实国际服账号授权、第三方登录，以及终末地正式安装目录的跨发行方转换和启动仍待验证。双向转换已用隔离安装验证，生产国服清单已实测生成转换预览。
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
-- 官方 v2 更新已有三份真实终末地文件的 patch 和隔离事务验证，但完整多 GB 更新安装、预下载到正式更新复用、
-  暂停恢复、权限、磁盘不足和回滚尚未端到端验证。托管补丁器只支持 `HDIFFSF20` 的无压缩和 zlib；其他 HDiff/
+- 官方 v2 更新已有真实终末地文件的隔离 patch 和续作验证。完整多 GB 更新、真实官方窗口阶段交接、
+  暂停恢复、权限和磁盘不足仍待端到端验证。托管补丁器只支持 `HDIFFSF20` 的无压缩和 zlib。其他 HDiff/
   压缩格式仍依赖完整文件回退。原生 HDiffPatch 仅完成同样本的临时交叉测试，方案评估见
   `Temp/findings/R19-hdiff-native-vs-managed.md`。
 - 当前终末地生产预下载元数据和 UI 已实测，小型隔离分卷下载、MD5 校验及“不解压”有自动测试；真实约 `8.6 GB`
@@ -284,21 +291,24 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 启动器自更新未实现；关于页不得在没有实际检查时声称“已是最新版本”。
 - 单元测试目前只覆盖少量纯逻辑；仍没有 UI 自动化和下载、安装端到端测试。
 - 渠道配置、差异规划和本地 `config.ini` 识别已有单元测试；明日方舟授权安装目录已实测官服到哔哩哔哩服的大文件切换，反向切换、其他游戏、权限、回滚和渠道登录仍未端到端验证。只有目标清单成功获取后才允许删除，无法获取目标清单时禁止切换。
-- 启动器进程现在由应用清单请求管理员权限；游戏使用普通进程创建继承该令牌，启动器启动、开机自启和第二实例唤醒需考虑 UAC 及完整性级别影响。
+- 运行时清单使用 `asInvoker`，游戏通过普通进程创建继承当前用户权限。Inno 使用 `PrivilegesRequired=lowest` 按用户安装。首次安装对目标或最近的已存在父目录请求写入访问权来校验权限。
 
 ### 游戏设置约束
 
-- 渲染模式能力统一定义在 `HyperSDK/Games/KnownGames.cs`，仅终末地为真。设置页、主按钮菜单和 `GameLaunchProfile` 都必须使用这份能力，不能只隐藏 UI。
+- 游戏设置在共享弹窗内使用左侧页签。终末地在游戏管理页配置 DirectX 11/Vulkan，在高级设置页开启异常排查模式，在游戏日志页打开当前安装的 `Endfield_Data/Persistent/Logs`。渲染模式和排查能力由 `HyperSDK/Games/KnownGames.cs` 定义。排查模式按游戏持久化，启动时添加 `-BeyondGameDeepProfiler`，十次成功启动后关闭。
+- 游戏设置与安装确认共享 `DialogFrame` 的底色、边框、圆角及阴影。左侧导航类型使用紧凑标题，内容仅在右侧各页滚动。完整性检查和创建桌面快捷方式由主按钮菜单提供入口。
+- 游戏设置弹窗拦截外侧点击，关闭按钮和 Escape 可退出。路径文字与修改操作共用悬停和点击范围，路径被截断时显示完整路径提示。渲染模式按整行高亮，启动命令行在悬停或编辑时只描整组字段的边框。
 - `GameSettings.LaunchArguments` 对三款游戏都有效，实际启动时从当前设置读取。桌面快捷方式按官方 1.6.0 通过启动器定位游戏页，用户点击主按钮后才读取启动参数、渲染模式和注入设置。
 - `GameSettings.AutoUpdate` 暂无生产消费者，字段仅用于设置兼容；在完整更新策略落地前不要重新暴露无效开关。
 
 ### 启动器设置约束
 
 - 「启动器设置」与「关于」是同一模态弹窗的两页，各页只滚动右侧内容，外部点击被拦截，关闭按钮和 Escape 可退出。关于页提供已实现的版本、协议、设备信息、复制、本地日志和许可证入口。
-- 默认游戏下载根目录统一由 `InstallLocations.DefaultParentRoot` 定义，为 `AppContext.BaseDirectory/Games`。设置页显示、游戏下载、预下载、校验与缓存扫描不得各自定义其他回退目录。
+- 默认游戏下载根目录统一由 `InstallLocations.DefaultParentRoot` 定义，为 `AppContext.BaseDirectory/games`。设置页显示、游戏下载、预下载、校验与缓存扫描不得各自定义其他回退目录。
 - `DownloadHost.BindSettings` 把 `MaxParallelDownloads` 与 `DownloadSpeedLimit` 接入所有真实下载器共享的总预算；两项设置都会实时约束运行中和后续创建的传输。
 - 「下载」分组包含同时下载数和下载限速。同时下载数使用中性色滑块。下载限速在回车或失焦时以 `100–20480 KB/s` 的整数提交，默认 `4096 KB/s`。不限速以 `DownloadSpeedLimit = 0` 停用限速，通过 `LastDownloadSpeedLimit` 记住上次的数值，已有正限速在用户提交新值前原样保留。
 - `ReduceMotion` 与 `DynamicWallpaper` 相互独立。减少动态效果可取消背景和轮播过渡，但不得借此隐藏或停止视频背景。
+- `launcher.dev_mode` 默认不写入 `settings.json`。完全退出启动器后手动加入 `"dev_mode": true` 并重启，当前游戏的 DLL 注入配置在游戏设置的隐藏页签内显示。
 - 根 `MainViewModel` 必须在应用生命周期中激活，否则沉浸模式和内容订阅不会响应设置变化。
 - 开机启动使用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，默认不得注册；设置或注册表写入失败时必须回滚两侧状态并提示。启动时以持久设置为准清理残留项，已启用时同步刷新移动后的可执行文件路径。
 - GUI 启动参数由 `LauncherArguments` 使用 `System.CommandLine` 解析。`--game` 和深链接 `open?ta=...` 只选择已支持的游戏；第二实例只向主实例转交规范 appcode。空目标或未知目标只唤醒窗口。`--register-links` 显式注册项目自己的 `hyperlauncher` URI 协议。官方依据见 `Temp/findings/R33-launcher-activation.md`。

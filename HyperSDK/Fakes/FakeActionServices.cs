@@ -185,4 +185,10 @@ public sealed class FakeDownloadCacheService : IDownloadCacheService
         _size = 0;
         return Task.FromResult(freed);
     }
+
+    public Task<bool> ClearGameAsync(string appCode, CancellationToken cancellationToken = default)
+    {
+        _size = 0;
+        return Task.FromResult(true);
+    }
 }

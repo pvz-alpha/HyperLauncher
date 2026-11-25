@@ -34,7 +34,8 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         IsDestructive = destructive;
         Detail = detail;
 
-        Accept = ReactiveCommand.Create(() => Answer(true), Signal.Emit(canConfirm));
+        Accept = ReactiveCommand.Create(() => Answer(true),
+            detail is InstallConfirmDetail install ? install.CanConfirm : Signal.Emit(canConfirm));
         Reject = ReactiveCommand.Create(() => Answer(false));
     }
 
@@ -42,6 +43,10 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     public object? Detail { get; }
 
     public bool HasDetail => Detail is not null;
+
+    public bool IsInstallConfirmation => Detail is InstallConfirmDetail;
+
+    public bool IsUpdateConfirmation => Detail is UpdateConfirmDetail;
 
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
 
@@ -66,8 +71,6 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     public string ConfirmLabel => string.IsNullOrEmpty(_confirmLabel) ? S["modal.confirm"] : _confirmLabel;
 
     public string CancelLabel => string.IsNullOrEmpty(_cancelLabel) ? S["modal.cancel"] : _cancelLabel;
-
-    public override bool AllowLightDismiss => true;
 
     public override bool ShowClose => false;
 

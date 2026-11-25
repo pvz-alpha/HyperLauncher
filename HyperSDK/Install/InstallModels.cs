@@ -345,71 +345,6 @@ public sealed record UninstallResult
     public string? Error { get; init; }
 }
 
-public enum InstallCondition
-{
-
-    NotInstalled,
-
-    Installed,
-
-    Busy,
-
-    InterruptedInstall,
-
-    InterruptedUpdate,
-
-    InterruptedRepair,
-
-    InterruptedUninstall,
-}
-
-public enum RecoveryAction
-{
-    None,
-
-    Resume,
-
-    RollBack,
-
-    Discard,
-}
-
-public sealed record InstallInspection
-{
-    public required string InstallRoot { get; init; }
-    public required InstallCondition Condition { get; init; }
-    public required RecoveryAction Recommended { get; init; }
-    public InstallStateDocument? State { get; init; }
-
-    public string? Version => State?.Version;
-
-    public bool RequiresRecovery => Condition is
-        InstallCondition.InterruptedInstall or
-        InstallCondition.InterruptedUpdate or
-        InstallCondition.InterruptedRepair or
-        InstallCondition.InterruptedUninstall;
-}
-
-public enum RecoveryDecision
-{
-    Automatic,
-    Resume,
-    RollBack,
-    Discard,
-}
-
-public sealed record InstallRecoveryReport
-{
-    public required InstallCondition Was { get; init; }
-    public required RecoveryAction Applied { get; init; }
-    public int FilesRestored { get; init; }
-    public int FilesDeleted { get; init; }
-    public bool StagingPreserved { get; init; }
-    public string? Version { get; init; }
-
-    public bool IsConsistent { get; init; }
-}
-
 public class InstallException(string message, Exception? inner = null) : Exception(message, inner)
 {
 }
@@ -422,10 +357,4 @@ public sealed class InsufficientDiskSpaceException(DiskSpacePlan plan) : Install
 public sealed class InstallLockedException(string installRoot) : InstallException($"Another process is installing to '{installRoot}'.")
 {
     public string InstallRoot { get; } = installRoot;
-}
-
-public sealed class InstallRecoveryRequiredException(InstallInspection inspection) : InstallException($"'{inspection.InstallRoot}' was left in state {inspection.Condition}; " +
-               $"run RecoverAsync ({inspection.Recommended}) before starting a new operation.")
-{
-    public InstallInspection Inspection { get; } = inspection;
 }

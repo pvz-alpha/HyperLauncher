@@ -57,13 +57,19 @@ public static class ArchiveExtractor
             .ConfigureAwait(false);
     }
 
+    internal static Task<ExtractionReport> ExtractOfficialAsync(
+        IReadOnlyList<string> volumes, string? password, string destination,
+        IProgress<ArchiveEntryProgress>? progress, CancellationToken ct) =>
+        ExtractCoreAsync(volumes, destination, ZipSlipPolicy.Fail, progress, password, ct, official: true);
+
     private static async Task<ExtractionReport> ExtractCoreAsync(
         IReadOnlyList<string> volumePaths,
         string destinationRoot,
         ZipSlipPolicy policy,
         IProgress<ArchiveEntryProgress>? progress,
         string? password,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool official = false)
     {
         ArgumentNullException.ThrowIfNull(volumePaths);
         if (volumePaths.Count == 0)
@@ -107,7 +113,7 @@ public static class ArchiveExtractor
                 }
 
                 DurableFile.EnsureDirectory(Path.GetDirectoryName(target));
-                var temporary = target + ".extracting-" + Guid.NewGuid().ToString("N");
+                var temporary = official ? target : target + ".extracting-" + Guid.NewGuid().ToString("N");
                 try
                 {
                     var source = password is null
@@ -123,12 +129,14 @@ public static class ArchiveExtractor
                         {
                             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                             bytes += read;
+                            if (official)
+                                progress?.Report(new ArchiveEntryProgress(entryName, entry.Length, bytes, totalBytes));
                         }
 
-                        output.Flush(flushToDisk: true);
+                        if (!official) output.Flush(flushToDisk: true);
                     }
 
-                    File.Move(LongPath.Io(temporary), LongPath.Io(target), overwrite: true);
+                    if (!official) File.Move(LongPath.Io(temporary), LongPath.Io(target), overwrite: true);
                 }
                 catch
                 {

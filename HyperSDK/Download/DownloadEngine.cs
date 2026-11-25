@@ -187,7 +187,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
         if (stopKind == StopKind.CancelAndClear)
         {
-            foreach (var file in plan.Pending) ResumeStore.DeletePartialArtefacts(file.Destination, deletePayload: true);
+            foreach (var file in plan.Pending) DeletePartial(file.Item, file.Destination);
         }
 
         var failures = state.Failures.ToArray();
@@ -246,11 +246,12 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
             if (info.Exists && (!sizeKnown || info.Length == size))
             {
-                if (_options.ExistingFilePolicy == ExistingFilePolicy.SizeOnly || string.IsNullOrEmpty(item.Md5))
+                if ((!item.UseDestinationAsPartial && _options.ExistingFilePolicy == ExistingFilePolicy.SizeOnly) ||
+                    string.IsNullOrEmpty(item.Md5))
                 {
                     present++;
                     presentBytes += sizeKnown ? size : info.Length;
-                    ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
+                    if (!item.UseDestinationAsPartial) ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
                     continue;
                 }
 
@@ -259,7 +260,6 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                 continue;
             }
 
-            await ResumeStore.ImportOfficialPartialAsync(item, destination, ct).ConfigureAwait(false);
             pending.Add(BuildPlannedFile(item, destination, ref resumedBytes));
         }
 
@@ -289,13 +289,12 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                 {
                     present++;
                     presentBytes += item.IsSizeKnown ? item.Size : SafeLength(destination);
-                    ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
+                    if (!item.UseDestinationAsPartial) ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
                     continue;
                 }
 
                 Log($"existing file failed md5, refetching: {item.RelativePath}");
-                ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
-                await ResumeStore.ImportOfficialPartialAsync(item, destination, ct).ConfigureAwait(false);
+                DeletePartial(item, destination);
                 pending.Add(BuildPlannedFile(item, destination, ref resumedBytes));
             }
         }
@@ -319,6 +318,25 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
     private PlannedFile BuildPlannedFile(DownloadItem item, string destination, ref long resumedBytes)
     {
+        if (item.UseDestinationAsPartial)
+        {
+            // 官方 SDK 直接以任务文件的实际长度作为续传位置，不读取 HyperLauncher 的断点描述。
+            var length = Math.Max(0, SafeLength(destination));
+            if (length > item.Size)
+            {
+                File.Delete(destination);
+                length = 0;
+            }
+            resumedBytes += length;
+            return new PlannedFile
+            {
+                Item = item,
+                Destination = destination,
+                PartPath = destination,
+                ResumeOffset = length,
+            };
+        }
+
         var partPath = PathSafety.PartPathFor(destination);
         var part = new FileInfo(partPath);
         long offset = 0;
@@ -394,7 +412,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
             var staged = SafeLength(file.PartPath);
             if (staged > 0) pump.Rewind(staged);
-            ResumeStore.DeletePartialArtefacts(file.Destination, deletePayload: true);
+            DeletePartial(file.Item, file.Destination);
             file.ResumeOffset = 0;
             file.State = null;
             file.ForceVerify = false;
@@ -573,7 +591,7 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
                     break;
 
                 case HttpStatusCode.RequestedRangeNotSatisfiable:
-                    ResumeStore.DeletePartialArtefacts(file.Destination, deletePayload: true);
+                    DeletePartial(item, file.Destination);
                     pump.Rewind(offset);
                     file.State = null;
                     throw new DownloadTransportException("416 for our range; partial discarded");
@@ -583,7 +601,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
             }
 
             ValidateBodyLength(response, item, writeOffset);
-            await RecordValidatorAsync(file, response, token).ConfigureAwait(false);
+            if (!item.UseDestinationAsPartial)
+                await RecordValidatorAsync(file, response, token).ConfigureAwait(false);
 
             await CopyBodyAsync(file, response, writeOffset, pump, state, ctx, attemptCts).ConfigureAwait(false);
         }
@@ -695,7 +714,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
                     await fileStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (ctx.Stop.IsCancellationRequested && _options.FlushToDiskOnStop)
+                catch (OperationCanceledException) when (ctx.Combined.IsCancellationRequested &&
+                    (item.UseDestinationAsPartial || (ctx.Stop.IsCancellationRequested && _options.FlushToDiskOnStop)))
                 {
                     await FlushAndMarkCleanAsync(file, fileStream).ConfigureAwait(false);
                     throw;
@@ -765,7 +785,8 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
         if (item.IsSizeKnown && item.Size > 0 && length != item.Size)
             throw new DownloadTransportException($"staged {length} bytes, expected {item.Size}");
 
-        var mustVerify = (_options.VerifyAfterDownload || file.ForceVerify) && !string.IsNullOrEmpty(item.Md5);
+        var mustVerify = (item.UseDestinationAsPartial || _options.VerifyAfterDownload || file.ForceVerify) &&
+                         !string.IsNullOrEmpty(item.Md5);
         if (mustVerify)
         {
             var actual = await _verifier.ComputeMd5Async(file.PartPath, ctx.Combined).ConfigureAwait(false) ?? throw new DownloadTransportException("could not read the staged file back to hash it");
@@ -791,10 +812,18 @@ public sealed class DownloadEngine : IDownloadEngine, IDisposable
 
     private static void Place(PlannedFile file)
     {
+        if (file.Item.UseDestinationAsPartial) return;
+
         PathSafety.EnsureParentDirectory(file.Destination);
         File.Move(file.PartPath, file.Destination, overwrite: true);
 
         ResumeStore.DeletePartialArtefacts(file.Destination, deletePayload: false);
+    }
+
+    private static void DeletePartial(DownloadItem item, string destination)
+    {
+        if (item.UseDestinationAsPartial) File.Delete(destination);
+        else ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
     }
 
     private async Task PlaceStagedAsync(

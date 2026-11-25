@@ -24,7 +24,7 @@ using HyperSDK.Models;
 namespace HyperLauncher.Views.Dialogs;
 
 /// <summary>
-/// 将对话框请求投射到顶层覆盖层，管理焦点、遮罩、确认框嵌套和当前游戏主题资源。
+/// 将对话框请求投射到顶层覆盖层，管理焦点、遮罩和确认框嵌套。
 /// </summary>
 public partial class DialogHost : UserControl, IDialogPlatform
 {
@@ -35,10 +35,10 @@ public partial class DialogHost : UserControl, IDialogPlatform
     private MultipleDisposable _subscriptions = [];
 
     private readonly Panel _root;
-    private readonly Border _scrim;
+    private readonly Panel _scrim;
     private readonly Panel _modalLayer;
     private readonly ContentControl _content;
-    private readonly Border _confirmScrim;
+    private readonly Panel _confirmScrim;
     private readonly Panel _confirmLayer;
     private readonly ContentControl _confirmContent;
 
@@ -56,10 +56,10 @@ public partial class DialogHost : UserControl, IDialogPlatform
         InitializeComponent();
 
         _root = this.GetControl<Panel>("PART_Root");
-        _scrim = this.GetControl<Border>("PART_Scrim");
+        _scrim = this.GetControl<Panel>("PART_Scrim");
         _modalLayer = this.GetControl<Panel>("PART_ModalLayer");
         _content = this.GetControl<ContentControl>("PART_Content");
-        _confirmScrim = this.GetControl<Border>("PART_ConfirmScrim");
+        _confirmScrim = this.GetControl<Panel>("PART_ConfirmScrim");
         _confirmLayer = this.GetControl<Panel>("PART_ConfirmLayer");
         _confirmContent = this.GetControl<ContentControl>("PART_Confirm");
 
@@ -80,7 +80,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _root.AddHandler(KeyDownEvent, OnRootKeyDown, RoutingStrategies.Tunnel);
         _root.AddHandler(PointerPressedEvent, OnDialogPointerPressed, RoutingStrategies.Tunnel);
         _scrim.AddHandler(PointerPressedEvent, OnScrimPressed, RoutingStrategies.Tunnel);
-        _confirmScrim.AddHandler(PointerPressedEvent, OnConfirmScrimPressed, RoutingStrategies.Tunnel);
+        _confirmScrim.AddHandler(PointerPressedEvent, OnScrimPressed, RoutingStrategies.Tunnel);
 
         if (_dialogs is DialogService service) service.ConfirmHandler = ConfirmAsync;
 
@@ -93,14 +93,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Constrain())
             .DisposeWith(_subscriptions);
-
-        var selection = Resolve<IGameSelectionService>();
-        selection.Current
-            .ObserveOn(AvaloniaScheduler.Instance)
-            .Subscribe(game => ApplyGameTheme(game?.Theme))
-            .DisposeWith(_subscriptions);
-
-        ApplyGameTheme(selection.CurrentGame?.Theme);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -108,7 +100,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _root.RemoveHandler(KeyDownEvent, OnRootKeyDown);
         _root.RemoveHandler(PointerPressedEvent, OnDialogPointerPressed);
         _scrim.RemoveHandler(PointerPressedEvent, OnScrimPressed);
-        _confirmScrim.RemoveHandler(PointerPressedEvent, OnConfirmScrimPressed);
+        _confirmScrim.RemoveHandler(PointerPressedEvent, OnScrimPressed);
 
         if (_dialogs is DialogService service && service.ConfirmHandler == ConfirmAsync)
             service.ConfirmHandler = null;
@@ -266,7 +258,8 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _confirmActivation = viewModel.Activator.Activate();
         _focusBeforeConfirm = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
 
-        var view = new ConfirmView { DataContext = viewModel };
+        // 确认框挂在窗口覆盖层，通过宿主拿目录选择器，避免依赖视觉树的父级关系。
+        var view = new ConfirmView(this) { DataContext = viewModel };
         _confirmContent.Content = view;
         _root.IsVisible = true;
         _confirmScrim.IsVisible = true;
@@ -303,46 +296,16 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         if (_confirm is not null)
         {
-            if (_confirm.AllowLightDismiss) _confirm.RequestClose();
+            if (_confirm.CanCloseWithEscape) _confirm.RequestClose();
             e.Handled = true;
             return;
         }
 
-        if (_current is { AllowLightDismiss: true } dialog)
+        if (_current is { CanCloseWithEscape: true } dialog)
         {
             dialog.RequestClose();
             e.Handled = true;
         }
-    }
-
-    private void ApplyGameTheme(GameTheme? theme)
-    {
-        var suffix = theme switch
-        {
-            GameTheme.Arknights => "Arknights",
-            GameTheme.Popucom => "Popucom",
-            _ => "Endfield",
-        };
-
-        CopyResource("HlAccentBrush", $"HlAccent{suffix}Brush");
-        CopyResource("HlAccentHoverBrush", $"HlAccent{suffix}HoverBrush");
-        CopyResource("HlAccentPressedBrush", $"HlAccent{suffix}PressedBrush");
-        CopyResource("HlAccentSubtleBrush", $"HlAccent{suffix}SubtleBrush");
-        CopyResource("HlSuccessBrush", $"HlAccent{suffix}Brush");
-        CopyResource("HlProgressFillBrush", $"HlAccent{suffix}Brush");
-
-        CopyResource("HlAccentColor", $"HlAccent{suffix}Color");
-        CopyResource("HlAccentHoverColor", $"HlAccent{suffix}HoverColor");
-        CopyResource("HlAccentPressedColor", $"HlAccent{suffix}PressedColor");
-        CopyResource("HlAccentSubtleColor", $"HlAccent{suffix}SubtleColor");
-    }
-
-    private void CopyResource(string targetKey, string sourceKey)
-    {
-        if (Application.Current?.TryFindResource(sourceKey, out var resource) != true || resource is null)
-            return;
-
-        _root.Resources[targetKey] = resource;
     }
 
     private void OnDialogPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -359,20 +322,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         e.Handled = true;
     }
 
-    private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (_confirm is not null || _current is not { } dialog) return;
-        e.Handled = true;
-        if (dialog.AllowOutsideClickDismiss) dialog.RequestClose();
-    }
-
-    private void OnConfirmScrimPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (_confirm is not { AllowLightDismiss: true } confirm) return;
-
-        confirm.RequestClose();
-        e.Handled = true;
-    }
+    private void OnScrimPressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
 
     private void PlayEnter(Control target)
     {
@@ -463,21 +413,10 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<IGameCatalogService>(),
             Resolve<IGameRegistry>(),
             Resolve<IGameActionService>(),
-            Resolve<LauncherShortcutService>(),
             Resolve<IToastService>(),
             Resolve<IChannelSwitchService>(),
             this,
             Resolve<RunningGameGuard>(),
-            Resolve<GameIntegrityFlow>(),
-            parameter as string),
-
-        AppDialog.InjectionSettings => new InjectionSettingsViewModel(
-            _dialogs,
-            _localization,
-            Resolve<ISettingsService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IGameCatalogService>(),
-            this,
             parameter as string),
 
         AppDialog.PersonalCenter => new PersonalCenterViewModel(
@@ -533,7 +472,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
     {
         LauncherSettingsViewModel => new LauncherSettingsView(),
         GameSettingsViewModel => new GameSettingsView(),
-        InjectionSettingsViewModel => new InjectionSettingsView(),
         PersonalCenterViewModel => new PersonalCenterView(),
         LoginViewModel => new LoginView(),
         MessageCenterViewModel => new MessageCenterView(),

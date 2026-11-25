@@ -22,6 +22,9 @@ public sealed record UpdateEstimate
     /// <summary>安装器预检使用的所需空间（含下载、解压和安全余量）。</summary>
     public long RequiredBytes { get; init; }
 
+    /// <summary>官方补丁预计占用的空间，未计入安装器的安全余量。</summary>
+    public long? PayloadBytes { get; init; }
+
     /// <summary>目标卷可用空间；无法查询时为 -1。</summary>
     public long AvailableBytes { get; init; } = -1;
 

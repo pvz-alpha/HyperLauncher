@@ -33,267 +33,6 @@ public sealed partial class GameInstaller
 
     internal Action<InstallFaultPoint, string?>? FaultHook { get; set; }
 
-    public static async Task<InstallInspection> InspectAsync(string installRoot, CancellationToken ct = default)
-    {
-        var root = LongPath.Full(installRoot);
-        var store = new InstallStateStore(root);
-        if (!DurableFile.Exists(store.StateFile) && !DurableFile.Exists(InstallPaths.LockFile(root)) &&
-            !DurableFile.Exists(InstallPaths.JournalFile(root)))
-            return await InspectConfigAsync(root, ct).ConfigureAwait(false);
-
-        using var probe = store.TryAcquireLock();
-        if (probe is null)
-        {
-            return new InstallInspection
-            {
-                InstallRoot = root,
-                Condition = InstallCondition.Busy,
-                Recommended = RecoveryAction.None,
-                State = await store.LoadAsync(ct).ConfigureAwait(false),
-            };
-        }
-
-        return await InspectUnlockedAsync(store, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<InstallInspection> InspectUnlockedAsync(InstallStateStore store, CancellationToken ct)
-    {
-        var root = store.InstallRoot;
-        var state = await store.LoadForOperationAsync(ct).ConfigureAwait(false);
-
-        if (state is null)
-            return await InspectConfigAsync(root, ct).ConfigureAwait(false);
-
-        if (state.Pending is not { } pending)
-        {
-            // 完成状态是事务提交点；崩溃若发生在其后的清理阶段，只需丢弃残留回滚数据。
-            DurableFile.TryDelete(InstallPaths.JournalFile(root));
-            DurableFile.TryDeleteDirectory(InstallPaths.RollbackDirectory(root));
-            var config = await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false);
-            if (config?.Version is { } current) state = state with { Version = current, AppCode = config.AppCode };
-
-            return new InstallInspection
-            {
-                InstallRoot = root,
-                Condition = state.IsInstalled ? InstallCondition.Installed : InstallCondition.NotInstalled,
-                Recommended = RecoveryAction.None,
-                State = state,
-            };
-        }
-
-        var (condition, recommended) = pending.Operation switch
-        {
-            InstallOperation.Install => (
-                InstallCondition.InterruptedInstall,
-                HasStagedWork(pending) ? RecoveryAction.Resume : RecoveryAction.Discard),
-            InstallOperation.Update => (InstallCondition.InterruptedUpdate, RecoveryForTransfer(root, pending)),
-            InstallOperation.Repair => (InstallCondition.InterruptedRepair, RecoveryForTransfer(root, pending)),
-            InstallOperation.Uninstall => (InstallCondition.InterruptedUninstall, RecoveryAction.Resume),
-            _ => (InstallCondition.Installed, RecoveryAction.None),
-        };
-
-        return new InstallInspection
-        {
-            InstallRoot = root,
-            Condition = condition,
-            Recommended = recommended,
-            State = state,
-        };
-    }
-
-    private static async Task<InstallInspection> InspectConfigAsync(string root, CancellationToken ct)
-    {
-        var config = await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false);
-        return new InstallInspection
-        {
-            InstallRoot = root,
-            Condition = config?.Version is { Length: > 0 } ? InstallCondition.Installed : InstallCondition.NotInstalled,
-            Recommended = RecoveryAction.None,
-            State = config is null ? null : new InstallStateDocument
-            {
-                AppCode = config.AppCode,
-                InstallRoot = root,
-                Version = config.Version,
-            },
-        };
-    }
-
-    private static RecoveryAction RecoveryForTransfer(string root, PendingOperation pending) =>
-        DurableFile.LengthOf(InstallPaths.JournalFile(root)) <= 0 && HasStagedWork(pending)
-            ? RecoveryAction.Resume : RecoveryAction.RollBack;
-
-    private static bool HasStagedWork(PendingOperation pending) =>
-        pending.StagingDirectory is { Length: > 0 } dir && HasAnyFile(dir);
-
-    private static bool HasAnyFile(string directory)
-    {
-        var io = LongPath.Io(directory);
-        if (!Directory.Exists(io)) return false;
-
-        try
-        {
-            return Directory.EnumerateFiles(io, "*", SearchOption.AllDirectories).Any();
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
-
-    public static async Task<InstallRecoveryReport> RecoverAsync(
-        string installRoot, RecoveryDecision decision = RecoveryDecision.Automatic, CancellationToken ct = default)
-    {
-        var root = LongPath.Full(installRoot);
-        var store = new InstallStateStore(root);
-        using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
-        var inspection = await InspectUnlockedAsync(store, ct).ConfigureAwait(false);
-
-        if (!inspection.RequiresRecovery)
-        {
-            return new InstallRecoveryReport
-            {
-                Was = inspection.Condition,
-                Applied = RecoveryAction.None,
-                Version = inspection.Version,
-                IsConsistent = true,
-            };
-        }
-
-        var state = inspection.State!;
-        var pending = state.Pending!;
-        var action = decision switch
-        {
-            RecoveryDecision.Automatic => inspection.Recommended,
-            RecoveryDecision.Resume => RecoveryAction.Resume,
-            RecoveryDecision.RollBack => RecoveryAction.RollBack,
-            RecoveryDecision.Discard => RecoveryAction.Discard,
-            _ => inspection.Recommended,
-        };
-
-        var restored = 0;
-        var deleted = 0;
-        var stagingPreserved = false;
-        var recoveryComplete = true;
-        string? version = state.Version;
-
-        switch (action)
-        {
-            case RecoveryAction.Resume:
-                if (pending.Journalled)
-                {
-                    var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
-                    var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
-                    restored = unwind.Undone;
-                    recoveryComplete = unwind.IsComplete;
-                }
-                stagingPreserved = HasStagedWork(pending);
-                break;
-
-            case RecoveryAction.RollBack:
-            {
-                var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
-                var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
-                restored = unwind.Undone;
-                recoveryComplete = unwind.IsComplete;
-                version = pending.FromVersion ?? state.Version;
-                if (recoveryComplete) DiscardStaging(pending);
-                break;
-            }
-
-            case RecoveryAction.Discard:
-            {
-                if (pending.Journalled)
-                {
-                    var records = await InstallJournal.ReadAsync(root, ct).ConfigureAwait(false);
-                    var unwind = await InstallJournal.TryUnwindAsync(root, records, ct).ConfigureAwait(false);
-                    restored = unwind.Undone;
-                    recoveryComplete = unwind.IsComplete;
-                }
-                else if (pending.OwnsRoot)
-                {
-                    deleted = DeleteEverythingExceptBookkeeping(root);
-                    recoveryComplete = IsEffectivelyEmpty(root);
-                }
-
-                version = pending.FromVersion;
-                if (recoveryComplete) DiscardStaging(pending);
-                break;
-            }
-        }
-
-        if (recoveryComplete)
-        {
-            DurableFile.TryDelete(InstallPaths.JournalFile(root));
-            DurableFile.TryDeleteDirectory(InstallPaths.RollbackDirectory(root));
-        }
-
-        var next = state with
-        {
-            Version = version,
-            Pending = recoveryComplete ? null : pending,
-            LastResult = new OperationOutcome
-            {
-                Operation = pending.Operation,
-                Status = recoveryComplete && action != RecoveryAction.Resume
-                    ? InstallStatus.RolledBack
-                    : InstallStatus.Cancelled,
-                At = DateTimeOffset.UtcNow,
-                Version = version,
-                Error = recoveryComplete
-                    ? $"recovered from an interrupted {pending.Operation} ({action})"
-                    : $"recovery of an interrupted {pending.Operation} could not restore every file",
-            },
-        };
-
-        await store.SaveAsync(next, ct).ConfigureAwait(false);
-
-        return new InstallRecoveryReport
-        {
-            Was = inspection.Condition,
-            Applied = action,
-            FilesRestored = restored,
-            FilesDeleted = deleted,
-            StagingPreserved = stagingPreserved,
-            Version = version,
-            IsConsistent = recoveryComplete,
-        };
-    }
-
-    private static void DiscardStaging(PendingOperation pending)
-    {
-        if (pending.StagingDirectory is { Length: > 0 } dir) DurableFile.TryDeleteDirectory(dir);
-    }
-
-    private static int DeleteEverythingExceptBookkeeping(string root)
-    {
-        var deleted = 0;
-        var io = LongPath.Io(root);
-        if (!Directory.Exists(io)) return 0;
-
-        foreach (var entry in Directory.EnumerateFileSystemEntries(io))
-        {
-            if (InstallPaths.IsBookkeeping(Path.GetFileName(entry)))
-                continue;
-
-            if (Directory.Exists(entry))
-            {
-                deleted += CountFiles(entry);
-                DurableFile.TryDeleteDirectory(entry);
-            }
-            else if (DurableFile.TryDelete(entry))
-            {
-                deleted++;
-            }
-        }
-
-        return deleted;
-    }
-
-    private static int CountFiles(string directory)
-    {
-        try { return Directory.EnumerateFiles(LongPath.Io(directory), "*", SearchOption.AllDirectories).Count(); }
-        catch (IOException) { return 0; }
-        catch (UnauthorizedAccessException) { return 0; }
-    }
-
     public async Task<InstallResult> InstallAsync(
         InstallRequest request, IProgress<InstallProgress>? progress = null, CancellationToken ct = default)
     {
@@ -301,16 +40,16 @@ public sealed partial class GameInstaller
         RequireCleanManifest(request.Manifest);
 
         var root = LongPath.Full(request.InstallRoot);
+        if (request.OfficialCacheId is { } officialId && request.Packages is { Count: > 0 } archives)
+            return await InstallOfficialArchiveAsync(request, root, officialId, archives, progress, ct)
+                .ConfigureAwait(false);
+
         var staging = LongPath.Full(request.StagingRoot ?? InstallPaths.DefaultStagingRoot(root));
-        var store = new InstallStateStore(root);
         var started = Stopwatch.GetTimestamp();
 
-        using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
-        var state = await store.LoadForOperationAsync(ct).ConfigureAwait(false);
-        RequireResumableOrClean(root, state, InstallOperation.Install, request.Version);
+        using var heldLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
 
-        var rootExisted = DurableFile.DirectoryExists(root);
-        var ownsRoot = !rootExisted || IsEffectivelyEmpty(root);
+        var ownsRoot = IsEffectivelyEmpty(root);
         if (!ownsRoot && !request.AllowNonEmptyTarget)
         {
             throw new InstallException(
@@ -320,129 +59,85 @@ public sealed partial class GameInstaller
         var packages = request.Packages ?? [];
         var useFullPackageArchive = packages.Count > 0 &&
                                     packages.Any(static package => package.Url is not null);
-        var officialDownload = useFullPackageArchive && request.OfficialCacheId is { } cacheId
-            ? OfficialStaging.FindDirectory(root, cacheId, "download")
-            : null;
-        var estimatedBytes = checked(request.Manifest.TotalSize + packages.Sum(p => p.Size));
-        var payloadBytes = request.TotalBytes > 0
-            ? Math.Max(estimatedBytes, request.TotalBytes)
-            : estimatedBytes;
-        Preflight(staging, root, payloadBytes);
+        var payloadBytes = FullInstallPayloadBytes(request.Manifest, packages, request.TotalBytes);
+        Preflight(staging, root, payloadBytes,
+            includeMargin: request.TotalBytes <= 0);
 
         var pump = new ProgressPump(this, progress, InstallOperation.Install, _options.ProgressInterval);
+        if (useFullPackageArchive)
+        {
+            var payload = InstallPaths.PayloadDirectory(staging);
+            if (DurableFile.DirectoryExists(payload) && !DurableFile.TryDeleteDirectory(payload))
+                throw new InstallException("The previous full-install extraction directory could not be cleared.");
+        }
 
-        var pending = new PendingOperation
+        var tasks = (await PlanInstallAsync(request.Manifest, root, staging, ct).ConfigureAwait(false)).ToList();
+
+        var downloaded = useFullPackageArchive
+            ? await RunArchiveDownloadPhaseAsync(
+                packages, request.FileUrlPrefix, staging, pump, ct)
+                .ConfigureAwait(false)
+            : await RunDownloadPhaseAsync(
+                tasks, packages, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+        Fault(InstallFaultPoint.DownloadComplete, root);
+
+        int extracted;
+        if (useFullPackageArchive)
+        {
+            await RunPackageCheckPhaseAsync(downloaded.Packages, pump, ct).ConfigureAwait(false);
+            Fault(InstallFaultPoint.CheckComplete, root);
+
+            extracted = await RunArchiveDecompressPhaseAsync(
+                downloaded.Packages, tasks, staging, request.Manifest.TotalSize, pump, ct)
+                .ConfigureAwait(false);
+
+            AddFullPackageMetadataTasks(tasks, root, staging);
+
+            // 官方整包安装以 game_files 为最终清单；只有归档未覆盖或内容损坏
+            // 的项目才回退到 files/ 下的单文件下载。
+            var fallback = tasks
+                .Where(static task => task.NeedsCopy && !task.Verified && task.Action == FileAction.Download)
+                .ToArray();
+            if (fallback.Length > 0)
+            {
+                var extra = await RunDownloadPhaseAsync(
+                    fallback, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+                await RunCheckPhaseAsync(fallback, [], request.FileUrlPrefix, pump, ct)
+                    .ConfigureAwait(false);
+                downloaded = new DownloadTally(
+                    downloaded.Files + extra.Files,
+                    downloaded.Bytes + extra.Bytes,
+                    downloaded.Packages);
+            }
+        }
+        else
+        {
+            await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
+                .ConfigureAwait(false);
+            Fault(InstallFaultPoint.CheckComplete, root);
+
+            extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
+                .ConfigureAwait(false);
+        }
+        Fault(InstallFaultPoint.DecompressComplete, root);
+
+        var placed = await RunCopyPhaseAsync(tasks, [], root, pump, FaultHook, ct).ConfigureAwait(false);
+
+        Fault(InstallFaultPoint.BeforeCommit, root);
+        await CompleteInstallAsync(root, request.Manifest, request.Version, staging, ct).ConfigureAwait(false);
+
+        return new InstallResult
         {
             Operation = InstallOperation.Install,
-            TargetVersion = request.Version,
-            FromVersion = state?.Version,
-            Phase = DownloadPhase.Download,
-            StartedAt = DateTimeOffset.UtcNow,
-            ProcessId = Environment.ProcessId,
-            StagingDirectory = staging,
-            OwnsRoot = ownsRoot,
-            Journalled = !ownsRoot,
+            Status = InstallStatus.Completed,
+            Version = request.Version,
+            FilesDownloaded = downloaded.Files,
+            FilesPlaced = placed,
+            FilesSkipped = tasks.Count(t => t.Action == FileAction.Skip && !t.NeedsCopy),
+            FilesExtracted = extracted,
+            BytesTransferred = downloaded.Bytes,
+            Duration = Stopwatch.GetElapsedTime(started),
         };
-
-        var baseline = (state ?? new InstallStateDocument()) with
-        {
-            AppCode = request.AppCode ?? state?.AppCode,
-            InstallRoot = root,
-            Branch = request.Branch ?? state?.Branch,
-            Pending = pending,
-        };
-
-        await store.SaveAsync(baseline, ct).ConfigureAwait(false);
-        Fault(InstallFaultPoint.PendingWritten, root);
-
-        var journal = ownsRoot ? InstallJournal.InMemory(root) : InstallJournal.Create(root);
-
-        try
-        {
-            if (useFullPackageArchive)
-            {
-                var payload = InstallPaths.PayloadDirectory(staging);
-                if (DurableFile.DirectoryExists(payload) && !DurableFile.TryDeleteDirectory(payload))
-                    throw new InstallException("The previous full-install extraction directory could not be cleared.");
-            }
-
-            var tasks = (await PlanInstallAsync(request.Manifest, root, staging, ct).ConfigureAwait(false)).ToList();
-
-            var downloaded = useFullPackageArchive
-                ? await RunArchiveDownloadPhaseAsync(
-                    packages, request.FileUrlPrefix, staging, officialDownload, pump, ct).ConfigureAwait(false)
-                : await RunDownloadPhaseAsync(
-                    tasks, packages, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-            Fault(InstallFaultPoint.DownloadComplete, root);
-
-            int extracted;
-            if (useFullPackageArchive)
-            {
-                await RunPackageCheckPhaseAsync(downloaded.Packages, pump, ct).ConfigureAwait(false);
-                Fault(InstallFaultPoint.CheckComplete, root);
-
-                extracted = await RunArchiveDecompressPhaseAsync(
-                    downloaded.Packages, tasks, staging, request.Manifest.TotalSize, pump, ct)
-                    .ConfigureAwait(false);
-
-                AddFullPackageMetadataTasks(tasks, root, staging);
-
-                // 官方整包安装以 game_files 为最终清单；只有归档未覆盖或内容损坏
-                // 的项目才回退到 files/ 下的单文件下载。
-                var fallback = tasks
-                    .Where(static task => task.NeedsCopy && !task.Verified && task.Action == FileAction.Download)
-                    .ToArray();
-                if (fallback.Length > 0)
-                {
-                    var extra = await RunDownloadPhaseAsync(
-                        fallback, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-                    await RunCheckPhaseAsync(fallback, [], request.FileUrlPrefix, pump, ct)
-                        .ConfigureAwait(false);
-                    downloaded = new DownloadTally(
-                        downloaded.Files + extra.Files,
-                        downloaded.Bytes + extra.Bytes,
-                        downloaded.Packages);
-                }
-            }
-            else
-            {
-                await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
-                    .ConfigureAwait(false);
-                Fault(InstallFaultPoint.CheckComplete, root);
-
-                extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
-                    .ConfigureAwait(false);
-            }
-            Fault(InstallFaultPoint.DecompressComplete, root);
-
-            var placed = await RunCopyPhaseAsync(tasks, [], journal, pump, FaultHook, ct).ConfigureAwait(false);
-
-            Fault(InstallFaultPoint.BeforeCommit, root);
-            await CommitAsync(store, baseline, journal, request.Manifest, request.Version, staging,
-                InstallOperation.Install, ct).ConfigureAwait(false);
-
-            return new InstallResult
-            {
-                Operation = InstallOperation.Install,
-                Status = InstallStatus.Completed,
-                Version = request.Version,
-                FilesDownloaded = downloaded.Files,
-                FilesPlaced = placed,
-                FilesSkipped = tasks.Count(t => t.Action == FileAction.Skip && !t.NeedsCopy),
-                FilesExtracted = extracted,
-                BytesTransferred = downloaded.Bytes,
-                Duration = Stopwatch.GetElapsedTime(started),
-            };
-        }
-        catch (Exception ex)
-        {
-            await AbortAsync(store, baseline, journal, root, InstallOperation.Install, ex).ConfigureAwait(false);
-            throw;
-        }
-        finally
-        {
-            await journal.DisposeAsync().ConfigureAwait(false);
-        }
     }
 
     public async Task<UpdatePlan> PlanUpdateAsync(
@@ -588,23 +283,17 @@ public sealed partial class GameInstaller
         ArgumentNullException.ThrowIfNull(request);
 
         var root = LongPath.Full(request.InstallRoot);
-        var staging = LongPath.Full(request.StagingRoot ?? InstallPaths.DefaultStagingRoot(root));
-        var store = new InstallStateStore(root);
         var started = Stopwatch.GetTimestamp();
+        using var heldLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
+        if (request.OfficialPatch is not null)
+            return await UpdateOfficialAsync(request, root, started, progress, ct).ConfigureAwait(false);
 
-        using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
-        var state = await store.LoadForOperationAsync(ct).ConfigureAwait(false);
-        RequireResumableOrClean(root, state, InstallOperation.Update, request.TargetVersion);
+        var staging = LongPath.Full(request.StagingRoot ?? InstallPaths.DefaultStagingRoot(root));
+
 
         if (request.ExpectedSourceConfig is { } expected &&
             await Games.GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false) != expected)
             throw new InstallException("The installed channel or version changed after the switch was planned.");
-
-        if (request.OfficialPatch is not null)
-        {
-            return await UpdateOfficialAsync(
-                request, root, staging, store, state, started, progress, ct).ConfigureAwait(false);
-        }
 
         var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct: ct).ConfigureAwait(false);
         var packages = request.Packages ?? [];
@@ -612,80 +301,42 @@ public sealed partial class GameInstaller
 
         var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
 
-        var pending = new PendingOperation
+        var tasks = BuildTasksFromPlan(plan, root, staging);
+        var removals = plan.Files.Where(f => f.Action == FileAction.Remove).Select(f => f.File.Path).ToArray();
+
+        var downloaded = await RunDownloadPhaseAsync(
+            tasks, packages, request.FileUrlPrefix, staging, pump, ct,
+            request.PatchUrlPrefix).ConfigureAwait(false);
+        Fault(InstallFaultPoint.DownloadComplete, root);
+
+        await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
+            .ConfigureAwait(false);
+        Fault(InstallFaultPoint.CheckComplete, root);
+
+        var extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
+            .ConfigureAwait(false);
+        var patched = await ApplyPatchesAsync(tasks, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+        Fault(InstallFaultPoint.DecompressComplete, root);
+
+        var placed = await RunCopyPhaseAsync(tasks, removals, root, pump, FaultHook, ct).ConfigureAwait(false);
+
+        Fault(InstallFaultPoint.BeforeCommit, root);
+        await CompleteInstallAsync(root, request.TargetManifest, request.TargetVersion, staging, ct).ConfigureAwait(false);
+
+        return new InstallResult
         {
             Operation = InstallOperation.Update,
-            TargetVersion = request.TargetVersion,
-            FromVersion = state?.Version,
-            Phase = DownloadPhase.Download,
-            StartedAt = DateTimeOffset.UtcNow,
-            ProcessId = Environment.ProcessId,
-            StagingDirectory = staging,
-            OwnsRoot = false,
-            Journalled = true,
+            Status = InstallStatus.Completed,
+            Version = request.TargetVersion,
+            FilesDownloaded = downloaded.Files,
+            FilesPatched = patched,
+            FilesPlaced = placed,
+            FilesRemoved = removals.Length,
+            FilesSkipped = plan.SkipCount,
+            FilesExtracted = extracted,
+            BytesTransferred = downloaded.Bytes,
+            Duration = Stopwatch.GetElapsedTime(started),
         };
-
-        var baseline = (state ?? new InstallStateDocument()) with
-        {
-            InstallRoot = root,
-            Branch = request.Branch ?? state?.Branch,
-            Pending = pending,
-        };
-
-        await store.SaveAsync(baseline, ct).ConfigureAwait(false);
-        Fault(InstallFaultPoint.PendingWritten, root);
-
-        var journal = InstallJournal.Create(root);
-
-        try
-        {
-            var tasks = BuildTasksFromPlan(plan, root, staging);
-            var removals = plan.Files.Where(f => f.Action == FileAction.Remove).Select(f => f.File.Path).ToArray();
-
-            var downloaded = await RunDownloadPhaseAsync(
-                tasks, packages, request.FileUrlPrefix, staging, pump, ct,
-                request.PatchUrlPrefix).ConfigureAwait(false);
-            Fault(InstallFaultPoint.DownloadComplete, root);
-
-            await RunCheckPhaseAsync(tasks, downloaded.Packages, request.FileUrlPrefix, pump, ct)
-                .ConfigureAwait(false);
-            Fault(InstallFaultPoint.CheckComplete, root);
-
-            var extracted = await RunDecompressPhaseAsync(downloaded.Packages, tasks, staging, pump, ct)
-                .ConfigureAwait(false);
-            var patched = await ApplyPatchesAsync(tasks, request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-            Fault(InstallFaultPoint.DecompressComplete, root);
-
-            var placed = await RunCopyPhaseAsync(tasks, removals, journal, pump, FaultHook, ct).ConfigureAwait(false);
-
-            Fault(InstallFaultPoint.BeforeCommit, root);
-            await CommitAsync(store, baseline, journal, request.TargetManifest, request.TargetVersion, staging,
-                InstallOperation.Update, ct).ConfigureAwait(false);
-
-            return new InstallResult
-            {
-                Operation = InstallOperation.Update,
-                Status = InstallStatus.Completed,
-                Version = request.TargetVersion,
-                FilesDownloaded = downloaded.Files,
-                FilesPatched = patched,
-                FilesPlaced = placed,
-                FilesRemoved = removals.Length,
-                FilesSkipped = plan.SkipCount,
-                FilesExtracted = extracted,
-                BytesTransferred = downloaded.Bytes,
-                Duration = Stopwatch.GetElapsedTime(started),
-            };
-        }
-        catch (Exception ex)
-        {
-            await AbortAsync(store, baseline, journal, root, InstallOperation.Update, ex).ConfigureAwait(false);
-            throw;
-        }
-        finally
-        {
-            await journal.DisposeAsync().ConfigureAwait(false);
-        }
     }
 
     public async Task<VerificationReport> VerifyAsync(
@@ -785,14 +436,14 @@ public sealed partial class GameInstaller
         RequireCleanManifest(request.Manifest);
 
         var root = LongPath.Full(request.InstallRoot);
+        if (await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false) is { Uuid: { } officialId } source)
+            return await RepairOfficialAsync(request, root, source, officialId, progress, ct).ConfigureAwait(false);
+
         var staging = LongPath.Full(request.StagingRoot ?? InstallPaths.DefaultStagingRoot(root));
-        var store = new InstallStateStore(root);
         var started = Stopwatch.GetTimestamp();
 
-        using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
-        var state = await store.LoadForOperationAsync(ct).ConfigureAwait(false);
-        RequireResumableOrClean(root, state, InstallOperation.Repair, state?.Version);
-        var version = request.InstalledVersion ?? state?.Version;
+        using var heldLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
+        var version = request.InstalledVersion;
         var config = await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false);
         if (request.InstalledVersion is not null && config?.Version is not null && config.Version != version)
             throw new InstallException("The installed game version changed after verification.");
@@ -823,69 +474,37 @@ public sealed partial class GameInstaller
 
         Preflight(staging, root, damaged.Sum(f => f.Size));
 
-        var pending = new PendingOperation
+        var tasks = damaged
+            .Select(f => new FileTask(f, StagedPathFor(staging, f.Path), FinalPathFor(root, f.Path))
+            {
+                Action = FileAction.Download,
+                NeedsCopy = true,
+            })
+            .ToArray();
+
+        var downloaded = await RunDownloadPhaseAsync(
+            tasks, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
+        await RunCheckPhaseAsync(tasks, [], request.FileUrlPrefix, pump, ct).ConfigureAwait(false);
+        if (config is not null &&
+            config != await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false))
+            throw new InstallException("The game installation changed while downloading repair files.");
+
+        var placed = await RunCopyPhaseAsync(tasks, [], root, pump, FaultHook, ct).ConfigureAwait(false);
+
+        Fault(InstallFaultPoint.BeforeCommit, root);
+        await CompleteInstallAsync(root, request.Manifest, version, staging, ct).ConfigureAwait(false);
+
+        return new InstallResult
         {
             Operation = InstallOperation.Repair,
-            TargetVersion = version,
-            FromVersion = state?.Version,
-            Phase = DownloadPhase.Download,
-            StartedAt = DateTimeOffset.UtcNow,
-            ProcessId = Environment.ProcessId,
-            StagingDirectory = staging,
-            OwnsRoot = false,
-            Journalled = true,
+            Status = InstallStatus.Completed,
+            Version = version,
+            FilesDownloaded = downloaded.Files,
+            FilesPlaced = placed,
+            BytesTransferred = downloaded.Bytes,
+            Verification = verification,
+            Duration = Stopwatch.GetElapsedTime(started),
         };
-
-        var baseline = (state ?? new InstallStateDocument()) with { InstallRoot = root, Pending = pending };
-        await store.SaveAsync(baseline, ct).ConfigureAwait(false);
-        Fault(InstallFaultPoint.PendingWritten, root);
-
-        var journal = InstallJournal.Create(root);
-
-        try
-        {
-            var tasks = damaged
-                .Select(f => new FileTask(f, StagedPathFor(staging, f.Path), FinalPathFor(root, f.Path))
-                {
-                    Action = FileAction.Download,
-                    NeedsCopy = true,
-                })
-                .ToArray();
-
-            var downloaded = await RunDownloadPhaseAsync(
-                tasks, [], request.FileUrlPrefix, staging, pump, ct).ConfigureAwait(false);
-            await RunCheckPhaseAsync(tasks, [], request.FileUrlPrefix, pump, ct).ConfigureAwait(false);
-            if (config is not null &&
-                config != await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false))
-                throw new InstallException("The game installation changed while downloading repair files.");
-
-            var placed = await RunCopyPhaseAsync(tasks, [], journal, pump, FaultHook, ct).ConfigureAwait(false);
-
-            Fault(InstallFaultPoint.BeforeCommit, root);
-            await CommitAsync(store, baseline, journal, request.Manifest, version, staging,
-                InstallOperation.Repair, ct).ConfigureAwait(false);
-
-            return new InstallResult
-            {
-                Operation = InstallOperation.Repair,
-                Status = InstallStatus.Completed,
-                Version = version,
-                FilesDownloaded = downloaded.Files,
-                FilesPlaced = placed,
-                BytesTransferred = downloaded.Bytes,
-                Verification = verification,
-                Duration = Stopwatch.GetElapsedTime(started),
-            };
-        }
-        catch (Exception ex)
-        {
-            await AbortAsync(store, baseline, journal, root, InstallOperation.Repair, ex).ConfigureAwait(false);
-            throw;
-        }
-        finally
-        {
-            await journal.DisposeAsync().ConfigureAwait(false);
-        }
     }
 
     public async Task<UninstallResult> UninstallAsync(
@@ -894,11 +513,8 @@ public sealed partial class GameInstaller
         ArgumentNullException.ThrowIfNull(request);
 
         var root = LongPath.Full(request.InstallRoot);
-        var store = new InstallStateStore(root);
 
-        using var heldLock = store.TryAcquireLock() ?? throw new InstallLockedException(root);
-        var state = await store.LoadForOperationAsync(ct).ConfigureAwait(false);
-        RequireResumableOrClean(root, state, InstallOperation.Uninstall, null);
+        using var heldLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
 
         var manifest = request.Manifest ?? await LoadInstalledManifestAsync(root, ct).ConfigureAwait(false);
         IReadOnlyList<string> preserve = request.RemoveUserData
@@ -910,80 +526,50 @@ public sealed partial class GameInstaller
         var pump = new ProgressPump(this, progress, InstallOperation.Uninstall, _options.ProgressInterval);
         pump.Begin(DownloadPhase.Copy, victims.Length);
 
-        var pending = new PendingOperation
-        {
-            Operation = InstallOperation.Uninstall,
-            FromVersion = state?.Version,
-            Phase = DownloadPhase.Copy,
-            StartedAt = DateTimeOffset.UtcNow,
-            ProcessId = Environment.ProcessId,
-            OwnsRoot = false,
-            Journalled = false,
-        };
-
-        var baseline = (state ?? new InstallStateDocument()) with { InstallRoot = root, Pending = pending };
-        await store.SaveAsync(baseline, ct).ConfigureAwait(false);
-
         var removed = 0;
         var kept = 0;
         long freed = 0;
 
-        try
+        foreach (var relative in victims)
         {
-            foreach (var relative in victims)
+            ct.ThrowIfCancellationRequested();
+
+            if (InstallPaths.IsBookkeeping(relative)) { pump.Add(1, relative); continue; }
+
+            if (IsPreserved(relative, preserve)) { kept++; pump.Add(1, relative); continue; }
+
+            if (!PathSafety.TryResolve(root, relative, out var full, out _, out _)) { pump.Add(1, relative); continue; }
+
+            var size = DurableFile.LengthOf(full);
+            if (DurableFile.TryDelete(full))
             {
-                ct.ThrowIfCancellationRequested();
-
-                if (InstallPaths.IsBookkeeping(relative)) { pump.Add(1, relative); continue; }
-
-                if (IsPreserved(relative, preserve)) { kept++; pump.Add(1, relative); continue; }
-
-                if (!PathSafety.TryResolve(root, relative, out var full, out _, out _)) { pump.Add(1, relative); continue; }
-
-                var size = DurableFile.LengthOf(full);
-                if (DurableFile.TryDelete(full))
-                {
-                    removed++;
-                    if (size > 0) freed += size;
-                    DurableFile.PruneEmptyDirectories(Path.GetDirectoryName(full)!, root);
-                }
-
-                pump.Add(1, relative);
+                removed++;
+                if (size > 0) freed += size;
+                DurableFile.PruneEmptyDirectories(Path.GetDirectoryName(full)!, root);
             }
 
-            pump.Complete();
-
-            foreach (var workspace in OfficialStaging.Workspaces(root, includePreDownload: true))
-                DurableFile.TryDeleteDirectory(workspace);
-            store.Delete();
-            InstallPaths.PruneTemporaryDirectory(root);
-
-            if (IsEffectivelyEmpty(root) && kept == 0) DurableFile.TryDeleteDirectory(root);
-
-            return new UninstallResult
-            {
-                Status = InstallStatus.Completed,
-                FilesRemoved = removed,
-                FilesPreserved = kept,
-                BytesFreed = freed,
-                UserDataPreserved = kept > 0,
-            };
+            pump.Add(1, relative);
         }
-        catch (Exception ex)
+
+        pump.Complete();
+
+        foreach (var workspace in OfficialStaging.Workspaces(root))
+            DurableFile.TryDeleteDirectory(workspace);
+        foreach (var id in OfficialStaging.CacheIds(root))
+            new OfficialUpdateState(root, id).Clear();
+        DurableFile.TryDeleteDirectory(InstallPaths.DefaultStagingRoot(root));
+        InstallPaths.PruneTemporaryDirectory(root);
+
+        if (IsEffectivelyEmpty(root) && kept == 0) DurableFile.TryDeleteDirectory(root);
+
+        return new UninstallResult
         {
-            await store.SaveAsync(baseline with
-            {
-                Pending = null,
-                LastResult = new OperationOutcome
-                {
-                    Operation = InstallOperation.Uninstall,
-                    Status = ex is OperationCanceledException ? InstallStatus.Cancelled : InstallStatus.Failed,
-                    At = DateTimeOffset.UtcNow,
-                    Error = ex.Message,
-                },
-            }, CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
+            Status = InstallStatus.Completed,
+            FilesRemoved = removed,
+            FilesPreserved = kept,
+            BytesFreed = freed,
+            UserDataPreserved = kept > 0,
+        };
 
         string[] EnumerateVictims()
         {
@@ -1013,7 +599,7 @@ public sealed partial class GameInstaller
         return false;
     }
 
-    private static string[] EnumerateRelativeFiles(string root)
+    private static string[] EnumerateRelativeFiles(string root, params string[] excludedRootDirectories)
     {
         var io = LongPath.Io(root);
         if (!Directory.Exists(io)) return [];
@@ -1029,9 +615,19 @@ public sealed partial class GameInstaller
             ShouldIncludePredicate = static (ref FileSystemEntry entry) => !entry.IsDirectory,
             ShouldRecursePredicate = (ref FileSystemEntry entry) =>
                 !entry.Directory.SequenceEqual(io) ||
-                !entry.FileName.Equals(InstallPaths.LauncherTemporaryDirectoryName, StringComparison.OrdinalIgnoreCase),
+                !IsExcludedRootDirectory(entry.FileName, excludedRootDirectories),
         };
         return [.. entries];
+    }
+
+    private static bool IsExcludedRootDirectory(ReadOnlySpan<char> name, string[] extra)
+    {
+        if (name.Equals(InstallPaths.LauncherTemporaryDirectoryName, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var directory in extra)
+        {
+            if (name.Equals(directory, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     private sealed class FileTask(ManifestFile file, string stagedPath, string finalPath)
@@ -1089,21 +685,10 @@ public sealed partial class GameInstaller
     }
 
     private async Task<DownloadTally> RunArchiveDownloadPhaseAsync(
-        IReadOnlyList<PackageEntry> packages,
-        Uri fileUrlPrefix,
-        string staging,
-        string? officialDownload,
-        ProgressPump pump,
-        CancellationToken ct)
+        IReadOnlyList<PackageEntry> packages, Uri fileUrlPrefix, string staging, ProgressPump pump, CancellationToken ct)
     {
-        if (packages.Count == 0)
-            throw new InstallException("The full-install package list is empty.");
-
-        var total = packages.Sum(static package => Math.Max(0, package.Size));
-        pump.Begin(DownloadPhase.Download, total);
-
+        pump.Begin(DownloadPhase.Download, packages.Sum(static package => Math.Max(0, package.Size)));
         var staged = new StagedPackage[packages.Count];
-        var officialPartials = await OfficialStaging.ReadSdkPartialsAsync(officialDownload, ct).ConfigureAwait(false);
         var downloaded = 0;
         long bytes = 0;
         var parallel = new ParallelOptions
@@ -1111,51 +696,33 @@ public sealed partial class GameInstaller
             MaxDegreeOfParallelism = Math.Max(1, _options.DownloadConcurrency),
             CancellationToken = ct,
         };
-
-        await Parallel.ForEachAsync(Enumerable.Range(0, packages.Count), parallel, async (index, token) =>
+        await Parallel.ForEachAsync(packages.Index(), parallel, async (entry, token) =>
         {
-            var package = packages[index];
+            var (index, package) = entry;
             var destination = Path.Combine(InstallPaths.PackagesDirectory(staging), SafeLeafName(package.Path));
-            var source = package.Url ?? UrlOf(fileUrlPrefix, package.Path);
-
-            if (!await MatchesAsync(destination, package.Md5, package.Size, token).ConfigureAwait(false))
+            if (await MatchesAsync(destination, package.Md5, package.Size, token).ConfigureAwait(false))
             {
-                var officialPartial = OfficialStaging.FindPartial(officialDownload, officialPartials,
-                    Path.GetFileName(package.Path), package.Size, package.Md5);
-                if (officialPartial is not null &&
-                    await MatchesAsync(officialPartial, package.Md5, package.Size, token).ConfigureAwait(false))
-                {
-                    staged[index] = new StagedPackage(package, officialPartial);
-                    pump.Add(package.Size, package.Path);
-                    return;
-                }
-
-                var result = await _downloader.DownloadAsync(
-                    new FileDownloadRequest
-                    {
-                        Source = source,
-                        DestinationPath = destination,
-                        ExpectedSize = package.Size,
-                        ExpectedMd5 = package.Md5,
-                        RelativePath = package.Path,
-                        OfficialPartialPath = officialPartial,
-                    },
-                    pump.ByteSink(package.Path), token).ConfigureAwait(false);
-
-                Interlocked.Increment(ref downloaded);
-                Interlocked.Add(ref bytes, Math.Max(0, result.Size));
+                pump.Add(package.Size, package.Path);
             }
             else
             {
-                pump.Add(Math.Max(0, package.Size), package.Path);
+                var result = await _downloader.DownloadAsync(new FileDownloadRequest
+                {
+                    Source = package.Url ?? UrlOf(fileUrlPrefix, package.Path),
+                    DestinationPath = destination,
+                    ExpectedSize = package.Size,
+                    ExpectedMd5 = package.Md5,
+                    RelativePath = package.Path,
+                }, pump.ByteSink(package.Path), token).ConfigureAwait(false);
+                Interlocked.Increment(ref downloaded);
+                Interlocked.Add(ref bytes, Math.Max(0, result.Size));
             }
-
             staged[index] = new StagedPackage(package, destination);
         }).ConfigureAwait(false);
-
         pump.Complete();
         return new DownloadTally(downloaded, bytes, staged);
     }
+
 
     private static void AddFullPackageMetadataTasks(
         List<FileTask> tasks,
@@ -1678,7 +1245,7 @@ public sealed partial class GameInstaller
     private static async Task<int> RunCopyPhaseAsync(
         IReadOnlyList<FileTask> tasks,
         string[] removals,
-        InstallJournal journal,
+        string root,
         ProgressPump pump,
         Action<InstallFaultPoint, string?>? faultHook,
         CancellationToken ct)
@@ -1694,7 +1261,7 @@ public sealed partial class GameInstaller
             if (!DurableFile.Exists(task.StagedPath))
                 throw new InstallException($"Staged file for '{task.File.Path}' vanished before it could be placed.");
 
-            await journal.PlaceAsync(task.File.Path, task.StagedPath, ct).ConfigureAwait(false);
+            await CopyOfficialFileAsync(task.StagedPath, FinalPathFor(root, task.File.Path), ct).ConfigureAwait(false);
             placed++;
             faultHook?.Invoke(InstallFaultPoint.FilePlaced, task.File.Path);
             pump.Add(1, task.File.Path);
@@ -1703,7 +1270,7 @@ public sealed partial class GameInstaller
         foreach (var relative in removals)
         {
             ct.ThrowIfCancellationRequested();
-            await journal.RemoveAsync(relative, ct).ConfigureAwait(false);
+            DurableFile.TryDelete(FinalPathFor(root, relative));
             pump.Add(1, relative);
         }
 
@@ -1711,116 +1278,59 @@ public sealed partial class GameInstaller
         return placed;
     }
 
-    private static async Task CommitAsync(
-        InstallStateStore store,
-        InstallStateDocument baseline,
-        InstallJournal journal,
-        GameManifest manifest,
-        string? version,
-        string staging,
-        InstallOperation operation,
-        CancellationToken ct)
+    private static async Task CompleteInstallAsync(
+        string root, GameManifest manifest, string? version, string staging, CancellationToken ct)
     {
-        var bytes = manifest.OfficialBytes;
-        var manifestPath = InstallPaths.InstalledManifestFile(store.InstallRoot);
-        if (bytes.IsEmpty && (!DurableFile.Exists(manifestPath) ||
-            await LoadInstalledManifestAsync(store.InstallRoot, ct).ConfigureAwait(false) is not null))
-        {
-            // 通用 SDK 调用者可能只有文件列表。按官方 game_files 的逐行格式落盘。
-            using var entries = new MemoryStream();
-            foreach (var file in manifest.Files)
-            {
-                JsonSerializer.Serialize(entries, new ManifestEntry
-                {
-                    Path = file.Path,
-                    Md5 = file.Md5,
-                    Size = file.Size,
-                }, GameContentJsonContext.Default.ManifestEntry);
-                entries.WriteByte((byte)'\n');
-            }
-            bytes = ManifestCrypto.Encrypt(entries.GetBuffer().AsSpan(0, (int)entries.Length));
-        }
-        if (!bytes.IsEmpty)
-        {
-            var stagedManifest = Path.Combine(staging, "commit", InstallPaths.InstalledManifestFileName);
-            await DurableFile.WriteAllBytesAtomicAsync(stagedManifest, bytes, ct).ConfigureAwait(false);
-            await journal.PlaceAsync(InstallPaths.InstalledManifestFileName, stagedManifest, ct).ConfigureAwait(false);
-        }
-
-        // 服务器随游戏文件发布 config.ini；版本只有在对应配置落盘后才能提交。
-        if (!manifest.OfficialBytes.IsEmpty && manifest.Find(GameConfigReader.FileName) is not null)
-        {
-            var config = await GameConfigReader.TryReadAsync(store.InstallRoot, ct).ConfigureAwait(false);
-            if (config is null || config.Version != version)
-                throw new InstallException("The installed config.ini does not match the target version.");
-        }
-
-        await store.SaveAsync(baseline with
-        {
-            Version = version,
-            InstalledAt = DateTimeOffset.UtcNow,
-            FileCount = manifest.Count,
-            TotalSize = manifest.TotalSize,
-            Pending = null,
-            LastResult = new OperationOutcome
-            {
-                Operation = operation,
-                Status = InstallStatus.Completed,
-                At = DateTimeOffset.UtcNow,
-                Version = version,
-            },
-        }, ct).ConfigureAwait(false);
-
-        await journal.CommitAsync().ConfigureAwait(false);
+        if (version is not null && !manifest.OfficialBytes.IsEmpty &&
+            manifest.Find(GameConfigReader.FileName) is not null)
+            await RequireOfficialTargetConfigAsync(FinalPathFor(root, GameConfigReader.FileName), version, ct)
+                .ConfigureAwait(false);
+        await PublishGameManifestAsync(root, manifest, ct).ConfigureAwait(false);
         DurableFile.TryDeleteDirectory(staging);
     }
 
-    private static async Task AbortAsync(
-        InstallStateStore store,
-        InstallStateDocument baseline,
-        InstallJournal journal,
-        string root,
-        InstallOperation operation,
-        Exception cause)
+    private static async Task PublishGameManifestAsync(string root, GameManifest manifest, CancellationToken ct)
     {
-        var cancelled = cause is OperationCanceledException;
-        var rollbackComplete = false;
+        var bytes = await InstalledManifestBytesAsync(root, manifest, ct).ConfigureAwait(false);
+        if (bytes.IsEmpty) return;
 
-        try
-        {
-            var unwind = await InstallJournal
-                .TryUnwindAsync(root, journal.Records, CancellationToken.None)
-                .ConfigureAwait(false);
-            rollbackComplete = unwind.IsComplete;
-            if (rollbackComplete) await journal.CommitAsync().ConfigureAwait(false);
-        }
-        catch (IOException) {   }
-        catch (UnauthorizedAccessException) { }
-
-        try
-        {
-            await store.SaveAsync(baseline with
-            {
-                Pending = rollbackComplete ? null : baseline.Pending,
-                LastResult = new OperationOutcome
-                {
-                    Operation = operation,
-                    Status = cancelled ? InstallStatus.Cancelled : InstallStatus.Failed,
-                    At = DateTimeOffset.UtcNow,
-                    Version = baseline.Version,
-                    Error = cancelled ? "cancelled" : cause.Message,
-                },
-            }, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        var pending = ResolveOfficialPath(root, "new_game_files");
+        await File.WriteAllBytesAsync(LongPath.Io(pending), bytes, ct).ConfigureAwait(false);
+        await DurableFile.ReplaceAsync(pending, FinalPathFor(root, InstallPaths.InstalledManifestFileName), ct)
+            .ConfigureAwait(false);
     }
 
-    private void Preflight(string staging, string root, long payloadBytes)
+    private static async Task<ReadOnlyMemory<byte>> InstalledManifestBytesAsync(
+        string root, GameManifest manifest, CancellationToken ct)
     {
-        var plan = DiskSpace.Plan(staging, root, payloadBytes);
+        if (!manifest.OfficialBytes.IsEmpty) return manifest.OfficialBytes;
+        if (DurableFile.Exists(InstallPaths.InstalledManifestFile(root)) &&
+            await LoadInstalledManifestAsync(root, ct).ConfigureAwait(false) is null)
+            return default;
+
+        // 独立 SDK 调用也使用官方 game_files 的逐行格式。
+        using var entries = new MemoryStream();
+        foreach (var file in manifest.Files)
+        {
+            JsonSerializer.Serialize(entries, new ManifestEntry
+            {
+                Path = file.Path,
+                Md5 = file.Md5,
+                Size = file.Size,
+            }, GameContentJsonContext.Default.ManifestEntry);
+            entries.WriteByte((byte)'\n');
+        }
+        return ManifestCrypto.Encrypt(entries.GetBuffer().AsSpan(0, (int)entries.Length));
+    }
+
+    private void Preflight(string staging, string root, long payloadBytes, bool includeMargin = true)
+    {
+        var plan = DiskSpace.Plan(staging, root, payloadBytes, includeMargin);
         if (!plan.IsSufficient && _options.EnforceDiskSpace) throw new InsufficientDiskSpaceException(plan);
     }
+
+    internal static long FullInstallPayloadBytes(GameManifest manifest, IReadOnlyList<PackageEntry>? packages, long requestedBytes) =>
+        Math.Max(checked(manifest.TotalSize + (packages?.Sum(static package => package.Size) ?? 0)), requestedBytes);
 
     private static void RequireCleanManifest(GameManifest manifest)
     {
@@ -1832,34 +1342,6 @@ public sealed partial class GameInstaller
             $"The manifest contains {manifest.Rejected.Count} unusable path(s) and will not be installed: {sample}");
     }
 
-    private static void RequireResumableOrClean(
-        string root, InstallStateDocument? state, InstallOperation operation, string? version)
-    {
-        if (state?.Pending is not { } pending) return;
-
-        var sameWork = pending.Operation == operation &&
-                       string.Equals(pending.TargetVersion, version, StringComparison.Ordinal);
-        // 有日志的更新/修复没有事务级续作语义，必须先恢复，否则新日志会覆盖旧备份。
-        if (sameWork && !pending.Journalled) return;
-
-        var (condition, recommended) = pending.Operation switch
-        {
-            InstallOperation.Install => (InstallCondition.InterruptedInstall, RecoveryAction.Discard),
-            InstallOperation.Update => (InstallCondition.InterruptedUpdate, RecoveryAction.RollBack),
-            InstallOperation.Repair => (InstallCondition.InterruptedRepair, RecoveryAction.RollBack),
-            InstallOperation.Uninstall => (InstallCondition.InterruptedUninstall, RecoveryAction.Resume),
-            _ => (InstallCondition.Installed, RecoveryAction.None),
-        };
-
-        throw new InstallRecoveryRequiredException(new InstallInspection
-        {
-            InstallRoot = root,
-            Condition = condition,
-            Recommended = recommended,
-            State = state,
-        });
-    }
-
     private static bool IsEffectivelyEmpty(string root)
     {
         var io = LongPath.Io(root);
@@ -1867,7 +1349,7 @@ public sealed partial class GameInstaller
 
         foreach (var entry in Directory.EnumerateFileSystemEntries(io))
         {
-            if (InstallPaths.IsBookkeeping(Path.GetFileName(entry)) && InstallPaths.HasOnlyOwnedState(entry))
+            if (InstallPaths.IsBookkeeping(Path.GetFileName(entry)) && OfficialStaging.IsPlain(entry, FileAttributes.Directory))
                 continue;
             if (Directory.Exists(entry) && !Directory.EnumerateFileSystemEntries(entry).Any()) continue;
             return false;
@@ -2009,6 +1491,7 @@ public sealed partial class GameInstaller
         GameInstaller owner, IProgress<InstallProgress>? sink, InstallOperation operation, TimeSpan interval)
     {
         private readonly Lock _gate = new();
+        private readonly Lock _publishGate = new();
         private DownloadPhase _phase;
         private long _total;
         private long _value;
@@ -2073,6 +1556,11 @@ public sealed partial class GameInstaller
 
         private void Emit()
         {
+            lock (_publishGate) Publish();
+        }
+
+        private void Publish()
+        {
             InstallProgress snapshot;
             lock (_gate)
             {
@@ -2111,7 +1599,6 @@ public sealed partial class GameInstaller
 
 internal enum InstallFaultPoint
 {
-    PendingWritten,
     DownloadComplete,
     CheckComplete,
     DecompressComplete,

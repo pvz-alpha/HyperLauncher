@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Media;
 using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
@@ -9,13 +10,12 @@ using HyperSDK.Orchestration;
 
 namespace HyperLauncher.ViewModels.Dialogs;
 
-/// <summary>当前游戏设置、完整性检查和渠道切换规划的对话框状态。</summary>
+/// <summary>当前游戏设置和渠道切换规划的对话框状态。</summary>
 public sealed class GameSettingsViewModel : DialogViewModelBase
 {
     private readonly ISettingsService _settings;
     private readonly IGameRegistry _registry;
     private readonly IGameActionService _actions;
-    private readonly LauncherShortcutService _shortcuts;
     private readonly IToastService _toasts;
     private readonly IChannelSwitchService _channels;
     private readonly IDialogPlatform _platform;
@@ -42,19 +42,16 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IGameCatalogService catalog,
         IGameRegistry registry,
         IGameActionService actions,
-        LauncherShortcutService shortcuts,
         IToastService toasts,
         IChannelSwitchService channels,
         IDialogPlatform platform,
         RunningGameGuard runningGame,
-        GameIntegrityFlow integrity,
         string? appCode = null)
         : base(dialogs, localization)
     {
         _settings = settings;
         _registry = registry;
         _actions = actions;
-        _shortcuts = shortcuts;
         _toasts = toasts;
         _channels = channels;
         _platform = platform;
@@ -67,13 +64,17 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         if (game is null && string.Equals(selected?.AppCode, _appCode, StringComparison.Ordinal)) game = selected;
 
         GameName = game?.DisplayName ?? game?.GameName ?? "";
-        SupportsRenderMode = KnownGames.ByIdentifier(_appCode)?.SupportsRenderMode == true;
+        var known = KnownGames.ByIdentifier(_appCode);
+        SupportsRenderMode = known?.SupportsRenderMode == true;
+        SupportsTroubleshooting = known?.SupportsDeepProfiler == true;
+        GameIcon = GameArtwork.Icon(game?.Theme);
+        if (settings.Launcher.DevMode && _appCode.Length > 0)
+            Injection = new InjectionSettingsViewModel(dialogs, localization, settings, platform, _appCode);
         Reload();
 
         ChangeInstallPath = ReactiveCommand.CreateFromTask(ChangeInstallPathAsync);
         OpenInstallFolder = ReactiveCommand.Create(() => _platform.OpenFolder(_installPath ?? ""));
-        Verify = ReactiveCommand.CreateFromTask(() => integrity.StartAsync(_appCode, fromSettings: true));
-        CreateShortcut = ReactiveCommand.CreateFromTask(CreateShortcutAsync);
+        OpenClientLogs = ReactiveCommand.Create(OpenClientLogFolder);
         Uninstall = ReactiveCommand.CreateFromTask(UninstallAsync);
         SwitchChannel = ReactiveCommand.CreateFromTask(SwitchChannelAsync);
         ApplyChannelSwitch = ReactiveCommand.CreateFromTask(ApplyChannelSwitchAsync);
@@ -89,22 +90,26 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             AppHost.GetForDesign<IGameCatalogService>(),
             AppHost.GetForDesign<IGameRegistry>(),
             AppHost.GetForDesign<IGameActionService>(),
-            AppHost.GetForDesign<LauncherShortcutService>(),
             AppHost.GetForDesign<IToastService>(),
             AppHost.GetForDesign<IChannelSwitchService>(),
             NullDialogPlatform.Instance,
-            AppHost.GetForDesign<RunningGameGuard>(),
-            AppHost.GetForDesign<GameIntegrityFlow>())
+            AppHost.GetForDesign<RunningGameGuard>())
     {
     }
 
-    public override string Title => S["mainBtn.gameSettings"];
-
-    public override string? Subtitle => string.IsNullOrEmpty(GameName) ? null : GameName;
+    public override string Title => S["header.settings"];
 
     public string GameName { get; }
 
+    public IImage? GameIcon { get; }
+
+    public InjectionSettingsViewModel? Injection { get; }
+
+    public bool HasDevelopmentSettings => Injection is not null;
+
     public bool SupportsRenderMode { get; }
+
+    public bool SupportsTroubleshooting { get; }
 
     public bool IsInstalled => _installed is not null;
 
@@ -134,7 +139,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> OpenInstallFolder { get; }
 
-    public string LaunchHeader => S["gamesetting.endfield.startup_settings"];
+    public ReactiveCommand<RxVoid, RxVoid> OpenClientLogs { get; }
 
     public string RenderModeLabel => S["gameresource.game_render_mode"];
 
@@ -142,7 +147,28 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public string DirectX11Label => S["gameresource.directx_11"];
 
+    public bool DeepProfiler
+    {
+        get;
+        set
+        {
+            if (!SupportsTroubleshooting || field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            if (!_applying)
+                PersistGame(g => g with
+                {
+                    DeepProfiler = value,
+                    DeepProfilerLaunchCount = value ? 0 : g.DeepProfilerLaunchCount,
+                });
+        }
+    }
+
     public string ArgumentsLabel => S["gamesetting.endfield.startup_command_line"];
+
+    public int LaunchArgumentsLimit => GameLaunchProfile.Default.MaxUserArgumentLength;
+
+    public string LaunchArgumentsCount =>
+        FormattableString.Invariant($"{LaunchArguments?.Length ?? 0}/{LaunchArgumentsLimit}");
 
     public bool UseDirectX11
     {
@@ -175,17 +201,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         {
             if (string.Equals(_launchArguments, value, StringComparison.Ordinal)) return;
             this.RaiseAndSetIfChanged(ref _launchArguments, value);
+            this.RaisePropertyChanged(nameof(LaunchArgumentsCount));
 
             if (!_applying) PersistGame(g => g with { LaunchArguments = value });
         }
     }
-
-    public string MaintenanceHeader => S["gamesetting.advanced_settings"];
-
-    public string VerifyLabel => S["mainBtn.checkGameComplete"];
-
-
-    public string ShortcutLabel => S["mainBtn.adddShortcut"];
 
     public string UninstallLabel => S["gameresource.uninstall_game"];
 
@@ -256,11 +276,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         }
     }
 
-    public ReactiveCommand<RxVoid, RxVoid> Verify { get; }
-
-
-    public ReactiveCommand<RxVoid, RxVoid> CreateShortcut { get; }
-
     public ReactiveCommand<RxVoid, RxVoid> Uninstall { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> SwitchChannel { get; }
@@ -273,8 +288,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     [
         ChangeInstallPath.ThrownExceptions,
         OpenInstallFolder.ThrownExceptions,
-        Verify.ThrownExceptions,
-        CreateShortcut.ThrownExceptions,
+        OpenClientLogs.ThrownExceptions,
         Uninstall.ThrownExceptions,
         SwitchChannel.ThrownExceptions,
         ApplyChannelSwitch.ThrownExceptions,
@@ -282,6 +296,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     protected override void OnActivated(MultipleDisposable disposables)
     {
+        Injection?.Activator.Activate().DisposeWith(disposables);
+
         _registry.Installed
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(_ => Reload())
@@ -321,6 +337,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             InstallPath = game.InstallPath ?? _installed?.InstallPath;
             _installedVersion = game.InstalledVersion ?? _installed?.Version;
             UseDirectX11 = game.RenderMode == RenderMode.DirectX11;
+            DeepProfiler = game.DeepProfiler;
             LaunchArguments = game.LaunchArguments;
 
         }
@@ -340,6 +357,20 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     {
         if (string.IsNullOrEmpty(_appCode)) return;
         _ = _settings.UpdateGameAsync(_appCode, mutate);
+    }
+
+    private void OpenClientLogFolder()
+    {
+        if (!SupportsTroubleshooting || _installed?.InstallPath is not { Length: > 0 } root ||
+            !Directory.Exists(root)) return;
+
+        var folder = Path.Combine(root, "Endfield_Data", "Persistent", "Logs");
+        while (!string.Equals(folder, root, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(folder))
+        {
+            if (Path.GetDirectoryName(folder) is not { } parent) return;
+            folder = parent;
+        }
+        _platform.OpenFolder(folder);
     }
 
     private async Task ChangeInstallPathAsync()
@@ -574,18 +605,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private string ChannelName(GameChannel channel) => channel.DisplayNameKey is { Length: > 0 } key
         ? S[key]
         : Fill("gamesetting.channel.discovered", channel.Channel, channel.SubChannel);
-
-    private async Task CreateShortcutAsync()
-    {
-        var name = string.IsNullOrEmpty(GameName) ? _appCode : GameName;
-        var created = await _shortcuts
-            .CreateAsync(name, _appCode)
-            .ConfigureAwait(true);
-
-        _toasts.Show(
-            created ? Tr("webdata.create_game_shortcut_successful") : Tr("mainBtn.toast.shortcutFailed"),
-            created ? ToastKind.Success : ToastKind.Error);
-    }
 
     private async Task UninstallAsync()
     {

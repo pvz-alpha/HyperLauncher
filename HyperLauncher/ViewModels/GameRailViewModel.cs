@@ -10,6 +10,7 @@ using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
+using HyperSDK.Orchestration;
 
 namespace HyperLauncher.ViewModels;
 
@@ -208,15 +209,20 @@ public sealed class GameTileViewModel(string appCode, GameTheme? theme) : Reacti
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    internal void Update(Game game, InstalledGame? installed, GameCatalogStrings strings)
+    internal bool IsPreDownload { get; private set; }
+
+    internal void Update(Game game, InstalledGame? installed, GameCatalogStrings strings, GameUpdateStatus update)
     {
         DisplayName = FirstNonEmpty(game.DisplayName, game.GameName, game.AppCode);
         Monogram = DisplayName.Length > 0 ? DisplayName[..1] : "?";
 
-        Badge = Classify(game, installed);
-        BadgeLabel = strings.Badge(Badge);
-        ActionLabel = strings.Action(Badge);
-        CanQuickAction = Badge is not (GameBadgeKind.Booked or GameBadgeKind.Queued);
+        Badge = Classify(game, installed, update);
+        IsPreDownload = game.IsPreDownload == true;
+        var phase = Badge == GameBadgeKind.Downloading ? game.DownloadState?.Step : null;
+        var working = phase is { } activePhase and not DownloadPhase.Download ? strings.Working(activePhase) : null;
+        BadgeLabel = working ?? strings.Badge(Badge);
+        ActionLabel = working ?? strings.Action(Badge);
+        CanQuickAction = working is null && Badge is not (GameBadgeKind.Booked or GameBadgeKind.Queued);
         ApplyBadgePaint(Badge);
 
         var progress = game.DownloadState?.Progress;
@@ -257,7 +263,7 @@ public sealed class GameTileViewModel(string appCode, GameTheme? theme) : Reacti
         BadgeStroke = thickness > 0 ? paint : null;
     }
 
-    private static GameBadgeKind Classify(Game game, InstalledGame? installed) => game.State switch
+    private static GameBadgeKind Classify(Game game, InstalledGame? installed, GameUpdateStatus update) => game.State switch
     {
         GameState.Download => GameBadgeKind.Downloading,
         GameState.Queue => GameBadgeKind.Queued,
@@ -265,7 +271,7 @@ public sealed class GameTileViewModel(string appCode, GameTheme? theme) : Reacti
         GameState.Except => GameBadgeKind.Error,
         GameState.Booked or GameState.BookedDownloadable or GameState.BookedDownloadableMark => GameBadgeKind.Booked,
 
-        GameState.Installed when installed is { NeedsRepair: true } => GameBadgeKind.Update,
+        GameState.Installed when installed is { NeedsRepair: true } || update == GameUpdateStatus.UpdateAvailable => GameBadgeKind.Update,
         GameState.Installed => GameBadgeKind.Installed,
         _ => GameBadgeKind.NotInstalled,
     };
@@ -403,6 +409,10 @@ internal static class GameArtwork
 
 public sealed class GameCatalogStrings
 {
+    private readonly string _checking;
+    private readonly string _decompressing;
+    private readonly string _installing;
+
     private GameCatalogStrings(ILocalizationService loc)
     {
         AllGames = loc["allGames"];
@@ -424,6 +434,9 @@ public sealed class GameCatalogStrings
         Pause = loc["download.pause_download"];
         Resume = loc["download.continue_download"];
         Retry = loc["download.retry"];
+        _checking = loc["download.checking_game_complete"];
+        _decompressing = loc["download.decompressing"];
+        _installing = loc["download.installing"];
     }
 
     public string AllGames { get; }
@@ -477,6 +490,13 @@ public sealed class GameCatalogStrings
         GameBadgeKind.Update => Update,
         _ => Download,
     };
+
+    public string Working(DownloadPhase phase) => phase switch
+    {
+        DownloadPhase.Check or DownloadPhase.GameCompleteCheck => _checking,
+        DownloadPhase.Decompress => _decompressing,
+        _ => _installing,
+    };
 }
 
 /// <summary>
@@ -487,7 +507,9 @@ public abstract class GameListViewModel : ViewModelBase
     private readonly IGameSelectionService _selection;
     private readonly ISettingsService _settings;
     private readonly INavigationService _navigation;
-    private readonly IGameActionService _actions;
+    private readonly GameActionService _actions;
+    private readonly IPreDownloadService _preDownload;
+    private readonly GamePrimaryActionFlow _primaryAction;
 
     private IReadOnlyList<Game> _catalogue;
     private IReadOnlyList<InstalledGame> _installed;
@@ -501,7 +523,7 @@ public abstract class GameListViewModel : ViewModelBase
         ISettingsService settings,
         ILocalizationService localization,
         INavigationService navigation,
-        IGameActionService actions)
+        GameActionService actions, IPreDownloadService preDownload, GamePrimaryActionFlow primaryAction)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(registry);
@@ -515,6 +537,8 @@ public abstract class GameListViewModel : ViewModelBase
         _settings = settings;
         _navigation = navigation;
         _actions = actions;
+        _preDownload = preDownload;
+        _primaryAction = primaryAction;
 
         _catalogue = CatalogPadding.Apply(catalog.Current);
         _installed = registry.Current;
@@ -538,6 +562,11 @@ public abstract class GameListViewModel : ViewModelBase
             registry.Installed
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(installed => { _installed = installed; Sync(); })
+                .DisposeWith(disposables);
+
+            actions.Presentation
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(_ => Sync())
                 .DisposeWith(disposables);
 
             settings.LauncherChanged
@@ -607,16 +636,33 @@ public abstract class GameListViewModel : ViewModelBase
     {
         if (!tile.CanQuickAction) return;
 
+        var pause = tile.Badge == GameBadgeKind.Downloading;
+        var preDownload = tile.IsPreDownload;
         await _selection.SelectAsync(tile.AppCode).ConfigureAwait(true);
+        if (_selection.CurrentGame is not { } game || game.AppCode != tile.AppCode) return;
 
-        if (tile.Badge == GameBadgeKind.Downloading)
+        if (pause)
         {
-            await _actions.PauseAsync().ConfigureAwait(true);
+            if (preDownload) await _preDownload.PauseAsync().ConfigureAwait(true);
+            else await _actions.PauseAsync().ConfigureAwait(true);
             return;
         }
 
         _navigation.NavigateTo(AppPage.GameHome);
-        await _actions.InvokeAsync().ConfigureAwait(true);
+        if (preDownload) await _preDownload.InvokeAsync().ConfigureAwait(true);
+        else
+        {
+            // 从目录切到此前未打开的游戏时，等该游戏的更新或暂停状态完成读取后再分派。
+            await _actions.RefreshAsync(game.AppCode).ConfigureAwait(true);
+            await _primaryAction.InvokeAsync(game).ConfigureAwait(true);
+        }
+    }
+
+    protected async Task<RxVoid> RefreshInstalledGamesAsync(CancellationToken cancellationToken)
+    {
+        await Task.WhenAll(_installed.Select(g => _actions.RefreshAsync(g.AppCode, cancellationToken))).ConfigureAwait(true);
+        if (!cancellationToken.IsCancellationRequested) Sync();
+        return RxVoid.Default;
     }
 
     private async Task PersistOrderAsync()
@@ -649,7 +695,7 @@ public abstract class GameListViewModel : ViewModelBase
                 Games.Move(current, target);
             }
 
-            Games[target].Update(game, FindInstalled(game.AppCode), _strings);
+            Games[target].Update(game, FindInstalled(game.AppCode), _strings, _actions.GetUpdateStatus(game.AppCode));
         }
 
         while (Games.Count > ordered.Count) Games.RemoveAt(Games.Count - 1);
@@ -784,8 +830,8 @@ public sealed class GameRailViewModel : GameListViewModel
         ISettingsService settings,
         ILocalizationService localization,
         INavigationService navigation,
-        IGameActionService actions)
-        : base(catalog, registry, selection, settings, localization, navigation, actions)
+        GameActionService actions, IPreDownloadService preDownload, GamePrimaryActionFlow primaryAction)
+        : base(catalog, registry, selection, settings, localization, navigation, actions, preDownload, primaryAction)
     {
         _navigation = navigation;
 

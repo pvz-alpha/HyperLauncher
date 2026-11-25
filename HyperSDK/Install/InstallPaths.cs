@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Frozen;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace HyperSDK.Install;
@@ -8,18 +9,6 @@ public static class InstallPaths
 {
 
     public const string LauncherTemporaryDirectoryName = "launcher_tmp";
-
-    public const string StateDirectoryName = "HyperLauncher";
-
-    public const string StateFileName = "install.state";
-
-    public const string LockFileName = "install.lock";
-
-    public const string JournalFileName = "install.journal";
-
-    public const string RollbackDirectoryName = "rollback";
-
-    public const string StagingDirectoryName = "staging";
 
     public const string PayloadDirectoryName = "payload";
 
@@ -32,26 +21,15 @@ public static class InstallPaths
     internal static string TemporaryDirectory(string installRoot) =>
         Path.Combine(LongPath.Full(installRoot), LauncherTemporaryDirectoryName);
 
-    public static string StateDirectory(string installRoot) =>
-        Path.Combine(TemporaryDirectory(installRoot), StateDirectoryName);
-
-    public static string StateFile(string installRoot) =>
-        Path.Combine(StateDirectory(installRoot), StateFileName);
-
-    public static string LockFile(string installRoot) =>
-        Path.Combine(StateDirectory(installRoot), LockFileName);
-
-    public static string JournalFile(string installRoot) =>
-        Path.Combine(StateDirectory(installRoot), JournalFileName);
-
-    public static string RollbackDirectory(string installRoot) =>
-        Path.Combine(StateDirectory(installRoot), RollbackDirectoryName);
+    internal static string RootKey(string installRoot) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            Path.TrimEndingDirectorySeparator(LongPath.Full(installRoot)).ToUpperInvariant())));
 
     public static string InstalledManifestFile(string installRoot) =>
         Path.Combine(LongPath.Full(installRoot), InstalledManifestFileName);
 
     public static string DefaultStagingRoot(string installRoot) =>
-        Path.Combine(StateDirectory(installRoot), StagingDirectoryName);
+        Path.Combine(Path.GetTempPath(), "HyperLauncher", "transfer", RootKey(installRoot));
 
     public static string PayloadDirectory(string stagingRoot) =>
         Path.Combine(LongPath.Full(stagingRoot), PayloadDirectoryName);
@@ -65,18 +43,6 @@ public static class InstallPaths
     public static bool IsBookkeeping(string relativePath) =>
         relativePath.StartsWith(LauncherTemporaryDirectoryName + '/', StringComparison.OrdinalIgnoreCase) ||
         relativePath.Equals(LauncherTemporaryDirectoryName, StringComparison.OrdinalIgnoreCase);
-
-    internal static bool HasOnlyOwnedState(string temporaryDirectory)
-    {
-        if (!OfficialStaging.IsPlain(temporaryDirectory, FileAttributes.Directory)) return false;
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(LongPath.Io(temporaryDirectory))
-                .All(static path => string.Equals(Path.GetFileName(path), StateDirectoryName, StringComparison.OrdinalIgnoreCase));
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
 
     internal static void PruneTemporaryDirectory(string root) =>
         DurableFile.PruneEmptyDirectories(TemporaryDirectory(root), root);

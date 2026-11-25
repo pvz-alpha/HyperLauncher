@@ -61,7 +61,7 @@
                   Command="{Binding OpenAdvisory}">
             <TextBlock Text="{Binding AdvisoryLinkText}"
                        TextWrapping="Wrap"
-                       Foreground="{DynamicResource HlAccentBrush}" />
+                       TextDecorations="Underline" />
           </Button>
           <TextBlock Classes="dialog-hint" Text="{Binding AdvisoryTrailer}" />
         </StackPanel>

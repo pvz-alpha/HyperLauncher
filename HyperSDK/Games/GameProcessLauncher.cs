@@ -119,6 +119,9 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             };
         }
 
+        var deepProfiler = settings.DeepProfiler &&
+            KnownGames.ByIdentifier(game.AppCode)?.SupportsDeepProfiler == true &&
+            !string.IsNullOrWhiteSpace(_profile.DeepProfilerSwitch);
         var commandLine = GameCommandLineBuilder.Build(new GameLaunchRequest
         {
             ExecutablePath = executable,
@@ -126,6 +129,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             SubChannel = detectedSubChannel ?? _bootstrap.SubChannel,
             AppCode = appCode,
             RenderMode = settings.RenderMode,
+            DeepProfiler = deepProfiler,
             UserArguments = settings.LaunchArguments,
             Profile = _profile,
         });
@@ -133,8 +137,19 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var workingDirectory = Path.GetDirectoryName(executable) ?? game.InstallPath;
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await Start(game.AppCode, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
+        var result = await Start(game.AppCode, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
             .ConfigureAwait(false);
+        if (deepProfiler && result.Started)
+        {
+            // 官方达到十次成功启动后关闭排查，启动失败不计数。
+            await _settings.UpdateGameAsync(game.AppCode, current => current switch
+            {
+                { DeepProfiler: false } => current,
+                { DeepProfilerLaunchCount: >= 9 } => current with { DeepProfiler = false, DeepProfilerLaunchCount = 10 },
+                _ => current with { DeepProfilerLaunchCount = current.DeepProfilerLaunchCount + 1 },
+            }).ConfigureAwait(false);
+        }
+        return result;
     }
 
     public async Task ReattachAsync(CancellationToken cancellationToken = default)

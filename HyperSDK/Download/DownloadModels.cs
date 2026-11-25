@@ -16,7 +16,7 @@ public sealed record DownloadItem
 
     public string? Md5 { get; init; }
 
-    internal string? OfficialPartialPath { get; init; }
+    internal bool UseDestinationAsPartial { get; init; }
 
     public static DownloadItem FromManifest(ManifestEntry entry, Uri baseUri)
     {

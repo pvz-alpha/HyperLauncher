@@ -64,9 +64,7 @@ public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewMode
 
     public virtual string? Subtitle => null;
 
-    public virtual bool AllowLightDismiss => true;
-
-    public virtual bool AllowOutsideClickDismiss => AllowLightDismiss;
+    public virtual bool CanCloseWithEscape => true;
 
     public virtual bool ShowClose => true;
 

@@ -279,6 +279,7 @@
   "gamepath.game_resources_selected_folder_don_t_match": "所選目錄下的遊戲資源與目前啟動器不屬於同一管道，您可以重新下載對應管道的啟動器後再進行關聯。",
   "gamepath.installation_path_too_long_reselect": "（安裝路徑過長，請重新選擇）",
   "gamepath.ok": "確定",
+  "gamepath.path_not_writable": "目前使用者無法寫入此位置，請選擇可寫入的安裝目錄。",
   "gamepath.prompt": "系統提示",
   "gamepath.required_space_free_space": "所需空間：%1，剩餘空間：%2 ",
   "gamepath.select_installation_path": "選擇遊戲安裝路徑",

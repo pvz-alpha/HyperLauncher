@@ -11,7 +11,6 @@ using HyperLauncher.Composition;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
-using HyperSDK.Models;
 
 namespace HyperLauncher.Controls;
 
@@ -75,28 +74,23 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
 
     private readonly IToastService _toasts;
     private readonly ISettingsService _settings;
-    private readonly IGameSelectionService? _selection;
 
     private bool _reduceMotion;
-    private GameTheme? _theme;
 
     public ToastHostViewModel()
-        : this(Resolve<IToastService>(), Resolve<ISettingsService>(), Resolve<IGameSelectionService>())
+        : this(Resolve<IToastService>(), Resolve<ISettingsService>())
     {
     }
 
     public ToastHostViewModel(
         IToastService toasts,
-        ISettingsService settings,
-        IGameSelectionService? selection = null)
+        ISettingsService settings)
     {
         ArgumentNullException.ThrowIfNull(toasts);
         ArgumentNullException.ThrowIfNull(settings);
 
         _toasts = toasts;
         _settings = settings;
-        _selection = selection;
-        _theme = _selection?.CurrentGame?.Theme;
         _reduceMotion = Motion.IsReduced(settings.Launcher.ReduceMotion);
 
         this.WhenActivated(disposables =>
@@ -112,15 +106,6 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(v => ReduceMotion = Motion.IsReduced(v))
                 .DisposeWith(disposables);
-
-            _selection?.Current
-                    .ObserveOn(AvaloniaScheduler.Instance)
-                    .Subscribe(game =>
-                    {
-                        _theme = game?.Theme;
-                        foreach (var entry in Toasts) entry.SetTheme(_theme);
-                    })
-                    .DisposeWith(disposables);
 
             new ActionDisposable(Clear).DisposeWith(disposables);
         });
@@ -155,7 +140,7 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
 
         while (Toasts.Count >= MaxVisible) Remove(Toasts[0]);
 
-        Toasts.Add(new ToastEntry(toast, Remove, ReduceMotion, _theme));
+        Toasts.Add(new ToastEntry(toast, Remove, ReduceMotion));
     }
 
     public void Show(string message, ToastKind kind = ToastKind.Info, TimeSpan? duration = null) =>
@@ -196,8 +181,7 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
     public ToastEntry(
         Toast toast,
         Action<ToastEntry> remove,
-        bool reduceMotion,
-        GameTheme? theme = null)
+        bool reduceMotion)
     {
         ArgumentNullException.ThrowIfNull(toast);
         ArgumentNullException.ThrowIfNull(remove);
@@ -206,7 +190,6 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
         Message = toast.Message;
         Kind = toast.Kind;
         ReduceMotion = reduceMotion;
-        _theme = theme;
 
         _lifetime = toast.Lifetime > TimeSpan.Zero ? toast.Lifetime : TimeSpan.FromSeconds(3);
         _remaining = _lifetime;
@@ -223,10 +206,7 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
 
     public ToastKind Kind { get; }
 
-    private GameTheme? _theme;
-
-    /// <summary>按当前游戏主题解析通知强调色；切换游戏时由宿主刷新。</summary>
-    public IBrush? AccentBrush => ToastVisuals.GetAccentBrush(Kind, _theme);
+    public IBrush? AccentBrush => ToastVisuals.GetAccentBrush(Kind);
 
     public bool ReduceMotion { get; }
 
@@ -277,13 +257,6 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
         RaiseRemaining();
     }
 
-    internal void SetTheme(GameTheme? theme)
-    {
-        if (_theme == theme) return;
-        _theme = theme;
-        this.RaisePropertyChanged(nameof(AccentBrush));
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -317,17 +290,11 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
 
 public static class ToastVisuals
 {
-    public static IBrush? GetAccentBrush(ToastKind kind, GameTheme? theme)
+    public static IBrush? GetAccentBrush(ToastKind kind)
     {
         var key = kind switch
         {
-            ToastKind.Success => theme switch
-            {
-                GameTheme.Endfield or GameTheme.Theme3 => "HlAccentEndfieldBrush",
-                GameTheme.Arknights => "HlAccentArknightsBrush",
-                GameTheme.Popucom => "HlAccentPopucomBrush",
-                _ => "HlAccentBrush",
-            },
+            ToastKind.Success => "HlSuccessBrush",
             ToastKind.Warning => "HlWarningBrush",
             ToastKind.Error => "HlErrorBrush",
             _ => "HlTextSecondaryBrush",

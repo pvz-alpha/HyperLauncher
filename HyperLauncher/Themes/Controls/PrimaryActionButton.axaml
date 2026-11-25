@@ -48,7 +48,8 @@
 
               <Grid ColumnDefinitions="Auto,Auto" Background="Transparent">
                 <!-- 命令禁用按钮时，外层仍可接收悬停并显示对应光标。 -->
-                <Border x:Name="PART_PillSurface" Grid.Column="0" Background="Transparent">
+                <Border x:Name="PART_PillSurface" Grid.Column="0" Background="Transparent"
+                        ToolTip.Tip="{TemplateBinding ActionTooltip}" ToolTip.Placement="Top">
                   <ctl:ActionPillButton x:Name="PART_Pill"
                                         Classes.surface-hovered="{Binding #PART_PillSurface.IsPointerOver}"
                                         MinWidth="{TemplateBinding PillMinWidth}"
@@ -426,7 +427,7 @@
       <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
       <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
       <Setter Property="Padding" Value="{DynamicResource HlPopoverPadding}" />
-      <Setter Property="MinWidth" Value="{DynamicResource HlPopoverMinWidth}" />
+      <Setter Property="MinWidth" Value="{DynamicResource HlMainButtonDefaultWidth}" />
       <Setter Property="FontFamily" Value="{DynamicResource HlFontFamily}" />
       <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
       <Setter Property="Template">

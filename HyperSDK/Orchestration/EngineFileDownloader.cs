@@ -154,12 +154,16 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
                     Size = request.ExpectedSize > 0 ? request.ExpectedSize : 0,
                     IsSizeKnown = request.ExpectedSize >= 0,
                     Md5 = request.ExpectedMd5,
-                    OfficialPartialPath = request.AllowResume ? request.OfficialPartialPath : null,
+                    UseDestinationAsPartial = request.UseDestinationAsPartial,
                 },
             ],
         };
 
-        if (!request.AllowResume) ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
+        if (!request.AllowResume)
+        {
+            if (request.UseDestinationAsPartial) File.Delete(LongPath.Io(destination));
+            else ResumeStore.DeletePartialArtefacts(destination, deletePayload: true);
+        }
 
         var engine = new DownloadEngine(_http, options, _transferBudget);
 
@@ -170,7 +174,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
             ApplyPendingStop(engine);
 
             var result = await engine
-                .RunAsync(session, new ByteDeltaAdapter(bytesDelta), ct)
+                .RunAsync(session, new ByteDeltaAdapter(bytesDelta, request.UseDestinationAsPartial), ct)
                 .ConfigureAwait(false);
 
             switch (result.Outcome)
@@ -204,7 +208,7 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
             };
         }
 
-        var md5 = options.VerifyAfterDownload && options.ExistingFilePolicy == ExistingFilePolicy.SizeAndHash
+        var md5 = request.UseDestinationAsPartial || options.VerifyAfterDownload && options.ExistingFilePolicy == ExistingFilePolicy.SizeAndHash
             ? request.ExpectedMd5 : null;
         return new DownloadedFile(destination, size, md5);
     }
@@ -281,10 +285,10 @@ public sealed class EngineFileDownloader : IFileDownloader, IFileSizeProbe, IDis
         }
     }
 
-    private sealed class ByteDeltaAdapter(IProgress<long>? sink) : IProgress<DownloadState>
+    private sealed class ByteDeltaAdapter(IProgress<long>? sink, bool includeResumeOffset) : IProgress<DownloadState>
     {
         private readonly Lock _gate = new();
-        private long _last = -1;
+        private long _last = includeResumeOffset ? 0 : -1;
 
         public void Report(DownloadState value)
         {

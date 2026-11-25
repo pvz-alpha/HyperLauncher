@@ -8,6 +8,7 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Models;
+using HyperSDK.Orchestration;
 using CacheMode = HyperSDK.Api.CacheMode;
 
 namespace HyperLauncher.ViewModels;
@@ -43,10 +44,12 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
         ISettingsService settings,
         ILocalizationService localization,
         INavigationService navigation,
-        IGameActionService actions,
+        GameActionService actions,
+        IPreDownloadService preDownload,
         IContentService content,
-        MediaFileCache mediaCache)
-        : base(catalog, registry, selection, settings, localization, navigation, actions)
+        MediaFileCache mediaCache,
+        GamePrimaryActionFlow primaryAction)
+        : base(catalog, registry, selection, settings, localization, navigation, actions, preDownload, primaryAction)
     {
         _navigation = navigation;
         _selection = selection;
@@ -86,6 +89,15 @@ public sealed class AllGamesViewModel : GameListViewModel, IDisposable
                     _remoteCovers = covers;
                     ApplyCovers();
                 }, static ex => Trace.WriteLine($"[all-games] covers: {ex.GetType().Name}"))
+                .DisposeWith(disposables);
+
+            navigation.Current
+                .DistinctUntilChanged()
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Select(page => page == AppPage.AllGames
+                    ? Signal.FromAsync(RefreshInstalledGamesAsync) : Signal.Empty<RxVoid>())
+                .SwitchTo()
+                .Subscribe(_ => { }, static ex => Trace.WriteLine($"[all-games] game status: {ex.GetType().Name}"))
                 .DisposeWith(disposables);
 
             navigation.Current

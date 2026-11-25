@@ -181,7 +181,7 @@ public static class ByteScale
 {
     private static readonly string[] Units = ["B", "KB", "MB", "GB", "TB", "PB"];
 
-    public static string Format(double bytes, CultureInfo? culture = null)
+    public static string Format(double bytes, CultureInfo? culture = null, string scaledFormat = "0.0")
     {
         culture ??= CultureInfo.CurrentCulture;
 
@@ -197,6 +197,6 @@ public static class ByteScale
 
         return index == 0
             ? Math.Floor(scaled).ToString("N0", culture) + " B"
-            : scaled.ToString("0.0", culture) + " " + Units[index];
+            : scaled.ToString(scaledFormat, culture) + " " + Units[index];
     }
 }

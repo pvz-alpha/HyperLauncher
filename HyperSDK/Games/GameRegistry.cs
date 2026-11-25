@@ -292,7 +292,6 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         var appCode = ResolveAppCode(detected);
         if (string.IsNullOrWhiteSpace(appCode)) return null;
 
-        var state = detected.State;
         var recorded = _settings.GetGame(appCode);
 
         return new GameInstallation
@@ -306,9 +305,8 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
             ExecutablePath = detected.ExecutablePath,
             SizeOnDisk = _measured.TryGetValue(detected.InstallPath, out var measured)
                 ? measured
-                : detected.RecordedSize ?? 0,
-            InstalledAt = state?.InstalledAt ?? CreationTimeOf(detected.InstallPath),
-            NeedsRepair = state is not null && (state.WasInterrupted || !state.IsInstalled),
+                : 0,
+            InstalledAt = CreationTimeOf(detected.InstallPath),
             Channel = detected.Config?.Channel,
             SubChannel = detected.Config?.SubChannel,
             ChannelId = detected.ChannelId,
@@ -350,7 +348,6 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
                  [
                      detected.AppCode,
                      detected.Config?.AppCode,
-                     detected.State?.AppCode,
                      detected.ProductName,
                  ])
         {

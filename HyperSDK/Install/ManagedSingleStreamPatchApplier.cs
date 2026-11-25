@@ -22,7 +22,11 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
 
         if (!CanApply(descriptor)) return PatchResult.Rejected("the patch is not an HDIFFSF20 stream");
 
-        var temporary = LongPath.Full(outputPath) + ".patching-" + Guid.NewGuid().ToString("N");
+        var destination = LongPath.Full(outputPath);
+        var temporary = descriptor.WriteToPatchDirectory ? destination :
+            destination + ".patching-" + Guid.CreateVersion7().ToString("N");
+        var wroteOutput = false;
+        var applied = false;
         DurableFile.EnsureDirectory(Path.GetDirectoryName(temporary));
 
         try
@@ -43,15 +47,17 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
                 return PatchResult.Rejected("the HDIFFSF20 step buffer is outside the supported limit");
 
             await using (var output = new FileStream(
-                             LongPath.Io(temporary), FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                             LongPath.Io(temporary), descriptor.WriteToPatchDirectory ? FileMode.Create : FileMode.CreateNew,
+                             FileAccess.Write, FileShare.None,
                              DurableFile.CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                wroteOutput = true;
                 await ApplyBodyAsync(patch, old, output, header, bytesDelta, ct).ConfigureAwait(false);
-                await output.FlushAsync(ct).ConfigureAwait(false);
-                output.Flush(flushToDisk: true);
             }
 
-            File.Move(LongPath.Io(temporary), LongPath.Io(outputPath), overwrite: true);
+            if (!descriptor.WriteToPatchDirectory)
+                File.Move(LongPath.Io(temporary), LongPath.Io(destination), overwrite: true);
+            applied = true;
             return PatchResult.Success;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -64,7 +70,7 @@ public sealed class ManagedSingleStreamPatchApplier : IPatchApplier
         }
         finally
         {
-            DurableFile.TryDelete(temporary);
+            if (wroteOutput && !applied) DurableFile.TryDelete(temporary);
         }
     }
 

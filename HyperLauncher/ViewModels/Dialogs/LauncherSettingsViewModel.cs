@@ -83,8 +83,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public override string Title => S["header.settings"];
 
-    public override bool AllowOutsideClickDismiss => false;
-
     public AboutViewModel About { get; }
 
     public string LanguageLabel => S["settings.common.launguage_setting"];

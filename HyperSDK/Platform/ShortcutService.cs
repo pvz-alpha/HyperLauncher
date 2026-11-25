@@ -12,6 +12,7 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
     private const string LinkExtension = ".lnk";
 
     private readonly ITelemetry? _telemetry = telemetry;
+    private readonly Lock _writeGate = new();
 
     public async Task<bool> CreateDesktopShortcutAsync(
         string name,
@@ -24,17 +25,25 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
         {
             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(targetPath)) return false;
 
-            var linkPath = BuildLinkPath(UserDesktop, name);
-            if (linkPath is null) return false;
+            var desktop = UserDesktop;
+            var fileName = SanitiseFileName(name);
+            if (desktop is null || fileName.Length == 0) return false;
 
             var target = Path.GetFullPath(targetPath);
             var workingDirectory = SafeDirectoryName(target);
+            var commonDesktop = CommonDesktop;
 
-            var created = await StaComThread
-                .RunAsync(() => WriteAndVerify(linkPath, target, arguments, iconPath, workingDirectory, name), cancellationToken)
+            var linkPath = await StaComThread.RunAsync(() =>
+            {
+                lock (_writeGate)
+                {
+                    var path = FindLinkPath(desktop, commonDesktop, fileName, target, arguments);
+                    return WriteAndVerify(path, target, arguments, iconPath, workingDirectory, name) ? path : null;
+                }
+            }, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (created)
+            if (linkPath is not null)
             {
                 NotifyShell(linkPath);
                 _telemetry?.Event(TelemetryEvents.AddDesktopShortcutClick, new Dictionary<string, string>(StringComparer.Ordinal)
@@ -48,7 +57,7 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
                 _telemetry?.Log(TelemetryLevel.Warning, $"Desktop shortcut '{name}' was not created.");
             }
 
-            return created;
+            return linkPath is not null;
         }
         catch (OperationCanceledException)
         {
@@ -58,6 +67,24 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
         {
             _telemetry?.Log(TelemetryLevel.Error, "Desktop shortcut creation failed.", ex);
             return false;
+        }
+    }
+
+    private static string FindLinkPath(string desktop, string? commonDesktop, string fileName, string target, string? arguments)
+    {
+        // 同名的官方快捷方式可能来自用户桌面或公共桌面。只更新本启动器创建的入口。
+        for (var number = 1; ; number++)
+        {
+            var name = number == 1 ? fileName + LinkExtension : FormattableString.Invariant($"{fileName} ({number}){LinkExtension}");
+            var path = Path.Combine(desktop, name);
+            if (Path.Exists(path))
+            {
+                if (ReadShortcut(path) is { } link && LinkMatches(link.Target, link.Arguments, target, arguments))
+                    return path;
+                continue;
+            }
+
+            if (commonDesktop is null || !Path.Exists(Path.Combine(commonDesktop, name))) return path;
         }
     }
 
@@ -128,11 +155,14 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
     {
         if (!Write(linkPath, target, arguments, iconPath, workingDirectory, description)) return false;
 
-        var readBack = ReadShortcut(linkPath);
-        return readBack is { } link
-               && string.Equals(link.Target, target, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(link.Arguments, arguments ?? "", StringComparison.Ordinal);
+        var (icon, index) = SplitIconLocation(iconPath);
+        return ReadShortcut(linkPath) is { } link && LinkMatches(link.Target, link.Arguments, target, arguments)
+            && (icon is null || (string.Equals(link.Icon, icon, StringComparison.OrdinalIgnoreCase) && link.IconIndex == index));
     }
+
+    private static bool LinkMatches(string storedTarget, string storedArguments, string target, string? arguments) =>
+        string.Equals(storedTarget, target, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(storedArguments, arguments ?? "", StringComparison.Ordinal);
 
     private static bool Write(
         string linkPath,
@@ -180,7 +210,7 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
 
     private static string? ReadTarget(string linkPath) => ReadShortcut(linkPath)?.Target;
 
-    private static unsafe (string Target, string Arguments)? ReadShortcut(string linkPath)
+    private static unsafe (string Target, string Arguments, string Icon, int IconIndex)? ReadShortcut(string linkPath)
     {
         var hr = ShellLinkNative.TryCreateShellLink(out var instance);
         if (hr < 0 || instance is null) return null;
@@ -203,7 +233,10 @@ public sealed class ShortcutService(ITelemetry? telemetry = null) : IShortcutSer
             var arguments = stackalloc char[maxArguments];
             arguments[0] = '\0';
             link.GetArguments(arguments, maxArguments);
-            return (target, new string(arguments));
+            buffer[0] = '\0';
+            var iconIndex = 0;
+            link.GetIconLocation(buffer, ShellLinkNative.MaxPath, &iconIndex);
+            return (target, new string(arguments), new string(buffer), iconIndex);
         }
         catch (COMException)
         {

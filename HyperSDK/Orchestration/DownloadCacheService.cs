@@ -39,17 +39,11 @@ public sealed class DownloadCacheService : IDownloadCacheService
         }
     }
 
-    public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
-        MeasureAsync(null, cancellationToken);
-
-    public Task<long> MeasureGameAsync(string appCode, CancellationToken cancellationToken = default) =>
-        MeasureAsync(appCode, cancellationToken);
-
-    private async Task<long> MeasureAsync(string? appCode, CancellationToken cancellationToken)
+    public async Task<long> MeasureAsync(CancellationToken cancellationToken = default)
     {
         long total = 0;
 
-        foreach (var directory in Roots(appCode).SelectMany(InstallLocations.StagedDirectories))
+        foreach (var directory in StagedDirectories())
         {
             cancellationToken.ThrowIfCancellationRequested();
             total += await DirectorySize.MeasureAsync(directory, cancellationToken).ConfigureAwait(false);
@@ -58,16 +52,18 @@ public sealed class DownloadCacheService : IDownloadCacheService
         return total;
     }
 
-    public Task<long> ClearAsync(CancellationToken cancellationToken = default) =>
-        ClearAsync(null, cancellationToken);
+    public async Task<long> ClearAsync(CancellationToken cancellationToken = default) =>
+        (await ClearAsync(null, cancellationToken).ConfigureAwait(false)).FreedBytes;
 
-    public Task<long> ClearGameAsync(string appCode, CancellationToken cancellationToken = default) =>
-        ClearAsync(appCode, cancellationToken);
+    public async Task<bool> ClearGameAsync(string appCode, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        return (await ClearAsync(appCode, cancellationToken).ConfigureAwait(false)).Completed;
+    }
 
-    private async Task<long> ClearAsync(string? appCode, CancellationToken cancellationToken)
+    private async Task<(long FreedBytes, bool Completed)> ClearAsync(string? appCode, CancellationToken cancellationToken)
     {
         bool HasWork() => _owners.Any(owner => appCode is null ? owner.IsBusy : owner.IsBusyFor(appCode));
-        if (HasWork()) return 0;
 
         foreach (var owner in _owners)
         {
@@ -75,27 +71,38 @@ public sealed class DownloadCacheService : IDownloadCacheService
         }
 
         long freed = 0;
+        var completed = true;
 
         foreach (var root in Roots(appCode))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (HasWork()) break;
+            if (HasWork())
+            {
+                completed = false;
+                break;
+            }
 
             var directories = InstallLocations.StagedDirectories(root);
-            if (!directories.Any(DurableFile.DirectoryExists)) continue;
+            var officialIds = OfficialStaging.CacheIds(root).ToArray();
+            if (!directories.Any(DurableFile.DirectoryExists) && officialIds.Length == 0) continue;
 
-            var store = new InstallStateStore(root);
-            using var installLock = store.TryAcquireLock();
-            if (installLock is null) continue;
-            var state = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
-            // 未完成事务可能仍需要暂存文件及备份才能回滚。
-            if (state?.Pending is not null || state is null && DurableFile.Exists(store.StateFile)) continue;
-
+            using var installLock = InstallLock.TryAcquire(root);
+            if (installLock is null)
+            {
+                completed = false;
+                continue;
+            }
             foreach (var directory in directories)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var size = await DirectorySize.MeasureAsync(directory, cancellationToken).ConfigureAwait(false);
+                var size = appCode is null ? await DirectorySize.MeasureAsync(directory, cancellationToken)
+                    .ConfigureAwait(false) : 0;
                 if (DurableFile.TryDeleteDirectory(directory)) freed += size;
+                else if (DurableFile.DirectoryExists(directory)) completed = false;
+            }
+            foreach (var id in officialIds)
+            {
+                if (!new OfficialUpdateState(root, id).Clear()) completed = false;
             }
         }
 
@@ -104,7 +111,7 @@ public sealed class DownloadCacheService : IDownloadCacheService
             await owner.RefreshAsync(appCode, cancellationToken).ConfigureAwait(false);
         }
 
-        return freed;
+        return (freed, completed);
     }
 
     public IReadOnlyList<string> StagedDirectories() => [.. Roots(null).SelectMany(InstallLocations.StagedDirectories)];

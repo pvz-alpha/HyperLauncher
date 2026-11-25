@@ -151,7 +151,6 @@
   <x:Double x:Key="HlGameTileOuterSize">59</x:Double>
   <x:Double x:Key="HlAllGamesCardSize">162</x:Double>
   <x:Double x:Key="HlModalWidth">470</x:Double>
-  <x:Double x:Key="HlPopoverMinWidth">120</x:Double>
   <x:Double x:Key="HlMediaPopoverWidth">180</x:Double>
 
 </ResourceDictionary>

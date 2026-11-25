@@ -201,11 +201,8 @@ public sealed class IntegrityService : IIntegrityService
     private async Task<GameManifest> LoadManifestAsync(
         string appCode, string root, string? installedVersion, CancellationToken ct)
     {
-        var recorded = await new InstallStateStore(root).LoadAsync(ct).ConfigureAwait(false);
-        if (recorded?.Pending is not null)
-            throw new InstallException("The previous install operation must be recovered before verifying game files.");
-
-        var versionToCheck = installedVersion ?? recorded?.Version;
+        var versionToCheck = installedVersion ??
+            (await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false))?.Version;
         var version = await _content.GetLatestAsync(appCode, ct).ConfigureAwait(false);
         var remote = version is not null && version.Version == versionToCheck
             ? await _content.GetManifestAsync(version, ct).ConfigureAwait(false)

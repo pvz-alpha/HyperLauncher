@@ -3,9 +3,7 @@ using System.Globalization;
 using Avalonia.Media;
 using HyperLauncher.Controls;
 using HyperLauncher.Services;
-using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
-using HyperSDK.Games;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 
@@ -103,13 +101,12 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
     private readonly IPreDownloadService _preDownload;
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
-    private readonly ISettingsService _settings;
     private readonly IDownloadCacheService _cache;
-    private readonly RunningGameGuard _runningGame;
     private readonly LauncherShortcutService _shortcuts;
     private readonly IDialogService _dialogs;
     private readonly IToastService _toasts;
     private readonly IChannelSwitchService _channels;
+    private readonly GamePrimaryActionFlow _primaryAction;
 
     private readonly StateSignal<MainButtonState> _stateChanges = new(MainButtonState.DownloadGame);
     private readonly StateSignal<PreDownloadState> _preDownloadStateChanges = new(PreDownloadState.None);
@@ -129,26 +126,24 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         IPreDownloadService preDownload,
         IGameSelectionService selection,
         ILocalizationService localization,
-        ISettingsService settings,
         IDownloadCacheService cache,
         LauncherShortcutService shortcuts,
         IDialogService dialogs,
         IToastService toasts,
         IChannelSwitchService channels,
-        RunningGameGuard runningGame,
-        GameIntegrityFlow integrity)
+        GameIntegrityFlow integrity,
+        GamePrimaryActionFlow primaryAction)
     {
         _action = action;
         _preDownload = preDownload;
         _selection = selection;
         _localization = localization;
-        _settings = settings;
         _cache = cache;
-        _runningGame = runningGame;
         _shortcuts = shortcuts;
         _dialogs = dialogs;
         _toasts = toasts;
         _channels = channels;
+        _primaryAction = primaryAction;
 
         _game = selection.CurrentGame;
 
@@ -168,32 +163,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             states.Select(static s => s is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload or
                 MainButtonState.QueuingDownload));
 
-        Cancel = ReactiveCommand.CreateFromTask(
-            CancelCurrentAsync,
-            states.Select(CanCancelCurrent));
-
-        Retry = ReactiveCommand.CreateFromTask(
-            () => _action.InvokeAsync(),
-            states.Select(static s => s == MainButtonState.DownloadExcept));
+        Cancel = ReactiveCommand.CreateFromTask(() => _channels.CancelAsync(CurrentAppCode));
 
         ClearDownloadCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
 
         OpenGameSettings = ReactiveCommand.Create(() =>
             _dialogs.Show(AppDialog.GameSettings, CurrentAppCode));
 
-        OpenInjectionSettings = ReactiveCommand.Create(() =>
-            _dialogs.Show(AppDialog.InjectionSettings, CurrentAppCode));
-
         CheckGameComplete = ReactiveCommand.CreateFromTask(
             () => integrity.StartAsync(CurrentAppCode));
 
-        AddDesktopShortcut = ReactiveCommand.CreateFromTask(
-            CreateShortcutAsync,
-            states.Select(ActionPolicy.IsInstalled));
-
-        ToggleRenderMode = ReactiveCommand.CreateFromTask(
-            ToggleRenderModeAsync,
-            states.Select(ActionPolicy.IsInstalledAndIdle));
+        AddDesktopShortcut = ReactiveCommand.CreateFromTask(CreateShortcutAsync);
 
         PreDownload = ReactiveCommand.CreateFromTask(
             () => _preDownload.InvokeAsync(),
@@ -267,23 +247,15 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 })
                 .DisposeWith(disposables);
 
-            _settings.GameChanged
-                .Where(s => s.AppCode == CurrentAppCode)
-                .ObserveOn(AvaloniaScheduler.Instance)
-                .Subscribe(_ => Refresh())
-                .DisposeWith(disposables);
-
             Signal.Merge(
                     Primary.ThrownExceptions,
                     Pause.ThrownExceptions,
                     Resume.ThrownExceptions,
                     Cancel.ThrownExceptions,
-                    Retry.ThrownExceptions,
                     ClearDownloadCache.ThrownExceptions,
                     OpenGameSettings.ThrownExceptions,
                     CheckGameComplete.ThrownExceptions,
                     AddDesktopShortcut.ThrownExceptions,
-                    ToggleRenderMode.ThrownExceptions,
                     PreDownload.ThrownExceptions)
                 .Subscribe(static ex => Trace.WriteLine($"[action-button] command failed: {ex}"))
                 .DisposeWith(disposables);
@@ -380,19 +352,13 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RxVoid, RxVoid> Cancel { get; }
 
-    public ReactiveCommand<RxVoid, RxVoid> Retry { get; }
-
     public ReactiveCommand<RxVoid, RxVoid> ClearDownloadCache { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> OpenGameSettings { get; }
 
-    public ReactiveCommand<RxVoid, RxVoid> OpenInjectionSettings { get; }
-
     public ReactiveCommand<RxVoid, RxVoid> CheckGameComplete { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> AddDesktopShortcut { get; }
-
-    public ReactiveCommand<RxVoid, RxVoid> ToggleRenderMode { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> PreDownload { get; }
 
@@ -402,13 +368,10 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         Pause.Dispose();
         Resume.Dispose();
         Cancel.Dispose();
-        Retry.Dispose();
         ClearDownloadCache.Dispose();
         OpenGameSettings.Dispose();
-        OpenInjectionSettings.Dispose();
         CheckGameComplete.Dispose();
         AddDesktopShortcut.Dispose();
-        ToggleRenderMode.Dispose();
         PreDownload.Dispose();
 
         _stateChanges.Dispose();
@@ -417,13 +380,16 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private string CurrentAppCode => _game?.AppCode ?? _presentation.AppCode;
 
+    private PreDownloadState CurrentPreDownloadState => _preDownloadPresentation.AppCode == CurrentAppCode
+        ? _preDownloadPresentation.State : PreDownloadState.None;
+
     private void RefreshPreDownload()
     {
         var matches = string.Equals(
             _preDownloadPresentation.AppCode,
             CurrentAppCode,
             StringComparison.Ordinal);
-        var state = matches ? _preDownloadPresentation.State : PreDownloadState.None;
+        var state = CurrentPreDownloadState;
         var display = ProgressDisplay.Resolve(
             matches ? _preDownloadProgress : null,
             PreDownloadGameState(state));
@@ -513,7 +479,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
         // 主按钮上方只保留真正的状态提示，安装版本在游戏设置页查看。
         SubLine = _presentation.SubTip;
-        IsMenuVisible = channelProgress is not null || ActionPolicy.HasMenu(state);
+        IsMenuVisible = CurrentAppCode.Length != 0;
         Menu = channelProgress is { } active
             ? BuildChannelMenu(active)
             : BuildMenu(state);
@@ -559,7 +525,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         if (!channelOperation && !string.IsNullOrWhiteSpace(_presentation.TextNormal)) return _presentation.TextNormal;
 
         var wire = ButtonCaptions.WireName(state);
-        var key = ButtonCaptions.NormalPrefix + wire;
+        var key = state == MainButtonState.DownloadPaused ? "download.download_paused" : ButtonCaptions.NormalPrefix + wire;
         var localized = _localization[key];
 
         return string.IsNullOrWhiteSpace(localized) || string.Equals(localized, key, StringComparison.Ordinal)
@@ -589,58 +555,18 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
 
     private List<ActionMenuEntry> BuildMenu(MainButtonState state)
     {
-        if (!ActionPolicy.HasMenu(state)) return [];
+        var canVerify = state == MainButtonState.StartGame && CurrentPreDownloadState is not (
+            PreDownloadState.Downloading or PreDownloadState.QueuingDownload or PreDownloadState.CheckingDownloadZip);
 
-        var entries = new List<ActionMenuEntry>(8);
+        return
+        [
+            new(_localization["mainBtn.gameSettings"], OpenGameSettings),
+            new(_localization["mainBtn.adddShortcut"], AddDesktopShortcut),
+            new(_localization["mainBtn.checkGameComplete"], canVerify ? CheckGameComplete : null),
+            new(_localization["mainBtn.cleanDownloadCache"],
+                ActionPolicy.CanClearCache(state, CurrentPreDownloadState) ? ClearDownloadCache : null),
+        ];
 
-        if (state == MainButtonState.Downloading)
-        {
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.pause"], Pause));
-        }
-
-        if (state is MainButtonState.DownloadPaused or MainButtonState.ContinueDownload or MainButtonState.QueuingDownload)
-        {
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.resume"], Resume));
-        }
-
-        if (state == MainButtonState.DownloadExcept)
-        {
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.retry"], Retry));
-        }
-
-        if (ActionPolicy.CanCancel(state))
-        {
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.cancel"], Cancel));
-        }
-
-        if (ActionPolicy.HasStandardMenu(state))
-        {
-            var startsGroup = entries.Count > 0;
-
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.cleanDownloadCache"], ClearDownloadCache)
-            {
-                StartsGroup = startsGroup,
-            });
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.gameSettings"], OpenGameSettings));
-            entries.Add(new ActionMenuEntry(_localization["gamesetting.injection.header"], OpenInjectionSettings));
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.adddShortcut"], AddDesktopShortcut));
-            if (KnownGames.ByIdentifier(CurrentAppCode)?.SupportsRenderMode == true)
-            {
-                entries.Add(new ActionMenuEntry(_localization["mainBtn.renderMode"], ToggleRenderMode)
-                {
-                    IsCheckable = true,
-                    IsChecked = _settings.GetGame(CurrentAppCode).RenderMode == RenderMode.DirectX11,
-                });
-            }
-        }
-
-        if (state == MainButtonState.StartGame &&
-            (_preDownloadPresentation.AppCode != CurrentAppCode ||
-             _preDownloadPresentation.State is not (PreDownloadState.Downloading or PreDownloadState.QueuingDownload or
-                 PreDownloadState.CheckingDownloadZip)))
-            entries.Add(new ActionMenuEntry(_localization["mainBtn.checkGameComplete"], CheckGameComplete));
-
-        return entries;
     }
 
     private Task InvokePrimaryAsync()
@@ -650,36 +576,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             MainButtonState.Downloading => PauseCurrentAsync(),
             MainButtonState.DownloadPaused or MainButtonState.QueuingDownload => ResumeCurrentAsync(),
             _ when IsChannelOperation => Task.CompletedTask,
-            MainButtonState.UpdateGame => UpdateWithConfirmAsync(),
-            _ => _action.InvokeAsync(),
+            _ when _game is { } game => _primaryAction.InvokeAsync(game),
+            _ => Task.CompletedTask,
         };
-    }
-
-    /// <summary>
-    /// 官方 1.6.0 在“更新游戏”前弹出 CUpdateGameMsgBox，确认后才开始更新。估算拿不到（非更新、续传、接口失败）
-    /// 时不弹窗直接更新，与官方 _CanShowDlg 返回假时的行为一致。
-    /// </summary>
-    private async Task UpdateWithConfirmAsync()
-    {
-        var appCode = CurrentAppCode;
-        if (!await _runningGame.ConfirmClosedAsync(appCode) || appCode != CurrentAppCode) return;
-        var estimate = await _action.EstimateUpdateAsync().ConfigureAwait(true);
-        if (appCode != CurrentAppCode) return;
-        if (estimate is not null && estimate.AppCode == appCode)
-        {
-            var detail = UpdateConfirmDetail.From(estimate, _localization, GameArtwork.Accent(_game?.Theme));
-            var confirmed = await _dialogs.ConfirmAsync(new ConfirmRequest(
-                _localization["update.confirm.title"],
-                Message: "",
-                ConfirmLabel: _localization["update.confirm.ok"],
-                CancelLabel: _localization["update.confirm.cancel"],
-                Detail: detail,
-                // 空间不足时继续必然在安装器预检失败，确认按钮禁用，与官方空间不足提示一起引导清理。
-                CanConfirm: estimate.IsSufficient)).ConfigureAwait(true);
-            if (!confirmed) return;
-        }
-
-        await _action.StartUpdateAsync(appCode, estimate?.TargetVersion).ConfigureAwait(true);
     }
 
     private bool IsChannelOperation =>
@@ -694,40 +593,14 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             ? Task.Run(() => _channels.ResumeAsync(CurrentAppCode))
             : _action.ResumeAsync();
 
-    private Task CancelCurrentAsync() =>
-        IsChannelOperation ? _channels.CancelAsync(CurrentAppCode) : _action.CancelAsync();
-
-    private bool CanCancelCurrent(MainButtonState state) =>
-        IsChannelOperation || ActionPolicy.CanCancel(state);
-
     private async Task ClearCacheAsync()
     {
         var appCode = CurrentAppCode;
-        if (appCode.Length == 0) return;
-        var size = await _cache.MeasureGameAsync(appCode).ConfigureAwait(true);
-        if (size <= 0)
-        {
-            _toasts.Show(_localization["mainBtn.toast.cacheEmpty"]);
-            return;
-        }
-
-        var confirmed = await _dialogs.ConfirmAsync(
-                _localization["mainBtn.cleanDownloadCache"],
-                _localization.Format("mainBtn.confirm.cleanDownloadCache", ByteScale.Format(size)),
-                destructive: true)
-            .ConfigureAwait(true);
-
-        if (!confirmed) return;
-
-        var freed = await _cache.ClearGameAsync(appCode).ConfigureAwait(true);
-        if (freed <= 0)
-        {
-            _toasts.Show(_localization["toast.cacheClearFailed"], ToastKind.Warning);
-            return;
-        }
+        if (appCode.Length == 0 || !ActionPolicy.CanClearCache(State, CurrentPreDownloadState)) return;
+        var cleared = await _cache.ClearGameAsync(appCode).ConfigureAwait(true);
         _toasts.Show(
-            _localization.Format("mainBtn.toast.cacheCleared", ByteScale.Format(freed)),
-            ToastKind.Success);
+            _localization[cleared ? "toast.cacheCleared" : "toast.cacheClearFailed"],
+            cleared ? ToastKind.Success : ToastKind.Warning);
     }
 
     private async Task CreateShortcutAsync()
@@ -735,39 +608,17 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         var appCode = CurrentAppCode;
         if (appCode.Length == 0) return;
 
-        var name = _game?.DisplayName ?? _game?.GameName ?? appCode;
-
         var created = await _shortcuts
-            .CreateAsync(name, appCode)
+            .CreateAsync(appCode)
             .ConfigureAwait(true);
         _toasts.Show(
             _localization[created ? "webdata.create_game_shortcut_successful" : "mainBtn.toast.shortcutFailed"],
             created ? ToastKind.Success : ToastKind.Warning);
     }
-
-    private async Task ToggleRenderModeAsync()
-    {
-        var appCode = CurrentAppCode;
-        if (KnownGames.ByIdentifier(appCode)?.SupportsRenderMode != true) return;
-
-        var next = _settings.GetGame(appCode).RenderMode == RenderMode.DirectX11
-            ? RenderMode.Vulkan
-            : RenderMode.DirectX11;
-
-        await _settings.UpdateGameAsync(appCode, g => g with { RenderMode = next }).ConfigureAwait(true);
-        Refresh();
-    }
 }
 
 public static class ActionPolicy
 {
-
-    public static bool IsProgress(MainButtonState state) => state is
-        MainButtonState.Downloading or
-        MainButtonState.CheckingDownloadZip or
-        MainButtonState.Installing or
-        MainButtonState.CheckingGameComplete;
-
     public static bool ShowsProgress(MainButtonState state) => state is
         MainButtonState.ContinueDownload or
         MainButtonState.Downloading or
@@ -778,53 +629,12 @@ public static class ActionPolicy
         MainButtonState.DownloadPaused or
         MainButtonState.QueuingDownload;
 
-    public static bool CanInvoke(MainButtonState state) => state is
-        MainButtonState.DownloadGame or
-        MainButtonState.UpdateGame or
-        MainButtonState.StartGame or
-        MainButtonState.ContinueDownload or
-        MainButtonState.Downloading or
-        MainButtonState.QueuingDownload or
-        MainButtonState.DownloadPaused or
-        MainButtonState.DownloadExcept or
-        MainButtonState.NeedLogin or
-        MainButtonState.NeedPurchase or
-        MainButtonState.Booked or
-        MainButtonState.Unbook;
+    public static bool CanInvoke(MainButtonState state) =>
+        MainButtonStateMachine.ActionFor(state) != MainButtonAction.None;
 
-    public static bool CanCancel(MainButtonState state) => state is
-        MainButtonState.Downloading or
-        MainButtonState.QueuingDownload or
-        MainButtonState.DownloadPaused or
-        MainButtonState.ContinueDownload or
-        MainButtonState.DownloadExcept or
-        MainButtonState.CheckingGameComplete;
-
-    public static bool IsInstalled(MainButtonState state) => state is
-        MainButtonState.StartGame or
-        MainButtonState.UpdateGame or
-        MainButtonState.InGame;
-
-    public static bool IsInstalledAndIdle(MainButtonState state) => state is
-        MainButtonState.StartGame or
-        MainButtonState.UpdateGame;
-
-    public static bool HasMenu(MainButtonState state) => state is not (
-        MainButtonState.PrepareStartGame or
-        MainButtonState.CheckingDownloadZip or
-        MainButtonState.Installing or
-        MainButtonState.NeedLogin or
-        MainButtonState.NeedPurchase or
-        MainButtonState.Booked or
-        MainButtonState.Unbook or
-        MainButtonState.DisableDownload or
-        MainButtonState.GameServiceStopped);
-
-    public static bool HasStandardMenu(MainButtonState state) => state is
-        MainButtonState.DownloadGame or
-        MainButtonState.UpdateGame or
-        MainButtonState.StartGame or
-        MainButtonState.InGame;
+    public static bool CanClearCache(MainButtonState state, PreDownloadState preDownload) =>
+        state is MainButtonState.DownloadPaused or MainButtonState.QueuingDownload or MainButtonState.DownloadExcept ||
+        preDownload is PreDownloadState.DownloadPaused or PreDownloadState.DownloadExcept;
 
     public static GameState RateStateFor(MainButtonState state, GameState? gameState) => state switch
     {

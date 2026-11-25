@@ -1,3 +1,4 @@
+using HyperSDK.Content;
 using HyperSDK.Abstractions;
 using HyperSDK.Fakes;
 using HyperSDK.Games;
@@ -64,7 +65,7 @@ public sealed class GameRegistryRootDiscoveryTests
         try
         {
             await settings.UpdateLauncherAsync(current => current with { InstallRoot = parent });
-            await WriteInstallStateAsync(gameRoot, appCode);
+            await WriteGameConfigAsync(gameRoot, appCode);
 
             using var registry = CreateRegistry(settings);
             await registry.RefreshAsync();
@@ -87,15 +88,11 @@ public sealed class GameRegistryRootDiscoveryTests
                 MeasureSizes = false,
             });
 
-    private static async Task WriteInstallStateAsync(string gameRoot, string appCode)
+    private static async Task WriteGameConfigAsync(string gameRoot, string appCode)
     {
         Directory.CreateDirectory(gameRoot);
-        await new InstallStateStore(gameRoot).SaveAsync(new InstallStateDocument
-        {
-            AppCode = appCode,
-            InstallRoot = gameRoot,
-            Version = "1.0.0",
-        });
+        var config = Encoding.UTF8.GetBytes($"[Game]\nappcode={appCode}\nversion=1.0.0\n");
+        await File.WriteAllBytesAsync(Path.Combine(gameRoot, GameConfigReader.FileName), ManifestCrypto.Encrypt(config));
     }
 
     private static async Task WriteChannelInstallAsync(string root, string channel, string subChannel)

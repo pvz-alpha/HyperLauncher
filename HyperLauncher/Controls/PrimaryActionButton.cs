@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -33,6 +34,8 @@ public class PrimaryActionButton : TemplatedControl
 
     public static readonly StyledProperty<string?> HoverLabelProperty =
         AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(HoverLabel));
+    public static readonly StyledProperty<string?> ActionTooltipProperty =
+        AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(ActionTooltip));
 
     public static readonly StyledProperty<string?> SubLineProperty =
         AvaloniaProperty.Register<PrimaryActionButton, string?>(nameof(SubLine));
@@ -73,6 +76,11 @@ public class PrimaryActionButton : TemplatedControl
 
     private double _pillMinWidth;
     private double _subLineMaxWidth;
+    private Border? _pillSurface;
+
+    public event EventHandler? ActionHoverChanged;
+
+    public bool IsActionHovered { get; private set; }
     public PrimaryActionButton()
     {
         Styles.Add(new PrimaryActionButtonStyles());
@@ -110,6 +118,12 @@ public class PrimaryActionButton : TemplatedControl
     {
         get => GetValue(HoverLabelProperty);
         set => SetValue(HoverLabelProperty, value);
+    }
+
+    public string? ActionTooltip
+    {
+        get => GetValue(ActionTooltipProperty);
+        set => SetValue(ActionTooltipProperty, value);
     }
 
     public string? SubLine
@@ -179,6 +193,33 @@ public class PrimaryActionButton : TemplatedControl
     }
 
     protected override Type StyleKeyOverride => typeof(PrimaryActionButton);
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        if (_pillSurface is not null)
+        {
+            _pillSurface.PointerEntered -= OnActionEntered;
+            _pillSurface.PointerExited -= OnActionExited;
+        }
+        SetActionHover(false);
+        base.OnApplyTemplate(e);
+        _pillSurface = e.NameScope.Find<Border>("PART_PillSurface");
+        if (_pillSurface is null) return;
+        _pillSurface.PointerEntered += OnActionEntered;
+        _pillSurface.PointerExited += OnActionExited;
+    }
+
+    private void OnActionEntered(object? sender, PointerEventArgs e) =>
+        SetActionHover(e.Pointer.Type != PointerType.Touch);
+
+    private void OnActionExited(object? sender, PointerEventArgs e) => SetActionHover(false);
+
+    private void SetActionHover(bool hovered)
+    {
+        if (IsActionHovered == hovered) return;
+        IsActionHovered = hovered;
+        ActionHoverChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

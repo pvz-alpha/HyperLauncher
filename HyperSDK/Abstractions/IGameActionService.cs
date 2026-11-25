@@ -109,12 +109,9 @@ public interface IDownloadCacheService
     /// <summary>统计全部受管下载缓存的字节数。</summary>
     Task<long> MeasureAsync(CancellationToken cancellationToken = default);
 
-    Task<long> MeasureGameAsync(string appCode, CancellationToken cancellationToken = default) =>
-        MeasureAsync(cancellationToken);
-
     /// <summary>停止缓存所有者并清理受管下载缓存，返回释放的字节数。</summary>
     Task<long> ClearAsync(CancellationToken cancellationToken = default);
 
-    Task<long> ClearGameAsync(string appCode, CancellationToken cancellationToken = default) =>
-        ClearAsync(cancellationToken);
+    /// <summary>清理指定游戏的下载任务与暂存文件，空队列或空缓存也可能清理成功。</summary>
+    Task<bool> ClearGameAsync(string appCode, CancellationToken cancellationToken = default);
 }

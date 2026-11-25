@@ -7,19 +7,20 @@ public sealed class GameIntegrityFlow(
     IGameActionService actions, PreDownloadService preDownload, IDialogService dialogs,
     ILocalizationService localization)
 {
-    public async Task StartAsync(string appCode, bool fromSettings = false)
+    public async Task StartAsync(string appCode)
     {
-        if (string.IsNullOrEmpty(appCode) || !actions.CanStartIntegrityCheck(appCode) ||
-            preDownload.IsBusyFor(appCode)) return;
+        if (!CanStart(appCode)) return;
 
         var confirmed = await dialogs.ConfirmAsync(
             localization["game.one_click_repair_reminder"],
             localization["game.scan_currently_installed_game_performed_confirm_missing"],
             localization["game.start_repair"],
             localization["modal.cancel"]);
-        if (!confirmed || preDownload.IsBusyFor(appCode)) return;
+        if (!confirmed || !CanStart(appCode)) return;
 
-        if (await actions.StartIntegrityCheckAsync(appCode) && fromSettings)
-            dialogs.Close();
+        await actions.StartIntegrityCheckAsync(appCode);
     }
+
+    private bool CanStart(string appCode) => appCode.Length != 0 && actions.CanStartIntegrityCheck(appCode) &&
+        !preDownload.IsBusyFor(appCode);
 }
