@@ -16,6 +16,7 @@
                 <ResourceInclude Source="avares://HyperLauncher/Themes/DashboardArt.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/MediaIcons.axaml"/>
                 <ResourceInclude Source="avares://HyperLauncher/Themes/Assets.axaml"/>
+                <ResourceInclude Source="avares://HyperLauncher/Themes/Controls/CompactCheckBox.axaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

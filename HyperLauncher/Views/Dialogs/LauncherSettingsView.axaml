@@ -11,207 +11,188 @@
     <vm:LauncherSettingsViewModel />
   </Design.DataContext>
 
-  <dlg:DialogFrame Title="{Binding Title}"
+  <UserControl.Styles>
+    <Style Selector="TextBox#SpeedLimitInput:pointerover /template/ Border#PART_BorderElement, TextBox#SpeedLimitInput:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+    </Style>
+    <Style Selector="TextBox#SpeedLimitInput:disabled">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+    </Style>
+    <Style Selector="TextBox#SpeedLimitInput:disabled /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+  </UserControl.Styles>
+
+  <dlg:DialogFrame Classes="settings-pages"
+                   Title="{Binding Title}"
                    CloseCommand="{Binding CloseCommand}"
                    ShowClose="{Binding ShowClose}"
                    CloseTooltip="{Binding CloseTooltip}"
-                   MinWidth="560"
-                   MaxWidth="680">
+                   Width="784" Height="448">
+    <TabControl Theme="{DynamicResource HlSettingsTabs}" SelectedIndex="0">
+      <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding S[settings.common_setting]}"
+               AutomationProperties.Name="{Binding S[settings.common_setting]}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="settings-page">
 
-    <StackPanel Spacing="2">
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding StartupHeader}">
+              <StackPanel Spacing="3" Margin="0,6,0,2">
+                <CheckBox Theme="{DynamicResource HlCompactCheckBox}" Classes="settings-check"
+                          HorizontalAlignment="Left"
+                          Content="{Binding RunAtLoginLabel}"
+                          IsEnabled="{Binding !IsRunAtLoginBusy}"
+                          IsChecked="{Binding RunAtLogin, Mode=TwoWay}" />
+                <TextBlock Classes="dialog-hint" Margin="24,0,0,0"
+                           Text="{Binding S[settings.common.starter_run_automatically_after_machine_turned]}" />
+              </StackPanel>
+            </HeaderedContentControl>
 
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Classes="dialog-label" Text="{Binding LanguageLabel}" />
-          <ComboBox Grid.Column="1"
-                    MinWidth="160"
-                    Classes="dialog"
-                    ItemsSource="{Binding Languages}"
-                    SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                    AutomationProperties.Name="{Binding LanguageLabel}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="abs:LocaleInfo">
-                <TextBlock Text="{Binding NativeName}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-        </Grid>
-      </Border>
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                                    Header="{Binding CloseBehaviourLabel}" Padding="14,6">
+              <StackPanel>
+                <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="CloseBehaviour" Margin="-8,0"
+                             Content="{Binding MinimiseToTrayLabel}" IsChecked="{Binding CloseToTray, Mode=TwoWay}" />
+                <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="CloseBehaviour" Margin="-8,0"
+                             Content="{Binding ExitLabel}" IsChecked="{Binding CloseToExit, Mode=TwoWay}" />
+              </StackPanel>
+            </HeaderedContentControl>
 
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Classes="dialog-label" Text="{Binding PublisherLabel}" />
-          <ComboBox Grid.Column="1"
-                    MinWidth="160"
-                    Classes="dialog"
-                    ItemsSource="{Binding Publishers}"
-                    SelectedItem="{Binding SelectedPublisher, Mode=TwoWay}"
-                    AutomationProperties.Name="{Binding PublisherLabel}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:PublisherChoice">
-                <TextBlock Text="{Binding DisplayName}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-        </Grid>
-      </Border>
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding S[settings.common.language_and_publisher]}">
+              <Grid ColumnDefinitions="*,180" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="8">
+                <TextBlock Classes="dialog-label" Text="{Binding LanguageLabel}" />
+                <ComboBox Grid.Column="1" Classes="dialog"
+                          ItemsSource="{Binding Languages}"
+                          SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding LanguageLabel}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="abs:LocaleInfo">
+                      <TextBlock Text="{Binding NativeName}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Grid.Row="1" Classes="dialog-label" Text="{Binding PublisherLabel}" />
+                <ComboBox Grid.Row="1" Grid.Column="1" Classes="dialog"
+                          ItemsSource="{Binding Publishers}"
+                          SelectedItem="{Binding SelectedPublisher, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding PublisherLabel}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PublisherChoice">
+                      <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+            </HeaderedContentControl>
 
-      <Border Classes="dialog-row last">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding InstallRootLabel}" />
-          <TextBlock Classes="dialog-mono" Text="{Binding EffectiveInstallRoot}" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="dialog-inline"
-                    Content="{Binding BrowseLabel}"
-                    Command="{Binding BrowseInstallRoot}" />
-            <Button Classes="dialog-inline"
-                    Content="{Binding OpenFolderLabel}"
-                    Command="{Binding OpenInstallRoot}" />
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                                    Header="{Binding InstallRootLabel}" Padding="14,6">
+              <StackPanel>
+                <Button Theme="{DynamicResource HlSettingsRowAction}" Classes="install-path"
+                        Margin="-8,0" Padding="8,6,8,0"
+                        Command="{Binding BrowseInstallRoot}" AutomationProperties.Name="{Binding BrowseLabel}">
+                  <StackPanel>
+                    <TextBlock Classes="dialog-label" Text="{Binding EffectiveInstallRoot}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding EffectiveInstallRoot}" />
+                    <Border MinHeight="40">
+                      <TextBlock Text="{Binding BrowseLabel}" VerticalAlignment="Center" />
+                    </Border>
+                  </StackPanel>
+                </Button>
+                <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0"
+                        Content="{Binding OpenFolderLabel}" Command="{Binding OpenInstallRoot}" />
+              </StackPanel>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding DownloadHeader}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto,36" ColumnSpacing="10">
+                  <TextBlock Classes="dialog-label" Text="{Binding ConcurrencyLabel}" />
+                  <Slider Grid.Column="1" Classes="dialog" Minimum="1" Maximum="16" TickFrequency="1"
+                          IsSnapToTickEnabled="True" Value="{Binding ConcurrencyValue, Mode=TwoWay}"
+                          Foreground="{DynamicResource HlTextSecondaryBrush}"
+                          AutomationProperties.Name="{Binding ConcurrencyLabel}">
+                    <Slider.Resources>
+                      <SolidColorBrush x:Key="SliderThumbBackground" Color="#D9D9D9" />
+                      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#F0F0F0" />
+                      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#F0F0F0" />
+                      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#BDBDBD" />
+                      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#BDBDBD" />
+                    </Slider.Resources>
+                  </Slider>
+                  <TextBlock Grid.Column="2" Classes="dialog-value" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding ConcurrencyText}" />
+                </Grid>
+
+                <StackPanel>
+                  <TextBlock Classes="dialog-label" Margin="0,2,0,0" Text="{Binding SpeedLimitLabel}" />
+                  <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="DownloadLimit" Margin="-8,0"
+                               Content="{Binding UnlimitedLabel}" IsChecked="{Binding IsSpeedUnlimited, Mode=TwoWay}" />
+                  <Grid ColumnDefinitions="24,120,*">
+                    <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="DownloadLimit" Margin="-8,0,0,0"
+                                 IsChecked="{Binding IsSpeedLimited, Mode=TwoWay}"
+                                 AutomationProperties.Name="{Binding SpeedLimitLabel}" />
+                    <TextBox Name="SpeedLimitInput" Grid.Column="1" Classes="dialog"
+                             MinHeight="28" Height="28" Padding="6,0"
+                             VerticalAlignment="Center" TextAlignment="Center"
+                             Background="{DynamicResource HlSurfaceBrush}" BorderBrush="Transparent"
+                             SelectionBrush="{DynamicResource HlOverlay25Brush}" CaretBrush="{DynamicResource HlTextPrimaryBrush}"
+                             IsEnabled="{Binding IsSpeedLimited}" Text="{Binding SpeedLimitText, Mode=OneWay}"
+                             AutomationProperties.Name="{Binding SpeedLimitLabel}"
+                             KeyDown="OnSpeedLimitKeyDown" LostFocus="OnSpeedLimitLostFocus" />
+                    <TextBlock Grid.Column="2" Classes="dialog-hint" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Text="{Binding SpeedLimitRange}" />
+                  </Grid>
+                </StackPanel>
+              </StackPanel>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding AppearanceHeader}">
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="14">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="dialog-label" Text="{Binding ImmersionLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding ImmersionHint}" />
+                </StackPanel>
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding ImmersionMode, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding ImmersionLabel}" />
+                <StackPanel Grid.Row="1" Spacing="3">
+                  <TextBlock Classes="dialog-label" Text="{Binding ReduceMotionLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding ReduceMotionHint}" />
+                </StackPanel>
+                <ToggleButton Grid.Row="1" Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding ReduceMotion, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding ReduceMotionLabel}" />
+                <TextBlock Grid.Row="2" Classes="dialog-label" Text="{Binding DynamicWallpaperLabel}" />
+                <ToggleButton Grid.Row="2" Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Center"
+                              IsChecked="{Binding DynamicWallpaper, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding DynamicWallpaperLabel}" />
+              </Grid>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding StorageHeader}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Classes="dialog-label" Text="{Binding CacheSizeLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding CacheSizeText}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="dialog-danger" Content="{Binding ClearCacheLabel}"
+                        Command="{Binding ClearCache}" IsEnabled="{Binding !IsBusy}" />
+              </Grid>
+            </HeaderedContentControl>
+
           </StackPanel>
-        </StackPanel>
-      </Border>
+        </ScrollViewer>
+      </TabItem>
 
-      <TextBlock Classes="settings-section" Text="{Binding DownloadHeader}" />
-
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding ConcurrencyLabel}" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
-            <Slider Classes="dialog"
-                    Minimum="1" Maximum="16"
-                    TickFrequency="1"
-                    IsSnapToTickEnabled="True"
-                    Value="{Binding ConcurrencyValue, Mode=TwoWay}"
-                    AutomationProperties.Name="{Binding ConcurrencyLabel}" />
-            <TextBlock Classes="dialog-value"
-                       MinWidth="28"
-                       TextAlignment="Right"
-                       VerticalAlignment="Center"
-                       Text="{Binding ConcurrencyText}" />
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <Border Classes="dialog-row last">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-            <TextBlock Classes="dialog-label" Text="{Binding SpeedLimitLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding SpeedLimitText}" IsVisible="{Binding IsSpeedLimited}" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
-            <CheckBox Classes="dialog"
-                      Content="{Binding UnlimitedLabel}"
-                      IsChecked="{Binding IsSpeedUnlimited, Mode=TwoWay}" />
-            <Slider Classes="dialog"
-                    Minimum="1" Maximum="200"
-                    TickFrequency="1"
-                    IsSnapToTickEnabled="True"
-                    IsEnabled="{Binding IsSpeedLimited}"
-                    Value="{Binding SpeedLimitMegabytes, Mode=TwoWay}"
-                    AutomationProperties.Name="{Binding SpeedLimitLabel}" />
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding StartupHeader}" />
-
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Classes="dialog-label" Text="{Binding RunAtLoginLabel}" />
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsEnabled="{Binding !IsRunAtLoginBusy}"
-                        IsChecked="{Binding RunAtLogin, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding RunAtLoginLabel}" />
-        </Grid>
-      </Border>
-
-      <Border Classes="dialog-row last">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="dialog-label" Text="{Binding CloseBehaviourLabel}" />
-          <WrapPanel>
-            <RadioButton Classes="dialog"
-                         Margin="0,0,16,0"
-                         GroupName="CloseBehaviour"
-                         Content="{Binding MinimiseToTrayLabel}"
-                         IsChecked="{Binding CloseToTray, Mode=TwoWay}" />
-            <RadioButton Classes="dialog"
-                         GroupName="CloseBehaviour"
-                         Content="{Binding ExitLabel}"
-                         IsChecked="{Binding CloseToExit, Mode=TwoWay}" />
-          </WrapPanel>
-        </StackPanel>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding AppearanceHeader}" />
-
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
-            <TextBlock Classes="dialog-label" Text="{Binding ImmersionLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding ImmersionHint}" />
-          </StackPanel>
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsChecked="{Binding ImmersionMode, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding ImmersionLabel}" />
-        </Grid>
-      </Border>
-
-      <Border Classes="dialog-row">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2">
-            <TextBlock Classes="dialog-label" Text="{Binding ReduceMotionLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding ReduceMotionHint}" />
-          </StackPanel>
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsChecked="{Binding ReduceMotion, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding ReduceMotionLabel}" />
-        </Grid>
-      </Border>
-
-      <Border Classes="dialog-row last">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <TextBlock Grid.Column="0" Classes="dialog-label" Text="{Binding DynamicWallpaperLabel}" />
-          <ToggleSwitch Grid.Column="1"
-                        Classes="dialog"
-                        IsChecked="{Binding DynamicWallpaper, Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding DynamicWallpaperLabel}" />
-        </Grid>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding StorageHeader}" />
-
-      <Border Classes="dialog-row last">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-            <TextBlock Classes="dialog-label" Text="{Binding CacheSizeLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding CacheSizeText}" />
-          </StackPanel>
-          <Button Grid.Column="1"
-                  Classes="dialog-danger"
-                  Content="{Binding ClearCacheLabel}"
-                  Command="{Binding ClearCache}"
-                  IsEnabled="{Binding !IsBusy}" />
-        </Grid>
-      </Border>
-
-      <TextBlock Classes="settings-section" Text="{Binding InfoHeader}" />
-
-      <Border Classes="dialog-row last">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-            <TextBlock Classes="dialog-label" Text="{Binding VersionLabel}" />
-            <TextBlock Classes="dialog-hint" Text="{Binding VersionValue}" />
-          </StackPanel>
-          <Button Grid.Column="1"
-                  Classes="dialog-inline"
-                  Content="{Binding AboutLabel}"
-                  Command="{Binding ShowAbout}" />
-        </Grid>
-      </Border>
-
-    </StackPanel>
+      <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding About.Title}"
+               AutomationProperties.Name="{Binding About.Title}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <dlg:AboutView DataContext="{Binding About}" />
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
   </dlg:DialogFrame>
 </UserControl>

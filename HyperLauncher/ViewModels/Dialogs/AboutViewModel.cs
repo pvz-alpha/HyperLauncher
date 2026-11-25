@@ -69,8 +69,6 @@ public sealed class AboutViewModel : DialogViewModelBase
 
     public string LicencesHeader => S["about.third_party_licences"];
 
-    public string ViewLicenceText => S["about.view_launcher_log"];
-
     public string CopyInfoText => _copied ? S["about.devinfo.copy_info_successful"] : S["about.devinfo.copy_info"];
 
     public string LauncherVersionValue => _bootstrap.LauncherVersion;

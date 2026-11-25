@@ -294,8 +294,10 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 
 ### 启动器设置约束
 
+- 「启动器设置」与「关于」是同一模态弹窗的两页，各页只滚动右侧内容，外部点击被拦截，关闭按钮和 Escape 可退出。关于页提供已实现的版本、协议、设备信息、复制、本地日志和许可证入口。
 - 默认游戏下载根目录统一由 `InstallLocations.DefaultParentRoot` 定义，为 `AppContext.BaseDirectory/Games`。设置页显示、游戏下载、预下载、校验与缓存扫描不得各自定义其他回退目录。
 - `DownloadHost.BindSettings` 把 `MaxParallelDownloads` 与 `DownloadSpeedLimit` 接入所有真实下载器共享的总预算；两项设置都会实时约束运行中和后续创建的传输。
+- 「下载」分组包含同时下载数和下载限速。同时下载数使用中性色滑块。下载限速在回车或失焦时以 `100–20480 KB/s` 的整数提交，默认 `4096 KB/s`。不限速以 `DownloadSpeedLimit = 0` 停用限速，通过 `LastDownloadSpeedLimit` 记住上次的数值，已有正限速在用户提交新值前原样保留。
 - `ReduceMotion` 与 `DynamicWallpaper` 相互独立。减少动态效果可取消背景和轮播过渡，但不得借此隐藏或停止视频背景。
 - 根 `MainViewModel` 必须在应用生命周期中激活，否则沉浸模式和内容订阅不会响应设置变化。
 - 开机启动使用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，默认不得注册；设置或注册表写入失败时必须回滚两侧状态并提示。启动时以持久设置为准清理残留项，已启用时同步刷新移动后的可执行文件路径。

@@ -107,7 +107,6 @@ public enum AppDialog
     SingleEnt,
     MessageCenter,
     MicrocodeNotice,
-    About,
 }
 
 /// <summary>显示应用对话框和确认提示。</summary>

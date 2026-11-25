@@ -11,13 +11,15 @@ namespace HyperLauncher.ViewModels.Dialogs;
 /// <summary>启动器全局设置、缓存统计和开机启动同步的对话框状态。</summary>
 public sealed class LauncherSettingsViewModel : DialogViewModelBase
 {
-    private const long BytesPerMegabyte = 1024L * 1024L;
+    private const int BytesPerKilobyte = 1024;
+    private const int MinimumSpeedLimitKilobytes = 100;
+    private const int MaximumSpeedLimitKilobytes = 20480;
+    private const long DefaultSpeedLimitBytes = 4096L * BytesPerKilobyte;
 
     private readonly ISettingsService _settings;
     private readonly IDownloadCacheService _downloadCache;
     private readonly MediaFileCache _mediaCache;
     private readonly DiskResponseCache _responseCache;
-    private readonly BootstrapContext _bootstrap;
     private readonly IDialogPlatform _platform;
     private readonly IRunAtLoginService _runAtLoginService;
     private readonly IToastService _toasts;
@@ -27,7 +29,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     private LocaleInfo? _selectedLanguage;
     private int _maxParallelDownloads = 8;
     private bool _speedLimited;
-    private double _speedLimitMegabytes = 10;
+    private long _speedLimitBytes = DefaultSpeedLimitBytes;
     private bool _closeToTray;
     private bool _runAtLogin;
     private bool _immersionMode;
@@ -51,10 +53,10 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         _downloadCache = downloadCache;
         _mediaCache = mediaCache;
         _responseCache = responseCache;
-        _bootstrap = bootstrap;
         _platform = platform;
         _runAtLoginService = runAtLoginService;
         _toasts = toasts;
+        About = new AboutViewModel(dialogs, localization, bootstrap, platform);
 
         Languages = localization.Available;
         ReadFrom(settings.Launcher);
@@ -62,7 +64,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         BrowseInstallRoot = ReactiveCommand.CreateFromTask(BrowseInstallRootAsync);
         OpenInstallRoot = ReactiveCommand.Create(() => _platform.OpenFolder(EffectiveInstallRoot));
         ClearCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
-        ShowAbout = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.About));
     }
 
     public LauncherSettingsViewModel()
@@ -80,7 +81,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     {
     }
 
-    public override string Title => S["settings.common_setting"];
+    public override string Title => S["header.settings"];
+
+    public override bool AllowOutsideClickDismiss => false;
+
+    public AboutViewModel About { get; }
 
     public string LanguageLabel => S["settings.common.launguage_setting"];
 
@@ -93,8 +98,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     public string AppearanceHeader => S["settings.common.appearance_setting"];
 
     public string StorageHeader => S["settings.common.storage_setting"];
-
-    public string InfoHeader => S["settings.launcher_info"];
 
     public IReadOnlyList<LocaleInfo> Languages { get; }
 
@@ -155,6 +158,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string UnlimitedLabel => S["settings.common.not_limit_speed"];
 
+    public string SpeedLimitRange =>
+        $"{S["settings.download.speed_limit_unit"]} ({MinimumSpeedLimitKilobytes}~{MaximumSpeedLimitKilobytes})";
+
     public int MaxParallelDownloads
     {
         get => _maxParallelDownloads;
@@ -165,7 +171,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             this.RaisePropertyChanged(nameof(ConcurrencyValue));
             this.RaisePropertyChanged(nameof(ConcurrencyText));
 
-            if (!_applying) PersistDownloadSettings();
+            if (!_applying) Persist(s => s with { MaxParallelDownloads = value });
         }
     }
 
@@ -182,35 +188,50 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         get => !_speedLimited;
         set
         {
-            if (_speedLimited == !value) return;
-            _speedLimited = !value;
-
-            this.RaisePropertyChanged(nameof(IsSpeedUnlimited));
-            this.RaisePropertyChanged(nameof(IsSpeedLimited));
-            this.RaisePropertyChanged(nameof(SpeedLimitText));
-
-            if (!_applying) PersistDownloadSettings();
+            if (value) IsSpeedLimited = false;
         }
     }
 
-    public bool IsSpeedLimited => _speedLimited;
-
-    public double SpeedLimitMegabytes
+    public bool IsSpeedLimited
     {
-        get => _speedLimitMegabytes;
+        get => _speedLimited;
         set
         {
-            var rounded = Math.Round(Math.Clamp(value, 1, 200), 1);
-            if (Math.Abs(_speedLimitMegabytes - rounded) < 0.05) return;
+            if (_speedLimited == value) return;
 
-            this.RaiseAndSetIfChanged(ref _speedLimitMegabytes, rounded);
-            this.RaisePropertyChanged(nameof(SpeedLimitText));
+            this.RaiseAndSetIfChanged(ref _speedLimited, value);
+            this.RaisePropertyChanged(nameof(IsSpeedUnlimited));
+            if (_applying) return;
 
-            if (!_applying) PersistDownloadSettings();
+            var speed = _speedLimitBytes;
+            Persist(s => s with
+            {
+                DownloadSpeedLimit = value ? speed : 0,
+                LastDownloadSpeedLimit = value ? 0 : speed,
+            });
         }
     }
 
-    public string SpeedLimitText => Humanise.Rate(SpeedLimitMegabytes * BytesPerMegabyte);
+    public string SpeedLimitText => (_speedLimitBytes / BytesPerKilobyte).ToString(CultureInfo.InvariantCulture);
+
+    internal void CommitSpeedLimit(string? text)
+    {
+        if (!IsSpeedLimited || string.Equals(text, SpeedLimitText, StringComparison.Ordinal)) return;
+
+        _ = long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var kilobytes);
+        var speed = Math.Clamp(kilobytes, MinimumSpeedLimitKilobytes, MaximumSpeedLimitKilobytes) * BytesPerKilobyte;
+        if (_speedLimitBytes == speed) return;
+
+        SetSpeedLimitBytes(speed);
+        Persist(s => s with { DownloadSpeedLimit = speed });
+    }
+
+    private void SetSpeedLimitBytes(long speed)
+    {
+        if (_speedLimitBytes == speed) return;
+        _speedLimitBytes = speed;
+        this.RaisePropertyChanged(nameof(SpeedLimitText));
+    }
 
     public string CloseBehaviourLabel => S["settings.common.close_setting"];
 
@@ -325,25 +346,16 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> ClearCache { get; }
 
-    public string VersionLabel => S["about.launcher_version"];
-
-    public string VersionValue => _bootstrap.LauncherVersion;
-
-    public string AboutLabel => S["common.more"];
-
-    public ReactiveCommand<RxVoid, RxVoid> ShowAbout { get; }
-
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
         BrowseInstallRoot.ThrownExceptions,
         OpenInstallRoot.ThrownExceptions,
         ClearCache.ThrownExceptions,
-        ShowAbout.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
     {
-
+        About.Activator.Activate().DisposeWith(disposables);
         _settings.LauncherChanged
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFrom)
@@ -373,10 +385,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
             InstallRoot = settings.InstallRoot;
             MaxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);
-            IsSpeedUnlimited = settings.DownloadSpeedLimit <= 0;
-
-            if (settings.DownloadSpeedLimit > 0)
-                SpeedLimitMegabytes = settings.DownloadSpeedLimit / (double)BytesPerMegabyte;
+            var speed = settings.DownloadSpeedLimit > 0 ? settings.DownloadSpeedLimit : settings.LastDownloadSpeedLimit;
+            SetSpeedLimitBytes(speed > 0 ? speed : DefaultSpeedLimitBytes);
+            IsSpeedLimited = settings.DownloadSpeedLimit > 0;
 
             CloseToTray = settings.CloseToTray;
             RunAtLogin = settings.RunAtLogin;
@@ -394,13 +405,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     private void Persist(Func<LauncherSettings, LauncherSettings> mutate) =>
         _ = _settings.UpdateLauncherAsync(mutate);
-
-    private void PersistDownloadSettings() =>
-        Persist(s => s with
-        {
-            MaxParallelDownloads = MaxParallelDownloads,
-            DownloadSpeedLimit = IsSpeedLimited ? (long)(SpeedLimitMegabytes * BytesPerMegabyte) : 0,
-        });
 
     private async Task ApplyRunAtLoginAsync(bool previous, bool value)
     {

@@ -660,6 +660,7 @@
   "settings.common.exit_app": "關閉啟動器",
   "settings.common.immersion_mode": "沉浸模式",
   "settings.common.immersion_mode_hint": "隱藏主頁的公告、輪播、活動連結和右側欄。",
+  "settings.common.language_and_publisher": "語言與發行方",
   "settings.common.language_hint": "切換後立即生效。",
   "settings.common.launguage_setting": "啟動器語言",
   "settings.common.limit_download_speed": "下載限速",

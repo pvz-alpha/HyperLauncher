@@ -361,11 +361,9 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
     private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_confirm is not null) return;
-        if (_current is not { AllowLightDismiss: true } dialog) return;
-
-        dialog.RequestClose();
+        if (_confirm is not null || _current is not { } dialog) return;
         e.Handled = true;
+        if (dialog.AllowOutsideClickDismiss) dialog.RequestClose();
     }
 
     private void OnConfirmScrimPressed(object? sender, PointerPressedEventArgs e)
@@ -528,12 +526,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
             Resolve<ISettingsService>(),
             this),
 
-        AppDialog.About => new AboutViewModel(
-            _dialogs,
-            _localization,
-            Resolve<BootstrapContext>(),
-            this),
-
         _ => null,
     };
 
@@ -547,7 +539,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
         MessageCenterViewModel => new MessageCenterView(),
         SingleEntViewModel => new SingleEntView(),
         MicrocodeNoticeViewModel => new MicrocodeNoticeView(),
-        AboutViewModel => new AboutView(),
         ConfirmViewModel => new ConfirmView(),
         AccountRestrictionViewModel => new AccountRestrictionView(),
         _ => throw new NotSupportedException($"No view is registered for {viewModel.GetType().Name}."),

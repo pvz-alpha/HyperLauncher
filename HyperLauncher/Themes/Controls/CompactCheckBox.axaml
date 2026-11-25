@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 保留勾号在方框画布中的坐标，边框厚度和图形留白不参与定位。 -->
+  <DrawingImage x:Key="HlCompactCheckMark">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="M0,0 L16,0 L16,16 L0,16 Z" />
+      <GeometryDrawing Geometry="{StaticResource IconCheckboxTick}">
+        <GeometryDrawing.Pen>
+          <Pen Brush="{StaticResource HlOnAccentBrush}" Thickness="1.8182" LineCap="Flat" LineJoin="Miter" />
+        </GeometryDrawing.Pen>
+      </GeometryDrawing>
+    </DrawingGroup>
+  </DrawingImage>
+
+  <ControlTheme x:Key="HlCompactCheckBox" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <Grid ColumnDefinitions="16,*" ColumnSpacing="8" Background="Transparent">
+            <Border Name="PART_Check" Width="16" Height="16" VerticalAlignment="Center"
+                    CornerRadius="4" Background="#4A18171A" BorderBrush="#A6FFFFFF" BorderThickness="1" />
+            <Image Name="PART_CheckMark" Width="16" Height="16" VerticalAlignment="Center"
+                   Source="{StaticResource HlCompactCheckMark}" Stretch="None"
+                   IsVisible="{TemplateBinding IsChecked}" IsHitTestVisible="False" />
+            <ContentPresenter Name="PART_ContentPresenter" Grid.Column="1" VerticalAlignment="Center"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked /template/ Border#PART_Check">
+      <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#PART_Check">
+      <Setter Property="BorderBrush" Value="{DynamicResource HlAccentBrush}" />
+    </Style>
+    <Style Selector="^.settings-check:not(:checked) /template/ Border#PART_Check">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="^.settings-check:not(:checked):pointerover /template/ Border#PART_Check">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay30Brush}" />
+    </Style>
+    <Style Selector="^.settings-check:checked /template/ Border#PART_Check">
+      <Setter Property="Background" Value="{DynamicResource HlTooltipBackgroundBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="^.settings-check:checked:pointerover /template/ Border#PART_Check">
+      <Setter Property="Background" Value="White" />
+    </Style>
+    <Style Selector="^.settings-check:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="^.install-shortcut">
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="^.install-shortcut:checked /template/ Border#PART_Check">
+      <Setter Property="Background" Value="{DynamicResource HlTooltipBackgroundBrush}" />
+    </Style>
+  </ControlTheme>
+
+</ResourceDictionary>

@@ -66,6 +66,8 @@ public abstract class DialogViewModelBase : ReactiveObject, IActivatableViewMode
 
     public virtual bool AllowLightDismiss => true;
 
+    public virtual bool AllowOutsideClickDismiss => AllowLightDismiss;
+
     public virtual bool ShowClose => true;
 
     public string CloseTooltip => S["header.close"];

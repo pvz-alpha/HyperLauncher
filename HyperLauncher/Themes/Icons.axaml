@@ -1621,6 +1621,34 @@
     </DrawingGroup>
   </DrawingImage>
 
+  <DrawingImage x:Key="IconArtRadioNormal">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="M0,0 L16,0 L16,18 L0,18 Z" />
+      <GeometryDrawing>
+        <GeometryDrawing.Geometry>
+          <EllipseGeometry Center="8,10" RadiusX="7.25" RadiusY="7.25" />
+        </GeometryDrawing.Geometry>
+        <GeometryDrawing.Pen>
+          <Pen Brush="#59FFFFFF" Thickness="1.5" />
+        </GeometryDrawing.Pen>
+      </GeometryDrawing>
+    </DrawingGroup>
+  </DrawingImage>
+
+  <DrawingImage x:Key="IconArtRadioHover">
+    <DrawingGroup>
+      <GeometryDrawing Brush="Transparent" Geometry="M0,0 L16,0 L16,18 L0,18 Z" />
+      <GeometryDrawing>
+        <GeometryDrawing.Geometry>
+          <EllipseGeometry Center="8,10" RadiusX="7.25" RadiusY="7.25" />
+        </GeometryDrawing.Geometry>
+        <GeometryDrawing.Pen>
+          <Pen Brush="White" Thickness="1.5" />
+        </GeometryDrawing.Pen>
+      </GeometryDrawing>
+    </DrawingGroup>
+  </DrawingImage>
+
   <DrawingImage x:Key="IconArtRadioChecked">
     <DrawingGroup>
       <GeometryDrawing Brush="Transparent" Geometry="F1 M0,0 L16,0 L16,18 L0,18 Z"/>

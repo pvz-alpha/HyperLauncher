@@ -20,6 +20,9 @@ public sealed record LauncherSettings
 
     public long DownloadSpeedLimit { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long LastDownloadSpeedLimit { get; init; }
+
     public bool CloseToTray { get; init; }
 
     public bool RunAtLogin { get; init; }

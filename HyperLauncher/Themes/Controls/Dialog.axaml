@@ -5,7 +5,7 @@
   <Styles.Resources>
 
     <ControlTheme x:Key="{x:Type dlg:DialogFrame}" TargetType="dlg:DialogFrame">
-      <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
+      <Setter Property="Background" Value="{DynamicResource HlSurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
       <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
       <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPane}" />
@@ -21,23 +21,32 @@
                   BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{TemplateBinding CornerRadius}"
                   BoxShadow="{DynamicResource HlShadowPage}">
-            <Grid RowDefinitions="Auto,Auto,*,Auto">
+            <Grid RowDefinitions="Auto,*,Auto">
+              <Border Name="SettingsRailDivider" Grid.RowSpan="3"
+                      Width="1" Margin="178,0,0,0" HorizontalAlignment="Left"
+                      Background="{DynamicResource HlDividerBrush}" IsVisible="False" />
 
-              <Grid Grid.Row="0"
-                    ColumnDefinitions="*,Auto"
-                    Margin="24,20,16,0">
-                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+              <Grid Name="DialogHeading" Grid.Row="0"
+                    ColumnDefinitions="32,*,32"
+                    Margin="24,20,24,0">
+                <Path Name="SettingsHeadingIcon" Width="24" Height="24" Stretch="None"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Data="{DynamicResource IconSettingGear}" Fill="{DynamicResource HlTextPrimaryBrush}"
+                      IsVisible="False" />
+                <StackPanel Name="DialogTitles" Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                   <TextBlock Text="{TemplateBinding Title}"
                              Theme="{DynamicResource HlTextSectionHeader}"
+                             TextAlignment="Center"
                              TextWrapping="Wrap" />
                   <TextBlock Text="{TemplateBinding Subtitle}"
                              Theme="{DynamicResource HlTextCaption}"
                              Foreground="{DynamicResource HlTextMutedBrush}"
+                             TextAlignment="Center"
                              TextWrapping="Wrap"
                              IsVisible="{TemplateBinding HasSubtitle}" />
                 </StackPanel>
 
-                <Button Grid.Column="1"
+                <Button Name="DialogClose" Grid.Column="2"
                         Classes="dialog-close"
                         Command="{TemplateBinding CloseCommand}"
                         IsVisible="{TemplateBinding ShowClose}"
@@ -46,31 +55,223 @@
                         AutomationProperties.Name="{TemplateBinding CloseTooltip}" />
               </Grid>
 
-              <Separator Grid.Row="1"
-                         Height="1"
-                         Margin="24,16,24,0"
-                         Background="{DynamicResource HlDividerBrush}" />
-
-              <ScrollViewer Grid.Row="2"
+              <ScrollViewer Name="DialogScroll" Grid.Row="1"
                             HorizontalScrollBarVisibility="Disabled"
                             VerticalScrollBarVisibility="Auto">
-                <ContentPresenter Content="{TemplateBinding Content}"
+                <ContentPresenter Name="DialogMainContent" Content="{TemplateBinding Content}"
                                   ContentTemplate="{TemplateBinding ContentTemplate}"
-                                  Margin="24,16,24,16" />
+                                  Margin="24,18,24,18" />
               </ScrollViewer>
 
-              <Border Grid.Row="3"
-                      IsVisible="{TemplateBinding HasFooter}"
-                      Padding="24,12,24,20"
-                      BorderBrush="{DynamicResource HlDividerBrush}"
-                      BorderThickness="0,1,0,0">
-                <ContentPresenter Content="{TemplateBinding Footer}" />
-              </Border>
+              <ContentPresenter Grid.Row="2"
+                                IsVisible="{TemplateBinding HasFooter}"
+                                Margin="24,0,24,20"
+                                Content="{TemplateBinding Footer}" />
 
             </Grid>
           </Border>
         </ControlTemplate>
       </Setter>
+      <Style Selector="^.settings-pages /template/ Grid#DialogHeading">
+        <Setter Property="Margin" Value="8,5,6,5" />
+      </Style>
+      <Style Selector="^.settings-pages /template/ StackPanel#DialogTitles">
+        <Setter Property="HorizontalAlignment" Value="Left" />
+      </Style>
+      <Style Selector="^.settings-pages /template/ Border#SettingsRailDivider">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^.settings-pages /template/ Path#SettingsHeadingIcon">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^.settings-pages /template/ Button#DialogClose">
+        <Setter Property="Content">
+          <Template>
+            <Image Source="{DynamicResource IconArtSettingClose}" Width="20" Height="20" />
+          </Template>
+        </Setter>
+      </Style>
+      <Style Selector="^.settings-pages /template/ ScrollViewer#DialogScroll">
+        <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+      </Style>
+      <Style Selector="^.settings-pages /template/ ContentPresenter#DialogMainContent">
+        <Setter Property="Margin" Value="0" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsTabs" TargetType="TabControl">
+      <Setter Property="TabStripPlacement" Value="Left" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="4" />
+        </ItemsPanelTemplate>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="178,*">
+            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                            Margin="9,4,10,14" />
+            <ContentPresenter Name="PART_SelectedContentHost" Grid.Column="1"
+                              Content="{TemplateBinding SelectedContent}"
+                              ContentTemplate="{TemplateBinding SelectedContentTemplate}"
+                              Margin="16,0,10,14" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsPage" TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border CornerRadius="{DynamicResource HlCornerRadiusMedium}"
+                  Background="{TemplateBinding Background}">
+            <ContentPresenter Content="{TemplateBinding Header}"
+                              ContentTemplate="{TemplateBinding HeaderTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="Center"
+                              RecognizesAccessKey="True"
+                              Padding="{TemplateBinding Padding}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      </Style>
+      <Style Selector="^:selected">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+        <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightSemiBold}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsRowAction" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                  CornerRadius="{DynamicResource HlCornerRadiusSmall}">
+            <Grid ColumnDefinitions="*,16" ColumnSpacing="8">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                VerticalContentAlignment="Center" />
+              <Path Name="RowChevron" Grid.Column="1" Data="{DynamicResource IconSettingChevronDouble}"
+                    Width="16" Height="16" Stretch="None" VerticalAlignment="Center"
+                    Fill="{TemplateBinding Foreground}" IsHitTestVisible="False" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+      </Style>
+      <Style Selector="^.install-path /template/ Path#RowChevron">
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+      </Style>
+      <Style Selector="^.install-path:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsRadio" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" Padding="8,0"
+                  CornerRadius="{DynamicResource HlCornerRadiusMedium}">
+            <Grid ColumnDefinitions="16,*" ColumnSpacing="8">
+              <Image Name="RadioArtwork" Source="{DynamicResource IconArtRadioNormal}"
+                     Width="16" Height="18" Stretch="None" VerticalAlignment="Center" />
+              <ContentPresenter Name="PART_ContentPresenter" Grid.Column="1"
+                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                VerticalContentAlignment="Center" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Image#RadioArtwork, ^:pressed /template/ Image#RadioArtwork">
+        <Setter Property="Source" Value="{DynamicResource IconArtRadioHover}" />
+      </Style>
+      <Style Selector="^:checked /template/ Image#RadioArtwork">
+        <Setter Property="Source" Value="{DynamicResource IconArtRadioChecked}" />
+      </Style>
+      <Style Selector="^:checked:pointerover /template/ Image#RadioArtwork">
+        <Setter Property="Source" Value="{DynamicResource IconArtRadioCheckedHover}" />
+      </Style>
+      <Style Selector="^:checked:pressed /template/ Image#RadioArtwork">
+        <Setter Property="Source" Value="{DynamicResource IconArtRadioCheckedPressed}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsCard" TargetType="HeaderedContentControl">
+      <Setter Property="Background" Value="#0FFFFFFF" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+      <Setter Property="Padding" Value="14,10,14,12" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Grid RowDefinitions="Auto,*">
+              <Border Padding="14,14" BorderBrush="{DynamicResource HlDividerBrush}" BorderThickness="0,0,0,1">
+                <ContentPresenter Name="PART_HeaderPresenter"
+                                  Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                  FontSize="{DynamicResource HlFontSizeBody}" FontWeight="SemiBold" />
+              </Border>
+              <ContentPresenter Name="PART_ContentPresenter" Grid.Row="1"
+                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Margin="{TemplateBinding Padding}" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlSettingsSwitch" TargetType="ToggleButton">
+      <Setter Property="Width" Value="53" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Image Name="SwitchArtwork" Source="{DynamicResource IconArtSwitchOff}" Stretch="None" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Image#SwitchArtwork">
+        <Setter Property="Source" Value="{DynamicResource IconArtSwitchOn}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Image#SwitchArtwork">
+        <Setter Property="Opacity" Value="0.8" />
+      </Style>
     </ControlTheme>
 
   </Styles.Resources>
@@ -91,7 +292,7 @@
     <Setter Property="Height" Value="{DynamicResource HlButtonHeight}" />
     <Setter Property="MinWidth" Value="{DynamicResource HlButtonMinWidth}" />
     <Setter Property="Padding" Value="{DynamicResource HlButtonPadding}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusPillMedium}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FontSize" Value="{DynamicResource HlFontSizeBody}" />
@@ -106,17 +307,17 @@
   </Style>
 
   <Style Selector="Button.dialog-primary">
-    <Setter Property="Background" Value="{DynamicResource HlAccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HlTooltipBackgroundBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource HlBorderTransparentBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextOnLightBrush}" />
   </Style>
   <Style Selector="Button.dialog-primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextOnLightBrush}" />
   </Style>
   <Style Selector="Button.dialog-primary:pressed /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource HlAccentPressedBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource HlOnAccentBrush}" />
+    <Setter Property="Background" Value="#FFD8D8D8" />
+    <Setter Property="Foreground" Value="{DynamicResource HlTextOnLightBrush}" />
   </Style>
 
   <Style Selector="Button.dialog-primary.destructive">
@@ -251,6 +452,11 @@
     <Setter Property="FontWeight" Value="{DynamicResource HlFontWeightSemiBold}" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="Margin" Value="0,8,0,0" />
+  </Style>
+
+  <Style Selector="StackPanel.settings-page">
+    <Setter Property="Spacing" Value="12" />
+    <Setter Property="Margin" Value="0,0,6,0" />
   </Style>
 
   <Style Selector="TextBlock.settings-section">
