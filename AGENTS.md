@@ -199,8 +199,9 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 官方 v2 游戏更新：`pre_patch.patches[]` 是预下载计划，`patch.patches[]` 是正式更新计划。官方解析器仅在缺少
   `patches` 字段时用 `patch.url`、`patch.md5` 和 `patch.package_size` 构造正式单包计划。两种计划都读取
   `patch.json` 和加密 `verify_files`，按正式响应的 `cd_key` 用 .NET 11 `ZipArchiveEntry.OpenAsync(password)`
-  解压 AES，托管应用无压缩/
-  zlib `HDIFFSF20`，输出至 `decompress/patch_tmp`。归档校验、解压、安装和复制后文件检查各发一次进度阶段。
+  解压 AES。GUI 的 Native AOT 发布版统一通过 `hdiff.lib` 应用有压缩和无压缩的单文件 HDiff 差分。
+  原生库包含 zlib/pzlib、bzip2、LZMA/LZMA2、Zstandard 和 LZ4 解码器。普通 Debug 运行和 CLI 使用托管实现。
+  补丁输出至 `decompress/patch_tmp`。归档校验、解压、安装和复制后文件检查各发一次进度阶段。
   复制后按当次 `verify_files` 的 `move`/`patch` 子集查 MD5，缺失或不符的文件才从 CDN 补下载。
   归档路径和 `delete_files.txt` 都必须经过 `PathSafety`。终末地 `1.6.4 -> 1.7.2` 已验证 13 个真实差分、
   18 个最终文件和中断后复用 `patch_tmp`。实测在隔离目录完成。
@@ -279,8 +280,8 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 国际服邮箱密码和双边会话恢复、过期隔离已用合成响应验证。真实国际服账号授权、第三方登录，以及终末地正式安装目录的跨发行方转换和启动仍待验证。双向转换已用隔离安装验证，生产国服清单已实测生成转换预览。
 - 大文件安装、跨版本更新、修复、断点续传和异常恢复缺少系统化端到端测试。
 - 官方 v2 更新已有真实终末地文件的隔离 patch 和续作验证。完整多 GB 更新、真实官方窗口阶段交接、
-  暂停恢复、权限和磁盘不足仍待端到端验证。托管补丁器只支持 `HDIFFSF20` 的无压缩和 zlib。其他 HDiff/
-  压缩格式仍依赖完整文件回退。原生 HDiffPatch 仅完成同样本的临时交叉测试，方案评估见
+  暂停恢复、权限和磁盘不足仍待端到端验证。托管补丁器支持 `HDIFFSF20` 的无压缩和 zlib。官方更新仍通过
+  `patch.json` 提供的单文件路径应用补丁，未能应用的目标进入完整文件下载。原生 HDiffPatch 的样本与静态链接评估见
   `Temp/findings/R19-hdiff-native-vs-managed.md`。
 - 当前终末地生产预下载元数据和 UI 已实测，小型隔离分卷下载、MD5 校验及“不解压”有自动测试；真实约 `8.6 GB`
   分卷未下载，正式期获得 `cd_key` 后的缓存复用仍未端到端验证，见 `Temp/findings/R21-live-predownload.md`。

@@ -4,6 +4,14 @@ This product bundles the following third-party components. The full license text
 
 ## Native Libraries
 
+### HDiffPatch
+- Version: 5.1.3 (commit 3b9dca715ca492873bf2c49e22e5d5b7d2a78620)
+- License: MIT
+- License text: Licenses/HDiffPatch.txt
+- Upstream: https://github.com/sisong/HDiffPatch
+- Statically linked decoders: zlib (zlib license), Zstandard and LZ4 (BSD-3-Clause), bzip2 (bzip2 license), LZMA SDK (public domain).
+- Decoder license texts: Licenses/HDiff/
+
 ### FFmpeg
 - License: GNU Lesser General Public License v3 or later (LGPL-3.0-or-later)
 - License text: Licenses/FFmpeg-LGPL-3.0.txt

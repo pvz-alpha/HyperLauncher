@@ -22,7 +22,7 @@ HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windo
 - GUI 依安装路径发现外部启动的游戏，维护操作前检查进程。主按钮只清理当前游戏的暂存，启动器设置仍可清理全部受管暂存。维护操作使用系统同步对象按安装路径互斥。证据见 `Temp/findings/R32-background-download-and-process.md`。
 - 官方 v2 热更新：预下载按 `pre_patch.patches[]` 下载并校验 WinZip AES-256 分卷。正式更新按 `patch.patches[]`
   获取正式分卷，缺少该字段时使用 `patch.url` 的单包计划。正式归档使用响应提供的 `cd_key` 解密，并读取
-  `patch.json`/`verify_files`，在官方 `decompress/patch_tmp` 中生成无压缩或 zlib 的 `HDIFFSF20` 差分结果。
+  `patch.json`/`verify_files`，在官方 `decompress/patch_tmp` 中生成差分结果。
   完整文件和差分结果复制后按当次 `verify_files` 检查一次，损坏或缺失时再取 CDN 完整文件。
   `launcher_tmp/<UUID>/update_state.data` 记录差分、文件检查和续作状态，版本取自游戏目录的 `config.ini`。
   已用终末地 `1.6.4 -> 1.7.2` 真实样本复验应用差分、复制和中断后复用，见 `Temp/scratch/endfield-formal-172/README.md`。
@@ -81,11 +81,11 @@ HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windo
 - 启动器可由普通用户运行，开机自启写入当前用户的注册表。
 - 渠道切换已接入三款游戏的设置页；游戏业务键使用 appcode，安装实例按绝对路径和渠道信息保留。选择已安装实例不会改写文件，选择未安装渠道才执行官服/哔哩哔哩服清单差异切换。已在授权的明日方舟安装目录完成官服到哔哩哔哩服的大文件切换验证，多个独立渠道安装和反向切换仍未做完整端到端验证。
 - 官方 v2 热更新已用终末地真实文件完成样本应用和中断续作验证。完整的 `16.6 GB` 分卷包未进行隔离安装。
-  当前托管补丁器只支持生产样本已确认的 `HDIFFSF20` 无压缩和 zlib；其他 HDiff 或压缩类型会回退完整文件，
+  GUI 原生发布版统一使用静态链接的 HDiffPatch。单文件差分支持 `HDIFFSF20`、`HDIFF13` 与 `HDIFFW26`，
+  覆盖无压缩、zlib/pzlib、bzip2、LZMA/LZMA2、Zstandard 和 LZ4。无法应用的目标通过现有流程下载完整文件。
   当前 `1.5.3` 预下载按钮和生产元数据发现已实测，小型隔离分卷的下载、MD5 校验与不解压已有自动测试，但没有
   下载该版真实约 `8.6 GB` 预下载包。权限不足、磁盘耗尽和暂停恢复仍需在真实大文件
-  流程中验证。原生 HDiffPatch 仅作
-  交叉测试，评估记录见 `Temp/findings/R19-hdiff-native-vs-managed.md`。
+  流程中验证。原生对照记录见 `Temp/findings/R19-hdiff-native-vs-managed.md`。
 - 终末地正式 `patch.url` 已通过 Range 确认是普通 ZIP，并确认 CDN 实际总长度可能与 `patch.package_size` 不同；当前
   没有完整下载或安装该约 48 GB 普通包。普通包与预下载缓存的自动测试使用小型隔离归档。
 - 生产接口实测 `1.2.4`、`1.3.3` 都直接提供到 `1.4.4` 的源版本专用补丁，不要求逐版本升级；两者分卷数量和大小
@@ -111,6 +111,7 @@ HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windo
 |---|---|
 | `HyperLauncher/` | Avalonia 桌面应用，包括窗口、页面、控件、主题、视图模型和 UI 服务。 |
 | `HyperSDK/` | 不依赖 Avalonia 的业务层，包括 API、内容缓存、账号、设置、下载、安装、校验、游戏探测和进程启动。 |
+| `HDiff/` | GUI 原生发布使用的 C 静态库工程，包含 HDiffPatch 5.1.3 的补丁源码和 C# 调用所需的接口。 |
 | `HyperSDK.Tests/` | HyperSDK 单元测试，覆盖游戏能力、启动参数、缓存和设置边界，以及官方更新的接口映射、AES 分卷、路径安全、HDIFFSF20、完整文件回退和中断状态。 |
 | `Temp/` | 官方启动器研究材料、抓取结果和历史交接文档，不参与构建。其中文档状态见 `Temp/README.md`。 |
 | `Directory.Build.props` | 全局目标框架、平台、AOT/裁剪分析和运行时特性开关。 |
@@ -149,6 +150,9 @@ dotnet run --project HyperLauncher\HyperLauncher.csproj -c Debug
 ```powershell
 dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
 ```
+
+发布使用 Visual Studio 的「使用 C++ 的桌面开发」工具链，从 `HDiff/hdiff.vcxproj` 生成并静态链接 `hdiff.lib`。
+普通 Debug 运行使用托管补丁器。
 
 发布产物默认位于：
 

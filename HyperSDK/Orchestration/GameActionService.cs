@@ -18,6 +18,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     private readonly IGameRegistry _registry;
     private readonly IGameContentResolver _content;
     private readonly DownloadHost _host;
+    private readonly IPatchApplier _patchApplier;
     private readonly ISettingsService? _settings;
     private readonly ILocalizationService? _localization;
     private readonly IAccountService? _account;
@@ -56,7 +57,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         IGameStateSink? sink = null,
         IIntegrityService? integrity = null,
         ITelemetry? telemetry = null,
-        IGameCatalogService? catalog = null)
+        IGameCatalogService? catalog = null,
+        IPatchApplier? patchApplier = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(registry);
@@ -65,6 +67,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         _selection = selection;
         _registry = registry;
         _host = host;
+        _patchApplier = patchApplier ?? new ManagedSingleStreamPatchApplier();
         _content = content ?? UnavailableContentResolver.Instance;
         _settings = settings;
         _localization = localization;
@@ -801,8 +804,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         // 整包安装和官方 v2 更新跳过逐文件预取，但仍应立即进入可暂停/取消的运行态。
         SetStatus(job, OperationStatus.Running);
 
-        var installer = new GameInstaller(
-            downloader, new ManagedSingleStreamPatchApplier(), _host.CreateInstallerOptions());
+        var installer = new GameInstaller(downloader, _patchApplier, _host.CreateInstallerOptions());
         var progress = ProgressFor<InstallProgress>(job);
 
         try

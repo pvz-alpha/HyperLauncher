@@ -43,11 +43,15 @@
 
     <!-- 第三方许可证与声明，随编译产物分发。 -->
     <Content Include="Licenses\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\HDiff\upstream\**\LICENSE*" Link="Licenses\HDiff\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\HyperSDK\HyperSDK.csproj" />
   </ItemGroup>
+
+  <Import Project="..\HDiff\hdiff.targets" Condition="'$(PublishAot)' == 'true'" />
 
 </Project>

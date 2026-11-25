@@ -1,0 +1,22 @@
+<Project>
+  <ItemGroup>
+    <DirectPInvoke Include="hdiff!hdiff_apply" />
+  </ItemGroup>
+
+  <Target Name="BuildHdiff" BeforeTargets="SetupOSSpecificProps">
+    <PropertyGroup>
+      <HDiffBuildDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NativeIntermediateOutputPath)', 'hdiff'))</HDiffBuildDir>
+      <HDiffVsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</HDiffVsWhere>
+    </PropertyGroup>
+    <Exec Command="&quot;$(HDiffVsWhere)&quot; -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.Component.MSBuild -find MSBuild\Current\Bin\MSBuild.exe"
+          Condition="'$(HDiffMSBuild)' == ''" ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="HDiffMSBuild" />
+    </Exec>
+    <Error Condition="'$(HDiffMSBuild)' == ''" Text="找不到 Visual Studio C++ x64 编译工具，无法生成 hdiff.lib。" />
+    <Exec Command="&quot;$(HDiffMSBuild)&quot; &quot;$(MSBuildThisFileDirectory)hdiff.vcxproj&quot; -nologo -v:minimal -p:Configuration=Release -p:Platform=x64 -p:HDiffBuildDir=&quot;$(HDiffBuildDir)&quot;" />
+    <ItemGroup>
+      <NativeLibrary Include="$(HDiffBuildDir)\hdiff.lib" />
+      <FileWrites Include="$(HDiffBuildDir)\**\*" />
+    </ItemGroup>
+  </Target>
+</Project>

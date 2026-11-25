@@ -2,6 +2,7 @@ using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
 using HyperSDK.Games;
+using HyperSDK.Install;
 using HyperSDK.Localization;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
@@ -141,6 +142,7 @@ public static class AppHost
 
         services.AddSingleton<IChannelSwitchService, ChannelSwitchService>();
 
+        services.AddSingleton<IPatchApplier, NativeHdiffPatchApplier>();
         services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
         services.AddSingleton<Services.GameIntegrityFlow>();

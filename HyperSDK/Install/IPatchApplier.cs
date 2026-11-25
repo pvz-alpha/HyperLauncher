@@ -57,6 +57,8 @@ public enum PatchFormat
     BsDiff,
 
     HDiffDirectory,
+
+    HDiffWindow,
 }
 
 public static class PatchFormats
@@ -64,6 +66,7 @@ public static class PatchFormats
     private static readonly (string Magic, PatchFormat Format)[] Signatures =
     [
         ("HDIFFSF20", PatchFormat.HDiffSingleCompressed),
+        ("HDIFFW26", PatchFormat.HDiffWindow),
         ("HDIFF19", PatchFormat.HDiff),
         ("HDIFF13", PatchFormat.HDiff),
         ("HDIFFSD", PatchFormat.HDiffDirectory),
