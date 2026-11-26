@@ -54,7 +54,7 @@ public sealed record LauncherGpuRules(
     [property: JsonPropertyName("Nvidia")] GpuVendorRules? Nvidia,
     [property: JsonPropertyName("AMD")] GpuVendorRules? Amd,
     [property: JsonPropertyName("Intel")] GpuVendorRules? Intel,
-    [property: JsonPropertyName("alert_silence_days")] int SilenceDays);
+    [property: JsonPropertyName("alert_silence_days")] int SilenceDays = 7);
 
 public sealed record GpuVendorRules(
     [property: JsonPropertyName("GPUWhiteList")] string[]? AllowList,

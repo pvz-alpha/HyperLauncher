@@ -74,6 +74,12 @@ public sealed record InstalledGame
     public string? Channel { get; init; }
 
     public string? SubChannel { get; init; }
+
+    /// <summary>扫描得到的容量可变化，路径、版本和渠道共同标识同一次操作的目标。</summary>
+    public bool HasSameIdentity(InstalledGame other) =>
+        string.Equals(AppCode, other.AppCode, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(InstallPath, other.InstallPath, StringComparison.OrdinalIgnoreCase) &&
+        Version == other.Version && Channel == other.Channel && SubChannel == other.SubChannel;
 }
 
 public sealed record GameInstallation

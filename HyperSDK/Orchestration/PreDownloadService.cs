@@ -271,6 +271,14 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true };
     }
 
+    public bool HasActiveTransfer(string appCode)
+    {
+        lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true } job && IsTransfer(job);
+    }
+
+    private static bool IsTransfer(Job job) =>
+        job.Status == OperationStatus.Queued || job.Phase == DownloadPhase.Download;
+
     public async Task<bool> StopTransferForUninstallAsync(string appCode, bool allowStop, CancellationToken cancellationToken = default)
     {
         Job? job;
@@ -278,7 +286,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         {
             job = _jobs.GetValueOrDefault(appCode);
             if (job is null) return true;
-            if (job.IsBusy && !allowStop) return false;
+            if (job.IsBusy && (!allowStop || !IsTransfer(job))) return false;
             job.Intent = StopIntent.Cancel;
         }
 
@@ -400,14 +408,42 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             return;
         }
 
-        var version = await _content
-            .GetPreDownloadAsync(job.AppCode, forceRefresh: true, job.Cts.Token)
-            .ConfigureAwait(false);
-        if (version?.OfficialPreDownload is not { } package ||
-            !string.Equals(root, ResolveRoot(job.AppCode), StringComparison.OrdinalIgnoreCase) ||
-            package.SourceVersion != _registry.Find(job.AppCode)?.Version)
+        Snapshot? previous;
+        lock (_gate) previous = _snapshots.GetValueOrDefault(job.AppCode);
+
+        var plan = await _content.CheckPreDownloadAsync(job.AppCode, job.Cts.Token).ConfigureAwait(false);
+        job.Cts.Token.ThrowIfCancellationRequested();
+        if (!string.Equals(root, ResolveRoot(job.AppCode), StringComparison.OrdinalIgnoreCase) ||
+            job.SourceVersion != _registry.Find(job.AppCode)?.Version)
         {
             SetStatus(job, OperationStatus.Idle);
+            return;
+        }
+
+        if (plan is PreDownloadPlan.Expired)
+        {
+            lock (_gate)
+            {
+                // 后台刷新可能已经取得下一期计划，只清除本次点击对应的旧快照。
+                if (ReferenceEquals(_snapshots.GetValueOrDefault(job.AppCode), previous))
+                    _snapshots.Remove(job.AppCode);
+            }
+            SetStatus(job, OperationStatus.Idle);
+            if (!_disposed)
+                _requests.OnNext(new GameActionRequest
+                {
+                    Kind = GameActionRequestKind.Warning,
+                    AppCode = job.AppCode,
+                    MessageKey = "game.pre_downloading_task_failed",
+                });
+            return;
+        }
+
+        if (plan is not PreDownloadPlan.Available(var version) || version.OfficialPreDownload is not { } package ||
+            package.SourceVersion != job.SourceVersion)
+        {
+            ReportFailure(job, "No valid pre-download plan was returned.",
+                "game.network_data_exception_check_game_version_failed");
             return;
         }
 

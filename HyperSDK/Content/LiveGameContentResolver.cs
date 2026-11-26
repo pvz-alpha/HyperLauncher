@@ -152,20 +152,33 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     public async Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await ReadPreDownloadPlanAsync(appCode, forceRefresh, cancellationToken).ConfigureAwait(false)
+            is PreDownloadPlan.Available(var version) ? version : null;
+
+    public Task<PreDownloadPlan> CheckPreDownloadAsync(string appCode, CancellationToken cancellationToken = default) =>
+        ReadPreDownloadPlanAsync(appCode, forceRefresh: true, cancellationToken);
+
+    private async Task<PreDownloadPlan> ReadPreDownloadPlanAsync(
+        string appCode, bool forceRefresh, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(appCode)) return null;
+        if (string.IsNullOrWhiteSpace(appCode)) return new PreDownloadPlan.Unavailable();
 
         appCode = CanonicalAppCode(appCode);
 
         var build = await GetBuildAsync(appCode, forceRefresh, cancellationToken).ConfigureAwait(false);
-        if (build?.Response.PrePatch is not { } pre) return null;
+        if (build is null) return new PreDownloadPlan.Unavailable();
 
-        var version = Trimmed(pre.Version);
+        var pre = build.Response.PrePatch;
+        var version = Trimmed(pre?.Version);
+        if (version is null && pre?.Patches is null or { Count: 0 } &&
+            build.UpdateStatus is GameUpdateStatus.Current or GameUpdateStatus.UpdateAvailable)
+            return new PreDownloadPlan.Expired();
+
         var sourceVersion = Trimmed(build.Response.RequestVersion);
-        if (version is null || sourceVersion is null) return null;
+        if (pre is null || version is null || sourceVersion is null) return new PreDownloadPlan.Unavailable();
 
-        if (!TryArchiveParts(pre.Patches, out var parts)) return null;
+        if (!TryArchiveParts(pre.Patches, out var parts)) return new PreDownloadPlan.Unavailable();
 
         if (!TryFileUrlPrefix(pre.FilePath, out var prefix) &&
             !TryFileUrlPrefix(build.Response.Package?.FilePath, out prefix))
@@ -174,7 +187,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             prefix = new Uri(parts[0].Url, ".");
         }
 
-        return new GameVersionInfo
+        return new PreDownloadPlan.Available(new GameVersionInfo
         {
             AppCode = appCode,
             Version = version,
@@ -188,7 +201,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
                 Parts = parts,
             },
             IsPreDownload = true,
-        };
+        });
     }
 
     public async Task<GameManifest?> GetManifestAsync(

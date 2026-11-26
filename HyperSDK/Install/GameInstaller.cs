@@ -545,7 +545,7 @@ public sealed partial class GameInstaller
             if (!PathSafety.TryResolve(root, relative, out var full, out _, out _)) { pump.Add(1, relative); continue; }
 
             var size = DurableFile.LengthOf(full);
-            if (DurableFile.TryDelete(full))
+            if (DeleteUninstallFile(full))
             {
                 removed++;
                 if (size > 0) freed += size;
@@ -577,14 +577,27 @@ public sealed partial class GameInstaller
 
         string[] EnumerateVictims()
         {
-            if (manifest is null) return EnumerateRelativeFiles(root);
-
-            return [.. manifest.Files.Select(static file => file.Path)
-                .Concat([GameConfigReader.FileName, InstallPaths.InstalledManifestFileName,
-                    "package_files", "verify_files", "verify_files.json"])
-                .Where(relative => manifest.Contains(relative) || DurableFile.Exists(Path.Combine(root, relative)))
-                .Distinct(StringComparer.OrdinalIgnoreCase)];
+            string[] metadata = ["package_files", "verify_files", "verify_files.json",
+                GameConfigReader.FileName, InstallPaths.InstalledManifestFileName];
+            var files = manifest?.Files.Select(static file => file.Path) ?? EnumerateRelativeFiles(root);
+            // 文件被占用时终止卸载，保留安装登记和清单供重试。
+            return [.. files.Except(metadata, StringComparer.OrdinalIgnoreCase), .. metadata];
         }
+    }
+
+    private static bool DeleteUninstallFile(string path)
+    {
+        var io = LongPath.Io(path);
+        try
+        {
+            var attributes = File.GetAttributes(io);
+            if (attributes.HasFlag(FileAttributes.ReadOnly))
+                File.SetAttributes(io, attributes & ~FileAttributes.ReadOnly);
+            File.Delete(io);
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
     }
 
     private static bool IsPreserved(string relativePath, IReadOnlyList<string> prefixes)

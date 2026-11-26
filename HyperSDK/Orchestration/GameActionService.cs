@@ -425,23 +425,36 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         await RefreshAsync(job.AppCode, CancellationToken.None).ConfigureAwait(false);
     }
 
-    public async Task UninstallAsync(string appCode, CancellationToken cancellationToken = default)
+    public Task UninstallAsync(string appCode, CancellationToken cancellationToken = default) =>
+        UninstallCoreAsync(appCode, expected: null, cancellationToken);
+
+    /// <summary>只卸载确认时的那份安装，并返回这份安装的操作结果。</summary>
+    public Task<bool> TryUninstallAsync(InstalledGame expected, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return UninstallCoreAsync(expected.AppCode, expected, cancellationToken);
+    }
+
+    private async Task<bool> UninstallCoreAsync(string appCode, InstalledGame? expected, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
 
         var game = _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame : null;
         var root = ResolveRoot(appCode, game);
-        if (root is null) return;
-        if (await IsGameRunningAsync(appCode, cancellationToken).ConfigureAwait(false)) return;
+        if (root is null || await IsGameRunningAsync(appCode, cancellationToken).ConfigureAwait(false)) return false;
+        if (expected is not null &&
+            (!string.Equals(root, expected.InstallPath, StringComparison.OrdinalIgnoreCase) ||
+             _registry.Find(appCode) is not { } current || !expected.HasSameIdentity(current)))
+            return false;
 
         if (InstallLocations.IsOfficialLauncherPath(root))
         {
-            Fail(appCode, "refusing to uninstall from the official launcher's directory");
-            return;
+            ReportUninstallFailure("refusing to uninstall from the official launcher's directory");
+            return false;
         }
 
         var job = BeginJob(appCode, LauncherOperation.Uninstall);
-        if (job is null) return;
+        if (job is null) return false;
 
         try
         {
@@ -453,19 +466,29 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                     ProgressFor<InstallProgress>(job), job.Cts.Token)
                 .ConfigureAwait(false);
 
-            await _registry.UnregisterAsync(appCode, cancellationToken).ConfigureAwait(false);
-            _rail.PostNow(new RailUpdate(appCode, GameState.Uninstalled, null, false));
+            if (expected is null || _registry.Find(appCode) is { } remaining && expected.HasSameIdentity(remaining))
+                await _registry.UnregisterAsync(appCode, CancellationToken.None).ConfigureAwait(false);
+            _rail.PostNow(new RailUpdate(appCode,
+                _registry.Find(appCode) is null ? GameState.Uninstalled : GameState.Installed, null, false));
             SetStatus(job, OperationStatus.Idle);
+            return true;
         }
         catch (Exception ex) when (ex is InstallException or IOException or UnauthorizedAccessException)
         {
-            Fail(appCode, ex.Message);
+            ReportUninstallFailure(ex.Message);
             SetStatus(job, OperationStatus.Faulted);
+            return false;
         }
         finally
         {
             EndJob(job);
             await RefreshAsync(appCode, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        void ReportUninstallFailure(string message)
+        {
+            if (expected is null) Fail(appCode, message, "gameresource.uninstall_game_failed");
+            else _telemetry?.Log(TelemetryLevel.Error, $"[{appCode}] {message}");
         }
     }
 
@@ -974,7 +997,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             var result = await _launcher.LaunchAsync(installed, settings, cancellationToken).ConfigureAwait(false);
 
             if (result.IsBlockedByLowDiskSpace)
-                Request(GameActionRequestKind.LaunchBlocked, appCode, message: result.Error);
+                Request(GameActionRequestKind.LaunchBlocked, appCode, message: result.Error,
+                    installPath: installed.InstallPath);
             else if (!result.Started)
                 Fail(appCode, result.Error ?? "the game did not start");
 
@@ -1211,7 +1235,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         return InstallLocations.Resolve(game, _registry, _settings);
     }
 
-    private void Request(GameActionRequestKind kind, string appCode, string? messageKey = null, string? message = null)
+    private void Request(GameActionRequestKind kind, string appCode, string? messageKey = null, string? message = null,
+        string? installPath = null)
     {
         if (_disposed) return;
         _requests.OnNext(new GameActionRequest
@@ -1220,6 +1245,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             AppCode = appCode,
             MessageKey = messageKey,
             Message = message,
+            InstallPath = installPath,
         });
     }
 

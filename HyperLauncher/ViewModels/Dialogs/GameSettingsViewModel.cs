@@ -660,33 +660,25 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             }
 
             var survey = await _uninstallSurvey.LoadAsync(install, _settings.Launcher.Language);
-            var activeTransfer = _actions.HasActiveTransfer(_appCode) || _preDownload.IsBusyFor(_appCode);
-            var prompt = Tr("gameresource.sure_uninstall_game");
-            if (activeTransfer)
-                prompt += "\n" + Tr("gameresource.re_currently_downloading_game_confirming_uninstallation");
+            var activeTransfer = _actions.HasActiveTransfer(_appCode);
+            var activePreDownload = _preDownload.HasActiveTransfer(_appCode);
+            var prompt = Tr(activeTransfer || activePreDownload
+                ? "gameresource.re_currently_downloading_game_confirming_uninstallation"
+                : "gameresource.sure_uninstall_game");
             var message = DestructiveMessage.Compose(prompt,
                 (LocationHeader, install.InstallPath),
                 (SizeOnDiskLabel, Humanise.Bytes(install.SizeOnDisk)));
-            var confirmed = await Dialogs.ConfirmAsync(new ConfirmRequest(UninstallLabel, message,
-                UninstallLabel, Tr("gameresource.cancel"), Destructive: true, Detail: survey));
-            if (!confirmed || !await _runningGame.ConfirmClosedAsync(_appCode) ||
-                _registry.Find(_appCode) is not { } current ||
-                !string.Equals(current.InstallPath, install.InstallPath, StringComparison.OrdinalIgnoreCase) ||
-                current.Version != install.Version || current.Channel != install.Channel || current.SubChannel != install.SubChannel)
+            var confirmed = await Dialogs.ConfirmAsync(new ConfirmRequest(Tr("modal.system_prompt"), message,
+                Tr("gameresource.ok"), Tr("gameresource.cancel"), Destructive: true, Detail: survey));
+            if (!confirmed || !IsSameInstallation() ||
+                !await _runningGame.ConfirmClosedAsync(_appCode) || !IsSameInstallation())
                 return;
 
             if (!await _actions.StopTransferForUninstallAsync(_appCode, activeTransfer) ||
-                !await _preDownload.StopTransferForUninstallAsync(_appCode, activeTransfer))
+                !await _preDownload.StopTransferForUninstallAsync(_appCode, activePreDownload) ||
+                !await _actions.TryUninstallAsync(install))
             {
-                _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
-                return;
-            }
-
-            await _actions.UninstallAsync(_appCode).ConfigureAwait(true);
-
-            if (_registry.Find(_appCode) is not null)
-            {
-                _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
+                _toasts.Show(Tr("gameresource.uninstall_game_failed"), ToastKind.Error);
                 return;
             }
 
@@ -703,6 +695,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         {
             IsBusy = false;
         }
+
+        bool IsSameInstallation() => _registry.Find(_appCode) is { } current && install.HasSameIdentity(current);
     }
 }
 

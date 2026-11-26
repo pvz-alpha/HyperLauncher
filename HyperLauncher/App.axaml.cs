@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using HyperLauncher.Composition;
 using HyperLauncher.Controls;
@@ -9,6 +10,7 @@ using HyperLauncher.Services;
 using HyperLauncher.ViewModels;
 using HyperLauncher.Views;
 using HyperSDK.Abstractions;
+using HyperSDK.Install;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Platform;
@@ -94,9 +96,12 @@ namespace HyperLauncher
                             case GameActionRequestKind.Notice when request.MessageKey is { } notice:
                                 toasts.Show(localization[notice], ToastKind.Success);
                                 break;
-                            case GameActionRequestKind.LaunchBlocked when request.Message is { } blocked:
-                                _ = dialogs.ConfirmAsync(new ConfirmRequest(
-                                    localization["modal.system_prompt"], blocked, ShowCancel: false));
+                            case GameActionRequestKind.Warning when request.MessageKey is { } warning:
+                                toasts.Show(localization[warning], ToastKind.Warning);
+                                break;
+                            case GameActionRequestKind.LaunchBlocked when request.Message is { } blocked &&
+                                    request.InstallPath is { Length: > 0 } installPath:
+                                _ = ShowLaunchDiskSpaceAsync(blocked, installPath);
                                 break;
                             case GameActionRequestKind.Error:
                                 var key = request.MessageKey ?? "error.unknown";
@@ -105,6 +110,17 @@ namespace HyperLauncher
                                 break;
                         }
                     });
+
+                async Task ShowLaunchDiskSpaceAsync(string message, string installPath)
+                {
+                    if (!await dialogs.ConfirmAsync(localization["modal.system_prompt"], message,
+                            localization["game.go_clean"], localization["game.later"])) return;
+
+                    var volume = new DirectoryInfo(DiskSpace.VolumeOf(installPath));
+                    if (volume.Exists)
+                        await mainWindow.Launcher.LaunchDirectoryInfoAsync(volume);
+                }
+
                 var refreshLifetime = new CancellationTokenSource();
                 var refreshToken = refreshLifetime.Token;
                 var refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };

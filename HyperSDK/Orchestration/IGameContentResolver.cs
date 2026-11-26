@@ -37,6 +37,15 @@ public enum GameUpdateStatus
     UpdateAvailable,
 }
 
+public closed record PreDownloadPlan
+{
+    public sealed record Available(GameVersionInfo Version) : PreDownloadPlan;
+
+    public sealed record Expired : PreDownloadPlan;
+
+    public sealed record Unavailable : PreDownloadPlan;
+}
+
 /// <summary>把生产更新接口解析为安装、更新和预下载计划。</summary>
 public interface IGameContentResolver
 {
@@ -63,6 +72,12 @@ public interface IGameContentResolver
         string appCode,
         bool forceRefresh = false,
         CancellationToken cancellationToken = default);
+
+    /// <summary>刷新预下载计划，区分服务端确认结束和未能取得有效响应。</summary>
+    async Task<PreDownloadPlan> CheckPreDownloadAsync(string appCode, CancellationToken cancellationToken = default) =>
+        await GetPreDownloadAsync(appCode, forceRefresh: true, cancellationToken).ConfigureAwait(false) is { } version
+            ? new PreDownloadPlan.Available(version)
+            : new PreDownloadPlan.Unavailable();
 
     /// <summary>下载并解析目标版本的完整文件清单。</summary>
     Task<GameManifest?> GetManifestAsync(GameVersionInfo version, CancellationToken cancellationToken = default);

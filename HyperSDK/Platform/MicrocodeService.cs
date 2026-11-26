@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
@@ -12,7 +13,10 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
     public const uint FixedRevision = 0x12B;
 
-    private static readonly uint[] CoveredModels = [0xB7, 0xBF];
+    // 官方读取 ProcessorNameString。部分第 13 代型号与上一代共用 CPUID 型号。
+    private static readonly SearchValues<string> CoveredCpuNames = SearchValues.Create(
+        ["13th", "14th", "i9-13", "i9-14", "i7-13", "i7-14", "i5-13", "i5-14"],
+        StringComparison.OrdinalIgnoreCase);
 
     private const string MarkerFileName = "microcode-notice.marker";
 
@@ -57,7 +61,7 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
             if (signature is null) return $"vendor={vendor} signature=?";
 
             var (family, model, stepping) = CpuId.Decode(signature.Value);
-            var covered = IsIntel(vendor) && IsCoveredModel(family, model);
+            var covered = IsCoveredCpu(HardwareProbe.CpuNameFromRegistry() ?? HardwareProbe.CpuName());
             var revision = covered ? HardwareProbe.MicrocodeRevision() : null;
             var affected = covered && (revision is null || revision < FixedRevision);
 
@@ -73,15 +77,9 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
     private async Task<MicrocodeInfo?> DetectAsync()
     {
-        if (!CpuId.IsSupported) return null;
-        if (!IsIntel(CpuId.Vendor())) return null;
-
-        var signature = CpuId.Signature();
-        if (signature is null) return null;
-
-        var (family, model, _) = CpuId.Decode(signature.Value);
-        if (!IsCoveredModel(family, model)) return null;
-        if (rules is not null && await rules.IsMicrocodeDetectionEnabledAsync().ConfigureAwait(false) == false) return null;
+        var cpuName = HardwareProbe.CpuNameFromRegistry() ?? HardwareProbe.CpuName();
+        if (!IsCoveredCpu(cpuName)) return null;
+        if (rules is not null && await rules.IsMicrocodeDetectionEnabledAsync().ConfigureAwait(false) != true) return null;
 
         var revision = HardwareProbe.MicrocodeRevision();
 
@@ -99,7 +97,7 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
         var info = new MicrocodeInfo
         {
-            CpuName = HardwareProbe.CpuName(),
+            CpuName = cpuName,
             BaseboardName = HardwareProbe.BaseboardName(),
             MicrocodeVersion = revision is null ? null : HardwareProbe.FormatRevision(revision.Value),
             BiosReleaseDate = HardwareProbe.BiosReleaseDate(),
@@ -116,11 +114,9 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
         return info;
     }
 
-    private static bool IsIntel(string? vendor) =>
-        string.Equals(vendor, CpuId.IntelVendor, StringComparison.Ordinal);
-
-    private static bool IsCoveredModel(uint family, uint model) =>
-        family == 6 && Array.IndexOf(CoveredModels, model) >= 0;
+    private static bool IsCoveredCpu(string? cpuName) =>
+        cpuName is not null && cpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase) &&
+        cpuName.AsSpan().ContainsAny(CoveredCpuNames);
 
     private bool MarkAndReportFirstCheck()
     {

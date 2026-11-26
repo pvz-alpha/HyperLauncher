@@ -128,6 +128,8 @@ public enum GameActionRequestKind
     Notice,
 
     LaunchBlocked,
+
+    Warning,
 }
 
 public sealed record GameActionRequest
@@ -138,6 +140,8 @@ public sealed record GameActionRequest
     public string? MessageKey { get; init; }
 
     public string? Message { get; init; }
+
+    public string? InstallPath { get; init; }
 
     public Uri? Uri { get; init; }
 }

@@ -33,6 +33,26 @@ public sealed class EndfieldDriverAdvisory(
         }
 
         var preferences = settings.GetGame(appCode);
+        if (_gpu is { } gpuRules)
+        {
+            foreach (var driver in drivers)
+            {
+                var rule = driver.Vendor switch
+                {
+                    GraphicsVendor.Nvidia => gpuRules.Nvidia,
+                    GraphicsVendor.Amd => gpuRules.Amd,
+                    GraphicsVendor.Intel => gpuRules.Intel,
+                    _ => null,
+                };
+                if (rule is not { SuggestedVersion: { Length: > 0 } suggested } || !IsAffected(driver, rule))
+                    continue;
+
+                // 官方先消费通用驱动检测结果，该分支不再显示 NVIDIA 特殊版本提醒。
+                return preferences.GpuDriverWarningSnoozedUntil > now ||
+                       await ShowDriverWarningAsync(appCode, driver, suggested, gpuRules.SilenceDays, now);
+            }
+        }
+
         if (preferences is { RenderMode: RenderMode.Vulkan } && !(preferences.NvidiaDriverWarningSnoozedUntil > now) &&
             _nvidia is { Enabled: true, VersionList: { } list } rules)
         {
@@ -41,25 +61,9 @@ public sealed class EndfieldDriverAdvisory(
             var release = drivers.Select(static driver => driver.NvidiaRelease)
                 .FirstOrDefault(version => version is not null && versions.Contains(version));
             if (release is not null)
-            {
                 await ShowNvidiaWarningAsync(appCode, release, rules.SilenceDays, now);
-                return true;
-            }
         }
 
-        if (_gpu is null || preferences.GpuDriverWarningSnoozedUntil > now) return true;
-        foreach (var driver in drivers)
-        {
-            var rule = driver.Vendor switch
-            {
-                GraphicsVendor.Nvidia => _gpu.Nvidia,
-                GraphicsVendor.Amd => _gpu.Amd,
-                GraphicsVendor.Intel => _gpu.Intel,
-                _ => null,
-            };
-            if (rule is { SuggestedVersion: { Length: > 0 } suggested } && IsAffected(driver, rule))
-                return await ShowDriverWarningAsync(appCode, driver, suggested, _gpu.SilenceDays, now);
-        }
         return true;
     }
 
@@ -84,6 +88,7 @@ public sealed class EndfieldDriverAdvisory(
 
     private async Task<bool> ShowDriverWarningAsync(string appCode, GraphicsDriver driver, string suggested, int days, DateTimeOffset now)
     {
+        if (days > 30) days = 7;
         var silence = SilenceOption(days);
         var message = localization["gpu.device_installed_driver_version_may_some_known"]
             .Replace("%1", driver.Name, StringComparison.Ordinal)

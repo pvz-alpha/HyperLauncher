@@ -71,6 +71,9 @@
     </Window.Resources>
 
     <Window.Styles>
+        <Style Selector="Button#MessageCenterButton:not(.notice-open)">
+            <Setter Property="ToolTip.Tip" Value="{Binding Strings.MessageCenter}"/>
+        </Style>
         <Style Selector="Button.account-option">
             <Setter Property="MinHeight" Value="36"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -182,9 +185,9 @@
                         <Panel IsVisible="{Binding HasMicrocodeNotice}">
                             <Button Name="MessageCenterButton"
                                     Theme="{StaticResource HeaderButtonTheme}"
+                                    Classes.notice-open="{Binding IsMicrocodeNoticeOpen}"
                                     Command="{Binding ShowMessageCenter}"
-                                    AutomationProperties.Name="{Binding Strings.MessageCenter}"
-                                    ToolTip.Tip="{Binding Strings.MessageCenter}">
+                                    AutomationProperties.Name="{Binding Strings.MessageCenter}">
                                 <Image Width="15" Height="15" Source="{StaticResource IconArtHeaderNoticeBell}"/>
                             </Button>
                             <Popup PlacementTarget="{Binding #MessageCenterButton}"
@@ -192,9 +195,11 @@
                                    HorizontalOffset="112"
                                    VerticalOffset="11"
                                    IsLightDismissEnabled="True"
+                                   OverlayDismissEventPassThrough="True"
+                                   OverlayInputPassThroughElement="{Binding #MessageCenterButton}"
                                    IsOpen="{Binding IsMicrocodeNoticeOpen, Mode=TwoWay}">
                                 <Border Width="365"
-                                        Background="{DynamicResource HlPanelBrush}"
+                                        Background="{DynamicResource HlSurfaceStrongBrush}"
                                         CornerRadius="{StaticResource HlCornerRadiusLarge}"
                                         BorderBrush="{DynamicResource HlBorderBrush}"
                                         BorderThickness="{StaticResource HlBorderThicknessThin}"
