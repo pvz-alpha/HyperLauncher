@@ -63,6 +63,9 @@ public sealed class MediaFileCache : IDisposable
     private readonly SemaphoreSlim _videoEviction = new(1, 1);
     private readonly SemaphoreSlim _commitGate = new(1, 1);
     private readonly Lock _stateGate = new();
+    private readonly Task _initialization;
+    private long _imageBytes;
+    private long _videoBytes;
     private CancellationTokenSource _generationCancellation = new();
     private int _generation;
     private int _disposed;
@@ -94,8 +97,7 @@ public sealed class MediaFileCache : IDisposable
         _time = timeProvider ?? TimeProvider.System;
         ValidateOptions(_options);
 
-        CleanupTemporaryFiles();
-        EnforceExistingBudgets();
+        _initialization = Task.Run(InitializeCache);
     }
 
     public string RootDirectory => _rootDirectory;
@@ -178,12 +180,24 @@ public sealed class MediaFileCache : IDisposable
             .ReadAsStreamAsync(downloadToken)
             .ConfigureAwait(false);
 
+        if (response.Content.Headers.ContentLength is > 0 and var length && length <= Array.MaxLength)
+        {
+            var bytes = GC.AllocateUninitializedArray<byte>((int)length);
+            for (var offset = 0; offset < bytes.Length;)
+            {
+                var read = await ReadAsync(source, bytes.AsMemory(offset), downloadToken).ConfigureAwait(false);
+                if (read == 0) throw new HttpRequestException("媒体响应在完整下载前已中断。");
+                offset += read;
+            }
+            return bytes;
+        }
+
         using var memory = new MemoryStream();
         var buffer = new byte[81_920];
         long total = 0;
         while (true)
         {
-            var read = await source.ReadAsync(buffer, downloadToken).ConfigureAwait(false);
+            var read = await ReadAsync(source, buffer, downloadToken).ConfigureAwait(false);
             if (read <= 0) break;
 
             total += read;
@@ -215,7 +229,11 @@ public sealed class MediaFileCache : IDisposable
         _commitGate.Wait();
         try
         {
-            return !File.Exists(path) || TryDelete(path);
+            var length = EntryLength(path);
+            if (length == 0 && !File.Exists(path)) return true;
+            if (!TryDelete(path)) return false;
+            BytesFor(kind) -= length;
+            return true;
         }
         finally
         {
@@ -228,7 +246,11 @@ public sealed class MediaFileCache : IDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         cancellationToken.ThrowIfCancellationRequested();
         NotifyClearing();
-        return Task.Run(() => Clear(cancellationToken), cancellationToken);
+        return Task.Run(async () =>
+        {
+            await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return Clear(cancellationToken);
+        }, cancellationToken);
     }
 
     public void Dispose()
@@ -295,6 +317,7 @@ public sealed class MediaFileCache : IDisposable
                 _disposeCancellation.Token);
             var downloadToken = lifetime.Token;
 
+            await _initialization.WaitAsync(downloadToken).ConfigureAwait(false);
             Directory.CreateDirectory(directory);
 
             using var request = new HttpRequestMessage(HttpMethod.Get, key.Url);
@@ -340,35 +363,24 @@ public sealed class MediaFileCache : IDisposable
             if (expectedLength is { } length && total != length)
                 throw new HttpRequestException("媒体响应在完整下载前已中断。");
 
-            var partitionGate = key.Kind == MediaCacheKind.Image ? _imageEviction : _videoEviction;
-            await partitionGate.WaitAsync(downloadToken).ConfigureAwait(false);
+            // 发布前设置时间戳，避免读者与设置时间戳的文件句柄争用。
+            SetTimes(temporary, _time.GetUtcNow());
+            bool overBudget;
+            await _commitGate.WaitAsync(downloadToken).ConfigureAwait(false);
             try
             {
-                await _commitGate.WaitAsync(downloadToken).ConfigureAwait(false);
-                try
-                {
-                    if (generation != Volatile.Read(ref _generation))
-                    {
-                        return null;
-                    }
-
-                    File.Move(temporary, path, overwrite: true);
-                    SetTimes(path, _time.GetUtcNow());
-                    EvictFiles(
-                        key.Kind,
-                        path,
-                        preserveRecent: true,
-                        downloadToken);
-                }
-                finally
-                {
-                    _commitGate.Release();
-                }
+                if (generation != _generation) return null;
+                var previousLength = EntryLength(path);
+                File.Move(temporary, path, overwrite: true);
+                overBudget = (BytesFor(key.Kind) += total - previousLength) > BudgetBytes(key.Kind);
             }
             finally
             {
-                partitionGate.Release();
+                _commitGate.Release();
             }
+
+            if (overBudget)
+                await EvictOverBudgetAsync(key.Kind, path, generation, downloadToken).ConfigureAwait(false);
 
             if (generation != Volatile.Read(ref _generation)) return null;
             return File.Exists(path) ? path : null;
@@ -426,31 +438,54 @@ public sealed class MediaFileCache : IDisposable
         return await source.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
     }
 
-    private void EvictFiles(
-        MediaCacheKind kind,
-        string? protectedPath,
-        bool preserveRecent,
-        CancellationToken cancellationToken)
+    private async Task EvictOverBudgetAsync(MediaCacheKind kind, string protectedPath, int generation, CancellationToken ct)
     {
-        var directory = DirectoryFor(kind);
-        if (!Directory.Exists(directory)) return;
-
-        var files = EnumerateMediaFiles(directory).ToArray();
-        var total = files.Sum(static file => file.Length);
-        var budget = BudgetBytes(kind);
-        var recentCutoff = _time.GetUtcNow().UtcDateTime - _options.EvictionGracePeriod;
-
-        foreach (var file in files
-                     .Where(file => !string.Equals(
-                         file.FullName,
-                         protectedPath,
-                         StringComparison.OrdinalIgnoreCase))
-                     .Where(file => !preserveRecent || file.LastAccessTimeUtc <= recentCutoff)
-                     .OrderBy(static file => file.LastAccessTimeUtc))
+        var gate = kind == MediaCacheKind.Image ? _imageEviction : _videoEviction;
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (total <= budget) break;
+            await _commitGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (generation != _generation || BytesFor(kind) <= BudgetBytes(kind)) return;
+            }
+            finally
+            {
+                _commitGate.Release();
+            }
 
+            var cutoff = _time.GetUtcNow().UtcDateTime - _options.EvictionGracePeriod;
+            var files = EnumerateMediaFiles(DirectoryFor(kind))
+                .Where(file => !string.Equals(file.FullName, protectedPath, StringComparison.OrdinalIgnoreCase) &&
+                               file.LastAccessTimeUtc <= cutoff)
+                .OrderBy(static file => file.LastAccessTimeUtc)
+                .ToArray();
+            await _commitGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (generation == _generation) DeleteOverBudget(kind, files, cutoff, ct);
+            }
+            finally
+            {
+                _commitGate.Release();
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private void DeleteOverBudget(MediaCacheKind kind, FileInfo[] files, DateTime cutoff, CancellationToken ct)
+    {
+        ref var total = ref BytesFor(kind);
+        var budget = BudgetBytes(kind);
+        foreach (var file in files)
+        {
+            if (total <= budget) break;
+            ct.ThrowIfCancellationRequested();
+            file.Refresh();
+            if (!file.Exists || file.LastAccessTimeUtc > cutoff) continue;
             var length = file.Length;
             if (TryDelete(file.FullName)) total -= length;
         }
@@ -500,14 +535,19 @@ public sealed class MediaFileCache : IDisposable
             }
             previousGeneration.Cancel();
 
-            foreach (var directory in CacheDirectories())
+            foreach (var kind in new[] { MediaCacheKind.Image, MediaCacheKind.Video })
             {
-                if (!Directory.Exists(directory)) continue;
+                var directory = DirectoryFor(kind);
+                if (!Directory.Exists(directory))
+                {
+                    BytesFor(kind) = 0;
+                    continue;
+                }
 
-                IEnumerable<string> paths;
+                FileInfo[] files;
                 try
                 {
-                    paths = [.. Directory.EnumerateFiles(directory)];
+                    files = new DirectoryInfo(directory).GetFiles();
                 }
                 catch (Exception ex)
                 {
@@ -515,13 +555,15 @@ public sealed class MediaFileCache : IDisposable
                     continue;
                 }
 
-                foreach (var path in paths)
+                foreach (var file in files)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
-                        var length = new FileInfo(path).Length;
-                        File.Delete(path);
+                        var length = file.Length;
+                        File.Delete(file.FullName);
+                        if (!file.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                            BytesFor(kind) = Math.Max(0, BytesFor(kind) - length);
                         released = checked(released + length);
                     }
                     catch (Exception ex)
@@ -558,7 +600,9 @@ public sealed class MediaFileCache : IDisposable
     {
         try
         {
-            File.SetLastAccessTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+            var now = _time.GetUtcNow().UtcDateTime;
+            if (now - File.GetLastAccessTimeUtc(path) >= _options.EvictionGracePeriod)
+                File.SetLastAccessTimeUtc(path, now);
         }
         catch (Exception ex)
         {
@@ -596,9 +640,8 @@ public sealed class MediaFileCache : IDisposable
     }
 
     private static IEnumerable<FileInfo> EnumerateMediaFiles(string directory) =>
-        Directory.EnumerateFiles(directory)
-            .Where(static path => !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
-            .Select(static path => new FileInfo(path));
+        new DirectoryInfo(directory).EnumerateFiles()
+            .Where(static file => !file.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
 
     private void CleanupTemporaryFiles()
     {
@@ -616,19 +659,44 @@ public sealed class MediaFileCache : IDisposable
         }
     }
 
-    private void EnforceExistingBudgets()
+    private void InitializeCache()
     {
-        foreach (var kind in new[] { MediaCacheKind.Image, MediaCacheKind.Video })
+        _commitGate.Wait();
+        try
         {
-            try
+            CleanupTemporaryFiles();
+            foreach (var kind in new[] { MediaCacheKind.Image, MediaCacheKind.Video })
             {
-                EvictFiles(kind, protectedPath: null, preserveRecent: false, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine($"[media-cache] startup eviction did not complete ({ex.GetType().Name}).");
+                try
+                {
+                    var directory = DirectoryFor(kind);
+                    if (!Directory.Exists(directory)) continue;
+
+                    var files = EnumerateMediaFiles(directory).ToArray();
+                    var length = files.Sum(static file => file.Length);
+                    BytesFor(kind) = length;
+                    if (length > BudgetBytes(kind))
+                        DeleteOverBudget(kind, [.. files.OrderBy(static file => file.LastAccessTimeUtc)], DateTime.MaxValue, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Trace.WriteLine($"[media-cache] startup eviction did not complete ({ex.GetType().Name}).");
+                }
             }
         }
+        finally
+        {
+            _commitGate.Release();
+        }
+    }
+
+    private ref long BytesFor(MediaCacheKind kind) =>
+        ref (kind == MediaCacheKind.Image ? ref _imageBytes : ref _videoBytes);
+
+    private static long EntryLength(string path)
+    {
+        var file = new FileInfo(path);
+        return file.Exists ? file.Length : 0;
     }
 
     private long BudgetBytes(MediaCacheKind kind) =>

@@ -38,6 +38,8 @@ public sealed record GameLaunchResult
     public string? CommandLine { get; init; }
 
     public string? Error { get; init; }
+
+    public bool IsBlockedByLowDiskSpace { get; init; }
 }
 
 /// <summary>创建和检查桌面游戏快捷方式。</summary>

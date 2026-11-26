@@ -24,7 +24,7 @@
                    IsVisible="{Binding HasSubtitle}"
                    FontSize="12"
                    Foreground="{DynamicResource HlTextDisabledBrush}"
-                   TextTrimming="CharacterEllipsis" />
+                   TextWrapping="Wrap" />
       </StackPanel>
 
       <Border Grid.Row="1"

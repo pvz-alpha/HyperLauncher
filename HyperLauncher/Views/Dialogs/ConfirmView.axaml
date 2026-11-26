@@ -61,17 +61,70 @@
     <StackPanel Spacing="12" MinHeight="48">
       <TextBlock Classes="dialog-label"
                  IsVisible="{Binding HasMessage}"
+                 TextWrapping="Wrap"
                  Text="{Binding Message}" />
 
       <ContentControl Content="{Binding Detail}" IsVisible="{Binding HasDetail}">
         <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:PurchaseLinkDetail">
+            <Button Classes="dialog-inline" HorizontalAlignment="Left"
+                    Content="{Binding Label}" Click="OnOpenPurchasePage" />
+          </DataTemplate>
+          <DataTemplate DataType="vm:ChoiceConfirmDetail">
+            <CheckBox Theme="{DynamicResource HlCompactCheckBox}" Content="{Binding Label}"
+                      IsChecked="{Binding Selected, Mode=TwoWay}" />
+          </DataTemplate>
+          <DataTemplate DataType="vm:CloseBehaviourDetail">
+            <StackPanel Spacing="4">
+              <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="FirstCloseBehaviour"
+                           Content="{Binding MinimizeLabel}" IsChecked="{Binding Minimize, Mode=TwoWay}" />
+              <RadioButton Theme="{DynamicResource HlSettingsRadio}" GroupName="FirstCloseBehaviour"
+                           Content="{Binding ExitLabel}" IsChecked="{Binding Exit, Mode=TwoWay}" />
+            </StackPanel>
+          </DataTemplate>
+          <DataTemplate DataType="vm:ProtocolConfirmDetail">
+            <ItemsControl ItemsSource="{Binding Documents}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:ProtocolDocument">
+                  <Button Classes="dialog-inline" HorizontalAlignment="Left"
+                          Content="{Binding Label}" Click="OnOpenProtocolDocument" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </DataTemplate>
+          <DataTemplate DataType="vm:CharacterChoiceDetail">
+            <ComboBox ItemsSource="{Binding Choices}"
+                      SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch" />
+          </DataTemplate>
+          <DataTemplate DataType="vm:UninstallSurveyDetail">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="dialog-label" Text="{Binding Title}" TextWrapping="Wrap" />
+              <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Options}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="5" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:UninstallSurveyOption">
+                      <CheckBox Theme="{DynamicResource HlCompactCheckBox}"
+                                IsChecked="{Binding IsSelected, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                        <TextBlock Text="{Binding Content}" TextWrapping="Wrap" />
+                      </CheckBox>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </DataTemplate>
           <DataTemplate DataType="vm:InstallConfirmDetail">
             <StackPanel Spacing="12">
               <StackPanel Spacing="8">
                 <TextBlock Classes="dialog-label" Text="{Binding PathLabel}" />
-                <Border Background="{DynamicResource HlControlBackgroundBrush}"
-                        BorderBrush="{DynamicResource HlBorderBrush}" BorderThickness="1"
-                        CornerRadius="8" ClipToBounds="True">
+                <Button Classes="dialog-secondary" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch" Padding="0" MinHeight="44"
+                        Background="{DynamicResource HlControlBackgroundBrush}"
+                        AutomationProperties.Name="{Binding BrowseLabel}" Click="OnChooseInstallFolder">
                   <Grid ColumnDefinitions="*,Auto" MinHeight="44">
                     <TextBlock Margin="12,0"
                                VerticalAlignment="Center"
@@ -79,19 +132,17 @@
                                TextTrimming="CharacterEllipsis"
                                Text="{Binding DisplayPath}"
                                ToolTip.Tip="{Binding DisplayPath}" />
-                    <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource HlDividerBrush}">
-                      <Button Classes="dialog-secondary" Width="44" MinWidth="0" Height="44"
-                              Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0"
-                              ToolTip.Tip="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}"
-                              Click="OnChooseInstallFolder">
-                        <Image Source="{StaticResource IconArtEdit}" Width="16" Height="16" />
-                      </Button>
+                    <Border Grid.Column="1" Width="44" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource HlDividerBrush}">
+                      <Image Source="{StaticResource IconArtEdit}" Width="16" Height="16" />
                     </Border>
                   </Grid>
-                </Border>
+                </Button>
               </StackPanel>
               <StackPanel Spacing="4">
-                <TextBlock Classes="dialog-label" Text="{Binding Space}" TextWrapping="Wrap" />
+                <TextBlock Classes="dialog-label" Text="{Binding Space}" TextWrapping="Wrap"
+                           IsVisible="{Binding !ShowLinkedInstall}" />
+                <TextBlock Classes="dialog-label" Text="{Binding LinkedInstallText}" TextWrapping="Wrap"
+                           IsVisible="{Binding ShowLinkedInstall}" />
                 <TextBlock Classes="dialog-hint insufficient" Text="{Binding Problem}"
                            IsVisible="{Binding HasProblem}" TextWrapping="Wrap" />
                 <TextBlock Classes="dialog-hint" Text="{Binding SolidStateRecommendation}"
@@ -127,8 +178,12 @@
                          Text="{Binding InsufficientText}" TextWrapping="Wrap" />
               <Border Background="{DynamicResource HlOverlay10Brush}" CornerRadius="6"
                       MinHeight="34" Padding="10,7" Margin="0,2,0,0">
-                <TextBlock Classes="dialog-hint" VerticalAlignment="Center"
-                           Text="{Binding Note, StringFormat='- {0}'}" />
+                <StackPanel Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Classes="dialog-hint" TextWrapping="Wrap"
+                             Text="{Binding Note, StringFormat='- {0}'}" />
+                  <TextBlock Classes="dialog-hint" TextWrapping="Wrap" IsVisible="{Binding ShowDiskNote}"
+                             Text="{Binding DiskNote, StringFormat='- {0}'}" />
+                </StackPanel>
               </Border>
             </StackPanel>
           </DataTemplate>
@@ -140,10 +195,11 @@
       <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
         <Button Classes="dialog-secondary confirm-action"
                 HorizontalAlignment="Stretch"
+                IsVisible="{Binding ShowCancel}"
                 Content="{Binding CancelLabel}"
                 Command="{Binding Reject}"
                 IsCancel="True" />
-        <Button Grid.Column="1"
+        <Button Grid.Column="{Binding ConfirmColumn}" Grid.ColumnSpan="{Binding ConfirmColumnSpan}"
                 Classes="dialog-primary confirm-action"
                 Classes.destructive="{Binding IsDestructive}"
                 HorizontalAlignment="Stretch"

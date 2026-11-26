@@ -21,6 +21,20 @@ public partial class ConfirmView : UserControl
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
+    private void OnOpenProtocolDocument(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ProtocolDocument document })
+            SafeLink.Open(document.Link);
+    }
+
+    private async void OnOpenPurchasePage(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: PurchaseLinkDetail detail } button) return;
+        button.IsEnabled = false;
+        try { await detail.OpenAsync(); }
+        finally { button.IsEnabled = true; }
+    }
+
     private async void OnChooseInstallFolder(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: InstallConfirmDetail detail }) return;

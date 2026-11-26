@@ -14,5 +14,6 @@ namespace HyperSDK.Api;
 [JsonSerializable(typeof(ApiErrorEnvelope))]
 [JsonSerializable(typeof(GetKanbanResponse))]
 [JsonSerializable(typeof(GetGameAccountListResponse))]
+[JsonSerializable(typeof(GamePurchaseStatus))]
 [JsonSerializable(typeof(GetSurveyPotResponse))]
 public sealed partial class ApiJsonContext : JsonSerializerContext;

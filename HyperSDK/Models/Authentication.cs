@@ -16,6 +16,8 @@ public sealed class AccountSecurityChallenge(string siteKey, string challenge, b
     public string Challenge { get; } = challenge;
     public bool Offline { get; } = offline;
     public bool NewCaptcha { get; } = newCaptcha;
+    public string? RiskType { get; init; }
+    public bool UsesGeetest4 => RiskType is not null;
 }
 
 public sealed class AccountSecurityProof(string challenge, string validate, string seccode)
@@ -23,11 +25,24 @@ public sealed class AccountSecurityProof(string challenge, string validate, stri
     [JsonPropertyName("geetest_challenge")] public string Challenge { get; } = challenge;
     [JsonPropertyName("geetest_validate")] public string Validate { get; } = validate;
     [JsonPropertyName("geetest_seccode")] public string Seccode { get; } = seccode;
+    [JsonIgnore] public AccountSecurityProofV4? Geetest4 { get; init; }
 
     [JsonIgnore] public bool IsComplete =>
-        !string.IsNullOrWhiteSpace(Challenge)
+        Geetest4?.IsComplete ?? (!string.IsNullOrWhiteSpace(Challenge)
         && !string.IsNullOrWhiteSpace(Validate)
-        && !string.IsNullOrWhiteSpace(Seccode);
+        && !string.IsNullOrWhiteSpace(Seccode));
+}
+
+public sealed class AccountSecurityProofV4(string challenge, string lotNumber, string passToken, string generatedAt, string output)
+{
+    [JsonPropertyName("challenge")] public string Challenge { get; } = challenge;
+    [JsonPropertyName("lot_number")] public string LotNumber { get; } = lotNumber;
+    [JsonPropertyName("pass_token")] public string PassToken { get; } = passToken;
+    [JsonPropertyName("gen_time")] public string GeneratedAt { get; } = generatedAt;
+    [JsonPropertyName("captcha_output")] public string Output { get; } = output;
+    [JsonIgnore] public bool IsComplete =>
+        !string.IsNullOrWhiteSpace(Challenge) && !string.IsNullOrWhiteSpace(LotNumber) &&
+        !string.IsNullOrWhiteSpace(PassToken) && !string.IsNullOrWhiteSpace(GeneratedAt) && !string.IsNullOrWhiteSpace(Output);
 }
 
 public delegate Task<AccountSecurityProof?> AccountSecurityVerifier(

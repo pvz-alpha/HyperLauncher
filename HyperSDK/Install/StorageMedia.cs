@@ -5,22 +5,31 @@ using Windows.Win32.System.Ioctl;
 
 namespace HyperSDK.Install;
 
+internal enum StorageMediaKind
+{
+    Unknown,
+    Rotational,
+    SolidState,
+}
+
 public static class StorageMedia
 {
-    public static unsafe bool IsSolidState(string path)
+    public static bool IsSolidState(string path) => GetKind(path) == StorageMediaKind.SolidState;
+
+    internal static unsafe StorageMediaKind GetKind(string path)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows()) return StorageMediaKind.Unknown;
         var root = DiskSpace.VolumeOf(path);
-        if (root is not [_, ':', '\\']) return false;
+        if (root is not [_, ':', '\\']) return StorageMediaKind.Unknown;
 
         var volume = OpenDevice($@"\\.\{root[..2]}");
-        if (volume == HANDLE.INVALID_HANDLE_VALUE) return false;
+        if (volume == HANDLE.INVALID_HANDLE_VALUE) return StorageMediaKind.Unknown;
         var number = default(STORAGE_DEVICE_NUMBER);
         try
         {
             if (Query(volume, PInvoke.IOCTL_STORAGE_GET_DEVICE_NUMBER, null, 0, &number, sizeof(STORAGE_DEVICE_NUMBER)) <
                 sizeof(STORAGE_DEVICE_NUMBER) || number.DeviceType != (uint)FILE_DEVICE_TYPE.FILE_DEVICE_DISK)
-                return false;
+                return StorageMediaKind.Unknown;
         }
         finally
         {
@@ -28,7 +37,7 @@ public static class StorageMedia
         }
 
         var physical = OpenDevice($@"\\.\PhysicalDrive{number.DeviceNumber}");
-        if (physical == HANDLE.INVALID_HANDLE_VALUE) return false;
+        if (physical == HANDLE.INVALID_HANDLE_VALUE) return StorageMediaKind.Unknown;
 
         try
         {
@@ -38,18 +47,23 @@ public static class StorageMedia
             var count = Query(physical, PInvoke.IOCTL_STORAGE_QUERY_PROPERTY, &property, sizeof(STORAGE_PROPERTY_QUERY),
                 buffer, bufferSize);
             var descriptor = count >= sizeof(STORAGE_DEVICE_DESCRIPTOR) ? (STORAGE_DEVICE_DESCRIPTOR*)buffer : null;
-            if (descriptor is not null && descriptor->BusType == STORAGE_BUS_TYPE.BusTypeNvme) return true;
+            if (descriptor is not null && descriptor->BusType == STORAGE_BUS_TYPE.BusTypeNvme)
+                return StorageMediaKind.SolidState;
 
             property.PropertyId = STORAGE_PROPERTY_ID.StorageDeviceSeekPenaltyProperty;
             var seek = default(DEVICE_SEEK_PENALTY_DESCRIPTOR);
-            if (Query(physical, PInvoke.IOCTL_STORAGE_QUERY_PROPERTY, &property, sizeof(STORAGE_PROPERTY_QUERY),
-                    &seek, sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR)) >= sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR) &&
-                seek.IncursSeekPenalty == 0)
-                return true;
+            var knownSeekPenalty = Query(physical, PInvoke.IOCTL_STORAGE_QUERY_PROPERTY, &property,
+                sizeof(STORAGE_PROPERTY_QUERY), &seek, sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR)) >=
+                sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR);
+            if (knownSeekPenalty && seek.IncursSeekPenalty == 0)
+                return StorageMediaKind.SolidState;
 
-            return descriptor is not null && descriptor->BusType == STORAGE_BUS_TYPE.BusTypeUsb &&
-                   descriptor->ProductIdOffset > 0 && descriptor->ProductIdOffset < count &&
-                   IsKnownUsbSsd(new ReadOnlySpan<byte>(buffer, count)[(int)descriptor->ProductIdOffset..]);
+            if (descriptor is not null && descriptor->BusType == STORAGE_BUS_TYPE.BusTypeUsb &&
+                descriptor->ProductIdOffset > 0 && descriptor->ProductIdOffset < count &&
+                IsKnownUsbSsd(new ReadOnlySpan<byte>(buffer, count)[(int)descriptor->ProductIdOffset..]))
+                return StorageMediaKind.SolidState;
+
+            return knownSeekPenalty ? StorageMediaKind.Rotational : StorageMediaKind.Unknown;
         }
         finally
         {

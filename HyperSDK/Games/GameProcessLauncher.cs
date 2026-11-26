@@ -4,6 +4,7 @@ using System.Diagnostics;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
+using HyperSDK.Orchestration;
 using Windows.Win32;
 using Windows.Win32.System.Threading;
 
@@ -16,6 +17,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private const int ErrorPathNotFound = 3;
     private const int ErrorAccessDenied = 5;
     private const int ErrorBadExeFormat = 193;
+    private const long EndfieldStartupRequiredBytes = 512L << 20;
     private const int ErrorElevationRequired = 740;
     private const int ErrorCancelled = 1223;
 
@@ -33,6 +35,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
     private readonly ILocalizationService? _localization;
     private readonly ITelemetry? _telemetry;
     private readonly IGameInjectionService? _injection;
+    private readonly bool _writeLauncherMetadata;
 
     private readonly ConcurrentDictionary<int, TrackedProcess> _tracked = new();
     private readonly StateSignal<IReadOnlySet<string>> _running = new(Empty);
@@ -48,7 +51,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         GameLaunchProfile? profile = null,
         ILocalizationService? localization = null,
         ITelemetry? telemetry = null,
-        IGameInjectionService? injection = null)
+        IGameInjectionService? injection = null,
+        bool writeLauncherMetadata = false)
     {
         ArgumentNullException.ThrowIfNull(bootstrap);
         ArgumentNullException.ThrowIfNull(settings);
@@ -59,6 +63,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         _localization = localization;
         _telemetry = telemetry;
         _injection = injection;
+        _writeLauncherMetadata = writeLauncherMetadata;
         _store = new RunningGameStore(bootstrap.DataDirectory);
     }
 
@@ -119,8 +124,20 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             };
         }
 
+        var known = KnownGames.ByIdentifier(game.AppCode) ?? KnownGames.ByIdentifier(appCode);
+        if (known?.ProductName == "Endfield" &&
+            DiskSpace.AvailableFor(game.InstallPath) is >= 0 and < EndfieldStartupRequiredBytes)
+        {
+            return new GameLaunchResult
+            {
+                Error = Text(TextKeys.StartupDiskSpace).Replace("%1", "", StringComparison.Ordinal)
+                    .Replace("%2", "", StringComparison.Ordinal).Trim(),
+                IsBlockedByLowDiskSpace = true,
+            };
+        }
+
         var deepProfiler = settings.DeepProfiler &&
-            KnownGames.ByIdentifier(game.AppCode)?.SupportsDeepProfiler == true &&
+            known?.SupportsDeepProfiler == true &&
             !string.IsNullOrWhiteSpace(_profile.DeepProfilerSwitch);
         var commandLine = GameCommandLineBuilder.Build(new GameLaunchRequest
         {
@@ -139,15 +156,31 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var result = await Start(game.AppCode, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
             .ConfigureAwait(false);
+        if (result.Started && _writeLauncherMetadata && known?.ProductName == "Endfield")
+        {
+            // 元数据由实际运行的渠道决定，发行方界面切换后可能仍在启动旧渠道安装。
+            var channel = GameChannel.Find(game.Channel, detectedSubChannel ?? game.SubChannel);
+            var launcherAppCode = channel?.LauncherAppCode ?? _bootstrap.AppCode;
+            try
+            {
+                await EndfieldLauncherMetadata.WriteAsync(game.InstallPath, launcherAppCode, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _telemetry?.Log(TelemetryLevel.Warning, "Could not write Endfield launcher metadata.", ex);
+            }
+        }
+
         if (deepProfiler && result.Started)
         {
-            // 官方达到十次成功启动后关闭排查，启动失败不计数。
+            // 进程已启动，即使调用方随后取消，也要记录这次成功启动。
             await _settings.UpdateGameAsync(game.AppCode, current => current switch
             {
                 { DeepProfiler: false } => current,
                 { DeepProfilerLaunchCount: >= 9 } => current with { DeepProfiler = false, DeepProfilerLaunchCount = 10 },
                 _ => current with { DeepProfilerLaunchCount = current.DeepProfilerLaunchCount + 1 },
-            }).ConfigureAwait(false);
+            }, CancellationToken.None).ConfigureAwait(false);
         }
         return result;
     }
@@ -691,6 +724,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         internal const string Failed = "bootstrap.hg_exe_run_failed";
 
         internal const string AlreadyRunning = "download.game_process_detected_running_whether_end_game";
+
+        internal const string StartupDiskSpace = "game.game_requires_512mb_disk_space_start_do";
     }
 
     public void Dispose()

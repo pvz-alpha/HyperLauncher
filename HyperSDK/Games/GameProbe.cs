@@ -45,6 +45,27 @@ public static class GameProbe
 
     private const string AppInfoFileName = "app.info";
 
+    public static async Task<DetectedInstall?> FindInstallForRelinkAsync(
+        string directory, KnownGame game, CancellationToken cancellationToken = default)
+    {
+        string[] paths = [directory, Path.Combine(directory, game.DefaultInstallFolderName),
+            Path.Combine(directory, game.OfficialFolderName)];
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!OfficialStaging.IsPlain(path, FileAttributes.Directory) ||
+                !OfficialStaging.IsPlain(Path.Combine(path, GameConfigReader.FileName), 0)) continue;
+
+            if (await ProbeAsync(path, InstallOrigin.Recorded, cancellationToken).ConfigureAwait(false) is not
+                { Config: { AppCode.Length: > 0, Version.Length: > 0 }, ExecutablePath: { } executable } detected ||
+                !PathSafety.TryResolve(detected.InstallPath, Path.GetRelativePath(detected.InstallPath, executable),
+                    out var entry, out _, out _) || !OfficialStaging.IsPlain(entry, 0)) continue;
+
+            return detected;
+        }
+
+        return null;
+    }
+
     public static async Task<DetectedInstall?> ProbeAsync(
         string directory,
         InstallOrigin origin,

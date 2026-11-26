@@ -70,6 +70,7 @@ public sealed record InstallerOptions
     public int DownloadConcurrency { get; init; } = 4;
 
     public int HashConcurrency { get; init; } = Math.Min(4, Environment.ProcessorCount);
+    public int PatchConcurrency { get; init; } = 1;
 
     public bool TrustDownloaderHash { get; init; }
 
@@ -206,6 +207,8 @@ public sealed record UninstallRequest
     public GameManifest? Manifest { get; init; }
 
     public bool RemoveUserData { get; init; }
+    public bool RequireInstalledManifest { get; init; }
+    public bool RunGameUninstallComponent { get; init; }
 
     public IReadOnlyList<string>? PreservePathPrefixes { get; init; }
 }

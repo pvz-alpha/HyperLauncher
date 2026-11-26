@@ -17,6 +17,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     private readonly IGameSelectionService _selection;
     private readonly IGameRegistry _registry;
     private readonly IGameContentResolver _content;
+    private readonly GameActionSnapshotReader _snapshotReader;
     private readonly DownloadHost _host;
     private readonly IPatchApplier _patchApplier;
     private readonly ISettingsService? _settings;
@@ -69,6 +70,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         _host = host;
         _patchApplier = patchApplier ?? new ManagedSingleStreamPatchApplier();
         _content = content ?? UnavailableContentResolver.Instance;
+        _snapshotReader = new GameActionSnapshotReader(registry, _content);
         _settings = settings;
         _localization = localization;
         _account = account;
@@ -147,7 +149,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
         var registryRevision = Volatile.Read(ref _registryRevision);
         var game = _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame : null;
-        var snapshot = await BuildSnapshotAsync(appCode, game, cancellationToken).ConfigureAwait(false);
+        var snapshot = await _snapshotReader.ReadAsync(appCode, ResolveRoot(appCode, game), cancellationToken).ConfigureAwait(false);
 
         lock (_gate)
         {
@@ -447,7 +449,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
             var installer = new GameInstaller(new LocalFileDownloader(), null, _host.CreateInstallerOptions());
             await installer
-                .UninstallAsync(new UninstallRequest { InstallRoot = root }, ProgressFor<InstallProgress>(job), job.Cts.Token)
+                .UninstallAsync(new UninstallRequest { InstallRoot = root, RunGameUninstallComponent = true },
+                    ProgressFor<InstallProgress>(job), job.Cts.Token)
                 .ConfigureAwait(false);
 
             await _registry.UnregisterAsync(appCode, cancellationToken).ConfigureAwait(false);
@@ -481,6 +484,35 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     {
         lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true };
     }
+
+    public bool HasActiveTransfer(string appCode)
+    {
+        lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true } job && IsTransfer(job);
+    }
+
+    public async Task<bool> StopTransferForUninstallAsync(string appCode, bool allowStop, CancellationToken cancellationToken = default)
+    {
+        Job? job;
+        lock (_gate)
+        {
+            job = _jobs.GetValueOrDefault(appCode);
+            if (job is null) return true;
+            if (job.IsBusy && (!allowStop || !IsTransfer(job))) return false;
+            job.Intent = StopIntent.Cancel;
+        }
+
+        job.Engine?.Cancel(deletePartialFiles: false);
+        job.Downloader?.Cancel(deletePartialFiles: false);
+        await job.CancelAsync().ConfigureAwait(false);
+        if (job.Task is { } task) await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        SetStatus(job, OperationStatus.Idle);
+        EndJob(job);
+        return true;
+    }
+
+    private static bool IsTransfer(Job job) =>
+        job.Operation is LauncherOperation.Install or LauncherOperation.Update &&
+        (job.Status == OperationStatus.Queued || job.Phase == DownloadPhase.Download);
 
     public async Task AbandonStagedWorkAsync(string? appCode, CancellationToken cancellationToken)
     {
@@ -624,6 +656,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             return false;
         }
 
+        using var power = _host.AcquireGameTaskPowerRequest();
         await RunAsync(job).ConfigureAwait(false);
 
         lock (_gate)
@@ -683,8 +716,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             : await _content.GetLatestAsync(job.AppCode, job.Cts.Token).ConfigureAwait(false));
         if (version is null)
         {
-            Fail(job.AppCode, "no content source is configured (see IGameContentResolver)", "error.noContentSource");
-            SetStatus(job, OperationStatus.Faulted);
+            ReportJobFailure(job, "no content source is configured (see IGameContentResolver)", "error.noContentSource");
             return;
         }
 
@@ -692,16 +724,15 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             !(job.Operation == LauncherOperation.Install && InstallLocations.IsOfficialGameSubdirectory(root, job.AppCode) &&
               InstallLocations.IsEmptyOrStagedInstall(root)))
         {
-            Fail(job.AppCode, "refusing to install into the official launcher's directory");
-            SetStatus(job, OperationStatus.Faulted);
+            ReportJobFailure(job, "refusing to install into the official launcher's directory",
+                "gamepath.current_directory_startup_directory_select_another_direc");
             return;
         }
 
         var manifest = await _content.GetManifestAsync(version, job.Cts.Token).ConfigureAwait(false);
         if (manifest is null || manifest.Count == 0)
         {
-            Fail(job.AppCode, $"no usable manifest for {job.AppCode} {version.Version}", "error.manifestUnavailable");
-            SetStatus(job, OperationStatus.Faulted);
+            ReportJobFailure(job, $"no usable manifest for {job.AppCode} {version.Version}", "error.manifestUnavailable");
             return;
         }
 
@@ -718,7 +749,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                 SetStatus(job, OperationStatus.Idle);
                 return;
             }
-            await PlaceAsync(job, version, manifest, root, staging).ConfigureAwait(false);
+            await PlaceAsync(job, version, manifest, root).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -788,16 +819,15 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                 return false;
 
             default:
-                Fail(job.AppCode, result.Failures.Count > 0
+                ReportJobFailure(job, result.Failures.Count > 0
                     ? result.Failures[0].ToString()
-                    : "the transfer failed with no reported cause");
-                SetStatus(job, OperationStatus.Faulted);
+                    : "the transfer failed with no reported cause", "download.download_game_failed_check_game_zip_file");
                 return false;
         }
     }
 
     private async Task PlaceAsync(
-        Job job, GameVersionInfo version, GameManifest manifest, string root, string staging)
+        Job job, GameVersionInfo version, GameManifest manifest, string root)
     {
         using var downloader = _host.CreateFileDownloader();
         job.Downloader = downloader;
@@ -811,23 +841,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         {
             if (job.Operation == LauncherOperation.Update)
             {
-                await installer.UpdateAsync(
-                    new UpdateRequest
-                    {
-                        InstallRoot = root,
-                        TargetManifest = manifest,
-                        TargetVersion = version.Version,
-                        FileUrlPrefix = version.FileUrlPrefix,
-                        PatchUrlPrefix = version.PatchUrlPrefix,
-                        Patches = version.Patches,
-                        // pkg.packs[] 是全新安装的整包分卷，更新由 patch 或 files/ 清单驱动。
-                        Packages = null,
-                        OfficialPatch = version.OfficialPatch,
-                        AppCode = job.AppCode,
-                        OfficialCacheId = version.OfficialCacheId,
-                        StagingRoot = staging,
-                        Branch = version.Branch,
-                    },
+                await GameDeploymentService.UpdateVersionAsync(installer, job.AppCode, root, version, manifest, source: null,
                     progress, job.Cts.Token).ConfigureAwait(false);
             }
             else if (job.Operation == LauncherOperation.Repair)
@@ -838,28 +852,13 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                         InstallRoot = root,
                         Manifest = manifest,
                         FileUrlPrefix = version.FileUrlPrefix,
-                        StagingRoot = staging,
                     },
                     progress, job.Cts.Token).ConfigureAwait(false);
             }
             else
             {
-                await installer.InstallAsync(
-                    new InstallRequest
-                    {
-                        InstallRoot = root,
-                        Manifest = manifest,
-                        Version = version.Version,
-                        AppCode = job.AppCode,
-                        OfficialCacheId = version.OfficialCacheId,
-                        Branch = version.Branch,
-                        FileUrlPrefix = version.FileUrlPrefix,
-                        Packages = version.Packages,
-                        TotalBytes = version.TotalBytes,
-                        StagingRoot = staging,
-                        AllowNonEmptyTarget = true,
-                    },
-                    progress, job.Cts.Token).ConfigureAwait(false);
+                await GameDeploymentService.InstallVersionAsync(installer, job.AppCode, root, version, manifest,
+                    allowNonEmptyTarget: true, progress, job.Cts.Token).ConfigureAwait(false);
             }
         }
         finally
@@ -974,7 +973,10 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             var settings = _settings?.GetGame(appCode) ?? new GameSettings { AppCode = appCode };
             var result = await _launcher.LaunchAsync(installed, settings, cancellationToken).ConfigureAwait(false);
 
-            if (!result.Started) Fail(appCode, result.Error ?? "the game did not start");
+            if (result.IsBlockedByLowDiskSpace)
+                Request(GameActionRequestKind.LaunchBlocked, appCode, message: result.Error);
+            else if (!result.Started)
+                Fail(appCode, result.Error ?? "the game did not start");
 
             SetStatus(job, OperationStatus.Idle);
         }
@@ -1009,11 +1011,9 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             replaced = _jobs.GetValueOrDefault(appCode);
             if (_disposed || replaced is { IsBusy: true } || replaced?.Task is { IsCompleted: false } ||
                 _host.GameQueue is null && _jobs.Values.Any(static entry => entry.IsBusy)) return null;
-            _jobs[appCode] = job = new Job(appCode, operation)
+            _jobs[appCode] = job = new Job(appCode, operation, replaced?.Progress)
             {
-                Progress = replaced?.Progress,
                 RepairReport = operation == LauncherOperation.Verify ? replaced?.RepairReport : null,
-                Phase = replaced?.Progress?.Step ?? DownloadPhase.Download,
             };
         }
 
@@ -1043,17 +1043,16 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         PublishPresentation();
     }
 
-    private void SetStatus(Job job, OperationStatus status)
+    private void SetStatus(Job job, OperationStatus status, string? failureKey = null)
     {
         lock (_gate)
         {
             if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job)) return;
             if (status == OperationStatus.Paused && job.Intent == StopIntent.Yield)
                 status = OperationStatus.Queued;
-            job.Status = status;
+            job.SetStatus(status, failureKey);
             if (status is OperationStatus.Idle or OperationStatus.Completed)
             {
-                job.Progress = null;
                 if (job.AppCode == _selectedAppCode) _progress.PostNow(null);
             }
         }
@@ -1083,10 +1082,10 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         bool phaseChanged;
         lock (_gate)
         {
-            if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job)) return;
+            if (!ReferenceEquals(_jobs.GetValueOrDefault(job.AppCode), job) ||
+                job.State is not JobState.Running running) return;
             phaseChanged = job.Phase != state.Step;
-            job.Phase = state.Step;
-            job.Progress = state;
+            job.State = running with { Progress = state };
             if (job.AppCode == _selectedAppCode)
             {
                 if (phaseChanged) _progress.PostNow(state);
@@ -1114,8 +1113,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                 var active = _jobs.Values.FirstOrDefault(static job =>
                     job.Status == OperationStatus.Running &&
                     (job.Operation == LauncherOperation.Verify ||
-                     job.Phase is DownloadPhase.Copy or DownloadPhase.Decompress or DownloadPhase.GameCompleteCheck));
-                return active?.Phase;
+                     job.Phase != DownloadPhase.Download));
+                return active?.Operation == LauncherOperation.Verify ? DownloadPhase.GameCompleteCheck : active?.Phase;
             }
         }
     }
@@ -1167,6 +1166,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         var inputs = BuildInputs(appCode);
         var state = MainButtonStateMachine.Resolve(inputs);
         var next = ButtonCaptions.Present(appCode, state, _localization, phase: inputs.Phase);
+        if (state == MainButtonState.DownloadExcept && inputs.FailureKey is { } failure && _localization is not null)
+            next = next with { Tooltip = _localization.Get(failure) };
         if (state == MainButtonState.Downloading && inputs.Operation != LauncherOperation.Update)
             next = next with { Tooltip = null };
 
@@ -1196,6 +1197,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                     : snapshot.IsInstalled ? LauncherOperation.Update : LauncherOperation.Install),
                 Status = job?.Status ?? (snapshot?.SharedProgress is null ? OperationStatus.Idle : OperationStatus.Paused),
                 Phase = job?.Phase ?? DownloadPhase.Download,
+                FailureKey = (job?.State as JobState.Faulted)?.FailureKey,
                 IsGameRunning = _launcher?.IsRunning(appCode) ?? false,
                 IsSignedIn = _account?.CurrentUser is not null,
                 IsLaunching = job is { Operation: LauncherOperation.Launch, Status: OperationStatus.Running },
@@ -1207,83 +1209,6 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     {
         game ??= new Game { AppCode = appCode };
         return InstallLocations.Resolve(game, _registry, _settings);
-    }
-
-    private async Task<GameSnapshot> BuildSnapshotAsync(string appCode, Game? game, CancellationToken ct)
-    {
-        var root = ResolveRoot(appCode, game);
-        var installed = _registry.Find(appCode);
-
-        var isInstalled = installed is not null;
-        var version = installed?.Version;
-
-        var updateStatus = GameUpdateStatus.Unknown;
-        var hasStaged = !isInstalled && InstallLocations.HasStagedWork(root);
-        DownloadState? sharedProgress = null;
-        try
-        {
-            var interrupted = root is not null && isInstalled &&
-                await GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false) is { Uuid: { } uuid } config &&
-                await new OfficialUpdateState(root, uuid).ReadAsync(ct).ConfigureAwait(false) is { } pending &&
-                pending.TargetVersion != config.Version;
-            if (interrupted)
-            {
-                updateStatus = GameUpdateStatus.UpdateAvailable;
-                hasStaged = true;
-            }
-            if (isInstalled && !string.IsNullOrWhiteSpace(version))
-            {
-                var remote = await _content.CheckUpdateAsync(appCode, version, ct).ConfigureAwait(false);
-                if (!interrupted || remote != GameUpdateStatus.Unknown) updateStatus = remote;
-            }
-            if (root is not null && DurableFile.DirectoryExists(Path.Combine(root, "launcher_tmp")))
-            {
-                if (!isInstalled)
-                {
-                    var latest = await _content.GetLatestAsync(appCode, ct).ConfigureAwait(false);
-                    if (latest is not null)
-                    {
-                        sharedProgress = await OfficialStaging.ReadFullInstallProgressAsync(
-                            root, latest.OfficialCacheId, latest.Version, latest.Packages, ct).ConfigureAwait(false);
-                        hasStaged |= sharedProgress is not null ||
-                                     OfficialStaging.HasFullInstallVolumes(root, latest.OfficialCacheId, latest.Packages);
-                    }
-                }
-                else if (updateStatus == GameUpdateStatus.UpdateAvailable)
-                {
-                    var latest = await _content.GetLatestAsync(appCode, ct).ConfigureAwait(false);
-                    if (latest?.OfficialPatch is { } patch &&
-                        await OfficialStaging.FindCacheIdAsync(root, appCode, patch.SourceVersion, ct)
-                            .ConfigureAwait(false) is { } cacheId)
-                    {
-                        var directory = OfficialStaging.FindDirectory(root, cacheId, "download");
-                        var output = OfficialStaging.FindDirectory(root, cacheId, "decompress");
-                        var parts = patch.ArchiveParts();
-                        sharedProgress = await OfficialSdkTransfer.ReadProgressAsync(directory,
-                            OfficialSdkTransfer.VersionId(patch.SourceVersion, patch.TargetVersion), parts, ct)
-                            .ConfigureAwait(false);
-                        hasStaged |= sharedProgress is not null || parts.Any(part =>
-                            OfficialStaging.FindFile(directory, part.FileName, part.Size, complete: true) is not null ||
-                            OfficialStaging.FindFile(output, part.FileName, part.Size, complete: true) is not null);
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InstallException or UnauthorizedAccessException) { }
-
-        return new GameSnapshot
-        {
-            AppCode = appCode,
-            InstallRoot = root,
-            IsInstalled = isInstalled,
-            InstalledVersion = version,
-            Registration = installed,
-            NeedsRepair = installed?.NeedsRepair ?? false,
-            HasStaged = hasStaged,
-            SharedProgress = sharedProgress,
-            UpdateStatus = updateStatus,
-        };
     }
 
     private void Request(GameActionRequestKind kind, string appCode, string? messageKey = null, string? message = null)
@@ -1313,11 +1238,27 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                 "download.game_resource_integrity_check_failed_insufficient_disk",
             Install.InsufficientDiskSpaceException or Download.InsufficientDiskSpaceException => "error.disk_space",
             _ when job.Operation == LauncherOperation.Verify => "game.game_resource_integrity_check_failed",
+            _ when job.Phase == DownloadPhase.Copy => "download.update_game_failed_copy_file_failed",
+            _ when job.Phase == DownloadPhase.Decompress => "download.update_game_failed_decompress_game_file_failed",
+            _ when job.Phase == DownloadPhase.GameCompleteCheck => "game.game_resource_integrity_check_failed",
+            _ when job.Phase == DownloadPhase.Check => "download.download_game_failed_check_game_zip_file",
+            _ when job.Operation == LauncherOperation.Update && job.Phase == DownloadPhase.Download =>
+                "download.update_game_failed_download_game_file_failed",
             _ when job.Phase == DownloadPhase.Download => "download.download_game_failed_check_game_zip_file",
             _ => "error.operationFailed",
         };
-        Fail(job.AppCode, error.Message, key);
-        SetStatus(job, checking ? OperationStatus.Idle : OperationStatus.Faulted);
+        if (checking)
+        {
+            Fail(job.AppCode, error.Message, key);
+            SetStatus(job, OperationStatus.Idle);
+        }
+        else ReportJobFailure(job, error.Message, key);
+    }
+
+    private void ReportJobFailure(Job job, string message, string key)
+    {
+        SetStatus(job, OperationStatus.Faulted, key);
+        Fail(job.AppCode, message, key);
     }
 
     public void Dispose()
@@ -1354,12 +1295,27 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         Cancel,
     }
 
-    private sealed class Job(string appCode, LauncherOperation operation) : IDisposable
+    private closed record JobState(OperationStatus Status, DownloadState? Progress)
+    {
+        public sealed record Queued(DownloadState? Progress) : JobState(OperationStatus.Queued, Progress);
+        public sealed record Running(DownloadState? Progress) : JobState(OperationStatus.Running, Progress)
+        {
+            public DownloadPhase Phase => Progress?.Step ?? DownloadPhase.Download;
+        }
+        public sealed record Paused(DownloadState? Progress) : JobState(OperationStatus.Paused, Progress);
+        public sealed record Faulted(DownloadState? Progress, string? FailureKey) : JobState(OperationStatus.Faulted, Progress);
+        public sealed record Idle() : JobState(OperationStatus.Idle, null);
+        public sealed record Completed() : JobState(OperationStatus.Completed, null);
+    }
+
+    private sealed class Job(string appCode, LauncherOperation operation, DownloadState? progress) : IDisposable
     {
         public string AppCode { get; } = appCode;
         public LauncherOperation Operation { get; } = operation;
-        public OperationStatus Status { get; set; } = OperationStatus.Queued;
-        public DownloadPhase Phase { get; set; } = DownloadPhase.Download;
+        public JobState State { get; set; } = new JobState.Queued(progress);
+        public OperationStatus Status => State.Status;
+        public DownloadState? Progress => State.Progress;
+        public DownloadPhase Phase => State is JobState.Running running ? running.Phase : DownloadPhase.Download;
         public StopIntent Intent { get; set; } = StopIntent.None;
         public GameVersionInfo? ConfirmedVersion { get; set; }
         public IntegrityReport? RepairReport { get; set; }
@@ -1367,10 +1323,23 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         public string? SourceVersion { get; set; }
         public DownloadEngine? Engine { get; set; }
         public EngineFileDownloader? Downloader { get; set; }
-        public DownloadState? Progress { get; set; }
         public Task? Task { get; set; }
         public CancellationTokenSource Cts { get; } = new();
         public bool IsBusy => Status is OperationStatus.Queued or OperationStatus.Running;
+
+        public void SetStatus(OperationStatus status, string? failureKey)
+        {
+            State = status switch
+            {
+                OperationStatus.Queued => new JobState.Queued(Progress),
+                OperationStatus.Running => new JobState.Running(Progress),
+                OperationStatus.Paused => new JobState.Paused(Progress),
+                OperationStatus.Faulted => new JobState.Faulted(Progress, failureKey),
+                OperationStatus.Idle => new JobState.Idle(),
+                OperationStatus.Completed => new JobState.Completed(),
+                _ => throw new ArgumentOutOfRangeException(nameof(status)),
+            };
+        }
 
         public async Task CancelAsync()
         {
@@ -1379,19 +1348,6 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         }
 
         public void Dispose() => Cts.Dispose();
-    }
-
-    private sealed record GameSnapshot
-    {
-        public required string AppCode { get; init; }
-        public string? InstallRoot { get; init; }
-        public bool IsInstalled { get; init; }
-        public string? InstalledVersion { get; init; }
-        public InstalledGame? Registration { get; init; }
-        public bool NeedsRepair { get; init; }
-        public bool HasStaged { get; init; }
-        public DownloadState? SharedProgress { get; init; }
-        public GameUpdateStatus UpdateStatus { get; init; }
     }
 
     private readonly record struct RailUpdate(string AppCode, GameState State, DownloadState? Download, bool IsPreDownload);

@@ -26,15 +26,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     private bool _applying;
 
-    private LocaleInfo? _selectedLanguage;
     private int _maxParallelDownloads = 8;
     private bool _speedLimited;
     private long _speedLimitBytes = DefaultSpeedLimitBytes;
     private bool _closeToTray;
     private bool _runAtLogin;
-    private bool _immersionMode;
-    private bool _reduceMotion;
-    private bool _dynamicWallpaper = true;
     private long _cacheBytes = -1;
     public LauncherSettingsViewModel(
         IDialogService dialogs,
@@ -103,11 +99,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public LocaleInfo? SelectedLanguage
     {
-        get => _selectedLanguage;
+        get;
         set
         {
-            if (ReferenceEquals(_selectedLanguage, value)) return;
-            this.RaiseAndSetIfChanged(ref _selectedLanguage, value);
+            if (ReferenceEquals(field, value)) return;
+            this.RaiseAndSetIfChanged(ref field, value);
 
             if (_applying || value is null) return;
 
@@ -310,11 +306,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public bool ImmersionMode
     {
-        get => _immersionMode;
+        get;
         set
         {
-            if (_immersionMode == value) return;
-            this.RaiseAndSetIfChanged(ref _immersionMode, value);
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
 
             if (!_applying) Persist(s => s with { ImmersionMode = value });
         }
@@ -322,11 +318,11 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public bool ReduceMotion
     {
-        get => _reduceMotion;
+        get;
         set
         {
-            if (_reduceMotion == value) return;
-            this.RaiseAndSetIfChanged(ref _reduceMotion, value);
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
 
             if (!_applying) Persist(s => s with { ReduceMotion = value });
         }
@@ -334,15 +330,15 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public bool DynamicWallpaper
     {
-        get => _dynamicWallpaper;
+        get;
         set
         {
-            if (_dynamicWallpaper == value) return;
-            this.RaiseAndSetIfChanged(ref _dynamicWallpaper, value);
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
 
             if (!_applying) Persist(s => s with { DynamicWallpaper = value });
         }
-    }
+    } = true;
 
     public string ClearCacheLabel => S["settings.general.clear_cache"];
 

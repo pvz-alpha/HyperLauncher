@@ -35,30 +35,9 @@ internal static class PathSafety
 
     internal static string ResolveUnderRoot(string rootFullPath, string relativePath)
     {
-        if (string.IsNullOrWhiteSpace(relativePath))
-            throw new UnsafeManifestPathException(relativePath ?? "", "empty");
-
-        var normalised = relativePath.Replace('\\', '/');
-
-        if (Path.IsPathRooted(normalised) || normalised.Contains(':'))
-            throw new UnsafeManifestPathException(relativePath, "rooted or drive-qualified");
-
-        foreach (var segment in normalised.Split('/'))
-        {
-            if (segment == "..")
-                throw new UnsafeManifestPathException(relativePath, "contains a '..' segment");
-        }
-
-        var combined = Path.GetFullPath(Path.Combine(rootFullPath, normalised.Replace('/', Path.DirectorySeparatorChar)));
-
-        var boundary = rootFullPath.EndsWith(Path.DirectorySeparatorChar)
-            ? rootFullPath
-            : rootFullPath + Path.DirectorySeparatorChar;
-
-        if (!combined.StartsWith(boundary, StringComparison.OrdinalIgnoreCase))
-            throw new UnsafeManifestPathException(relativePath, "resolves outside the install root");
-
-        return combined;
+        if (Install.PathSafety.TryResolve(rootFullPath, relativePath, out var fullPath, out _, out var reason))
+            return fullPath;
+        throw new UnsafeManifestPathException(relativePath ?? "", reason.ToString());
     }
 
     internal static string PartPathFor(string destinationFullPath) => destinationFullPath + PartExtension;

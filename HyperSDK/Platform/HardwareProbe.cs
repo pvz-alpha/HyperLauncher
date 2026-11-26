@@ -120,6 +120,13 @@ internal static class HardwareProbe
         return status.ullTotalPhys > long.MaxValue ? 0 : (long)status.ullTotalPhys;
     }
 
+    internal static unsafe long AvailablePhysicalMemory()
+    {
+        var status = new MEMORYSTATUSEX { dwLength = (uint)sizeof(MEMORYSTATUSEX) };
+        return PInvoke.GlobalMemoryStatusEx(ref status) && status.ullAvailPhys <= long.MaxValue
+            ? (long)status.ullAvailPhys : 0;
+    }
+
     internal static unsafe IReadOnlyList<string> GpuNames()
     {
         var names = new List<string>(2);
@@ -158,6 +165,38 @@ internal static class HardwareProbe
         }
 
         return names;
+    }
+
+    internal static unsafe IReadOnlyList<GraphicsDriver> GraphicsDrivers()
+    {
+        const string machinePrefix = @"\Registry\Machine\";
+        var results = new List<GraphicsDriver>(2);
+        for (uint index = 0; ; index++)
+        {
+            var device = new DISPLAY_DEVICEW { cb = (uint)sizeof(DISPLAY_DEVICEW) };
+            if (!PInvoke.EnumDisplayDevices(default, index, &device, 0)) break;
+            var id = device.DeviceID.ToString();
+            var path = device.DeviceKey.ToString();
+            if (!id.StartsWith(@"PCI\VEN_", StringComparison.OrdinalIgnoreCase) || id.Length < 12 ||
+                !path.StartsWith(machinePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+
+            GraphicsVendor? vendor = id.AsSpan(8, 4) switch
+            {
+                "10DE" => GraphicsVendor.Nvidia,
+                "1002" => GraphicsVendor.Amd,
+                "8086" => GraphicsVendor.Intel,
+                _ => null,
+            };
+            if (vendor is null) continue;
+
+            using var key = RegKey.LocalMachine(path[machinePrefix.Length..]);
+            if (!Version.TryParse(key?.GetString("DriverVersion"), out var driver) || driver.Revision < 0) continue;
+            var date = DateOnly.TryParseExact(key?.GetString("DriverDate"), "M-d-yyyy", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsed) ? parsed : (DateOnly?)null;
+            var adapter = new GraphicsDriver(vendor.Value, device.DeviceString.ToString(), id, driver, date);
+            if (!results.Contains(adapter)) results.Add(adapter);
+        }
+        return results;
     }
 
     internal static unsafe string? OsVersion()

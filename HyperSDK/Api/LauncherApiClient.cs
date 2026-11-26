@@ -12,6 +12,7 @@ public sealed class LauncherApiClient
     public const string GetKanbanPath = "/api/game/get_kanban";
     public const string GetGameAccountListPath = "/api/game/get_game_account_list";
     public const string GetSurveyPotPath = "/api/game/get_survey_pot";
+    public const string GetGamePurchasePath = "/api/game/get_paid_info";
 
     private const string UserTokenHeader = "x-hg-user-token";
     private const string DeviceIdHeader = "x-hg-launcher-device-id";
@@ -54,6 +55,51 @@ public sealed class LauncherApiClient
         CacheMode cacheMode = CacheMode.Default,
         CancellationToken cancellationToken = default) =>
         GetContentAsync(appCode, ProxyKindNames.MainPageKinds, cacheMode, cancellationToken);
+
+    public async Task<UninstallSurvey?> GetUninstallSurveyAsync(
+        string appCode, string channel, string subChannel, string language, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        const string kind = "uninstall_config";
+
+        var envelope = await SendNativeBatchAsync(new NativeProxyEnvelope
+        {
+            ProxyRequests =
+            [
+                new NativeProxyRequest
+                {
+                    Kind = kind,
+                    UninstallSurvey = new(new Dictionary<string, UninstallSurveyParams>(StringComparer.Ordinal)
+                    {
+                        [appCode] = new(appCode, channel, subChannel, language.ToLowerInvariant()),
+                    }),
+                },
+            ],
+        }, cancellationToken).ConfigureAwait(false);
+
+        var result = envelope?.ProxyResponses?.FirstOrDefault(static response => response.Kind == kind)
+                         ?.UninstallSurvey?.Result?.GetValueOrDefault(appCode);
+        return result is { HasConfig: true } ? result : null;
+    }
+
+    public async Task<string?> GetProtocolVersionAsync(
+        string appCode, string channel, string subChannel, string language, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        const string kind = "get_protocol";
+        var result = await SendNativeBatchAsync(new NativeProxyEnvelope
+        {
+            ProxyRequests =
+            [
+                new NativeProxyRequest
+                {
+                    Kind = kind,
+                    Protocol = new(appCode, channel, subChannel, language.ToLowerInvariant()),
+                },
+            ],
+        }, cancellationToken).ConfigureAwait(false);
+        return result?.ProxyResponses?.FirstOrDefault(static response => response.Kind == kind)?.Protocol?.Protocol?.Version;
+    }
 
     public Task<MainContent> GetMainContentAsync(
         string appCode, string language, CacheMode cacheMode, CancellationToken cancellationToken = default) =>
@@ -215,6 +261,18 @@ public sealed class LauncherApiClient
             .GameAccountsOrEmpty;
     }
 
+    public async Task<GamePurchaseStatus> GetGamePurchaseAsync(string appCode, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        if (Options.Region != Models.LauncherRegion.China)
+            throw new NotSupportedException("This purchase API is available for Hypergryph accounts.");
+        var token = RequireToken(GetGamePurchasePath);
+        var query = BuildQuery(("appcode", appCode), ("token", token));
+        var json = await SendAsync(HttpMethod.Get, GetGamePurchasePath + query, content: null, useTokenHeader: false,
+            cancellationToken).ConfigureAwait(false);
+        return Deserialize(json, ApiJsonContext.Default.GamePurchaseStatus, GetGamePurchasePath);
+    }
+
     public async Task<GetSurveyPotResponse> GetSurveyPotAsync(string appCode, long lastTime = 0, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(appCode);
@@ -298,8 +356,8 @@ public sealed class LauncherApiClient
     {
         var uri = new Uri(Options.BaseAddress, pathAndQuery);
         var endpoint = $"{method.Method} {uri.AbsolutePath}";
-        // 角色接口通过查询参数传递令牌，错误响应和底层异常可能回显完整请求。
-        var redactDetails = uri.AbsolutePath is GetKanbanPath or GetGameAccountListPath;
+        // 这些接口通过查询参数传递令牌，错误响应和底层异常可能回显完整请求。
+        var redactDetails = uri.AbsolutePath is GetKanbanPath or GetGameAccountListPath or GetGamePurchasePath;
 
         for (var attempt = 0; ; attempt++)
         {

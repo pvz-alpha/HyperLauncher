@@ -168,7 +168,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         ClearDownloadCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
 
         OpenGameSettings = ReactiveCommand.Create(() =>
-            _dialogs.Show(AppDialog.GameSettings, CurrentAppCode));
+            _dialogs.Show(new DialogRequest.GameSettings(CurrentAppCode)));
 
         CheckGameComplete = ReactiveCommand.CreateFromTask(
             () => integrity.StartAsync(CurrentAppCode));
@@ -176,7 +176,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
         AddDesktopShortcut = ReactiveCommand.CreateFromTask(CreateShortcutAsync);
 
         PreDownload = ReactiveCommand.CreateFromTask(
-            () => _preDownload.InvokeAsync(),
+            _primaryAction.InvokePreDownloadAsync,
             preDownloadStates.Select(static state => state != PreDownloadState.None));
 
         this.WhenActivated(disposables =>
@@ -417,7 +417,7 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
                 showsCard && hoverTip is null,
                 display,
                 _preDownloadPresentation.TextNormal,
-                null,
+                state == PreDownloadState.DownloadExcept ? tooltip : null,
                 _game?.Theme),
             Theme: _game?.Theme ?? GameTheme.Endfield,
             PersistentTip: state == PreDownloadState.DownloadExcept ? tooltip : null);

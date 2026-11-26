@@ -116,7 +116,14 @@ internal static class AccountVerificationWindow
                         status.Text = strings["hyperlauncher.login.verify_prompt"];
                         break;
                     case "complete":
-                        var proof = new AccountSecurityProof(
+                        var proof = challenge.UsesGeetest4
+                            ? new AccountSecurityProof(challenge.Challenge, "", "")
+                            {
+                                Geetest4 = new AccountSecurityProofV4(challenge.Challenge,
+                                    GetString(root, "lot_number"), GetString(root, "pass_token"),
+                                    GetString(root, "gen_time"), GetString(root, "captcha_output")),
+                            }
+                            : new AccountSecurityProof(
                             GetString(root, "geetest_challenge"),
                             GetString(root, "geetest_validate"),
                             GetString(root, "geetest_seccode"));
@@ -167,12 +174,39 @@ internal static class AccountVerificationWindow
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta http-equiv="Content-Security-Policy"
               content="default-src 'none'; script-src 'nonce-{{nonce}}' https://*.geetest.com https://dn-staticdown.qbox.me; style-src 'unsafe-inline' https://*.geetest.com https://dn-staticdown.qbox.me; img-src data: blob: https://*.geetest.com https://dn-staticdown.qbox.me; connect-src https://*.geetest.com https://dn-staticdown.qbox.me; font-src data: https://*.geetest.com https://dn-staticdown.qbox.me; frame-src https://*.geetest.com; base-uri 'none'; form-action 'none'">
-        <script src="https://static.geetest.com/static/tools/gt.js"></script>
+        <script src="{{(challenge.UsesGeetest4 ? "https://static.geetest.com/v4/gt4.js" : "https://static.geetest.com/static/tools/gt.js")}}"></script>
         <body>
         <script nonce="{{nonce}}">
             (() => {
                 const send = (event, data = {}) =>
                     window.chrome.webview.postMessage(JSON.stringify({ ...data, event, nonce: "{{nonce}}" }));
+
+                if ({{(challenge.UsesGeetest4 ? "true" : "false")}}) {
+                    if (!window.initGeetest4) {
+                        send("error");
+                        return;
+                    }
+                    window.initGeetest4({
+                        captchaId: {{JsonSerializer.Serialize(challenge.SiteKey, VerificationPageJsonContext.Default.String)}},
+                        riskType: {{JsonSerializer.Serialize(challenge.RiskType, VerificationPageJsonContext.Default.String)}},
+                        protocol: "https://",
+                        product: "bind",
+                        mask: { outside: false },
+                        timeout: 10000,
+                        onError: () => send("error")
+                    }, captcha => {
+                        captcha.onReady(() => { send("ready"); captcha.showCaptcha(); });
+                        captcha.onSuccess(() => {
+                            const result = captcha.getValidate();
+                            if (result) send("complete", result);
+                        });
+                        captcha.onClose(() => send("closed"));
+                        captcha.onError(error => {
+                            if (error?.error_code !== "error_01") send("error");
+                        });
+                    });
+                    return;
+                }
 
                 if (!window.initGeetest) {
                     send("error");

@@ -14,21 +14,22 @@ public sealed record BoundCharacter(string GameName, string Nickname, string Uid
 internal static class CharacterLookup
 {
     public static async Task<(BoundCharacter? Character, bool RequestFailed)> LoadDefaultAsync(
-        IContentService content, Game game, CancellationToken cancellationToken)
+        IContentService content, Game game, CancellationToken cancellationToken, GameAccount? selectedRole = null)
     {
-        var dashboardTask = content.LoadDashboardAsync(game.AppCode, cancellationToken: cancellationToken);
+        var dashboardTask = content.LoadDashboardAsync(game.AppCode, selectedRole, cancellationToken);
         var accountsTask = content.LoadGameAccountsAsync(game.AppCode, cancellationToken);
         await Task.WhenAll(dashboardTask, accountsTask).ConfigureAwait(false);
 
         var dashboard = await dashboardTask.ConfigureAwait(false);
         var accounts = await accountsTask.ConfigureAwait(false);
-        return (BuildDefaultCharacter(game, dashboard, accounts ?? []), dashboard is null || accounts is null);
+        return (BuildDefaultCharacter(game, dashboard, accounts ?? [], selectedRole), dashboard is null || accounts is null);
     }
 
     private static BoundCharacter? BuildDefaultCharacter(
         Game game,
         GetKanbanResponse? dashboard,
-        IReadOnlyList<GameAccount> accounts)
+        IReadOnlyList<GameAccount> accounts,
+        GameAccount? selectedRole)
     {
         string? uid = null;
         string? roleId = null;
@@ -45,6 +46,16 @@ internal static class CharacterLookup
             uid = arknights.Uid;
             roleId = arknights.RoleId;
             nickname = arknights.Nickname;
+        }
+
+        if (selectedRole is not null)
+        {
+            var matched = accounts.FirstOrDefault(account => account.Uid == selectedRole.Uid &&
+                account.RoleId == selectedRole.RoleId);
+            return matched?.Uid is { } matchedUid
+                ? new BoundCharacter(GameName(game), FirstNonEmpty(matched.Nickname, matchedUid)!, matchedUid,
+                    matched.ServerName ?? "")
+                : null;
         }
 
         var account = FindAccount(accounts, uid, roleId);

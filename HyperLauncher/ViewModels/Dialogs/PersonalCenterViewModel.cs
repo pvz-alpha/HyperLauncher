@@ -15,6 +15,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     private readonly IToastService _toasts;
     private readonly IDialogPlatform _platform;
     private readonly ISettingsService _settings;
+    private readonly CharacterBindingService _bindings;
 
     private UserInfo? _user;
     private CharacterLoadState _characterState = new CharacterLoadState.Idle();
@@ -22,6 +23,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     private int _characterGeneration;
     private string? _requestedAppCode;
     private string? _requestedUserId;
+    private LauncherRegion? _requestedPublisher;
+    private GameRoleBinding? _requestedBinding;
 
     public PersonalCenterViewModel(
         IDialogService dialogs,
@@ -31,7 +34,8 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         IGameSelectionService selection,
         IToastService toasts,
         IDialogPlatform platform,
-        ISettingsService settings)
+        ISettingsService settings,
+        CharacterBindingService bindings)
         : base(dialogs, localization)
     {
         _account = account;
@@ -40,13 +44,15 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         _toasts = toasts;
         _platform = platform;
         _settings = settings;
+        _bindings = bindings;
         _user = account.CurrentUser;
 
         CopyCharacterUid = ReactiveCommand.CreateFromTask(CopyCharacterUidAsync);
         SignOut = ReactiveCommand.CreateFromTask(SignOutAsync);
-        SignIn = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.Login));
+        SignIn = ReactiveCommand.Create(() => Dialogs.Show(new DialogRequest.Login()));
         OpenAccountCentre = ReactiveCommand.CreateFromTask(() => _platform.OpenAccountPageAsync(AccountCentreUri));
         RetryCharacterLoad = ReactiveCommand.Create(() => BeginCharacterLoad(_selection.CurrentGame, force: true));
+        ChooseCharacter = ReactiveCommand.CreateFromTask(bindings.ChooseAsync);
     }
 
     public PersonalCenterViewModel()
@@ -58,11 +64,12 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
             AppHost.GetForDesign<IGameSelectionService>(),
             AppHost.GetForDesign<IToastService>(),
             NullDialogPlatform.Instance,
-            AppHost.GetForDesign<ISettingsService>())
+            AppHost.GetForDesign<ISettingsService>(),
+            AppHost.GetForDesign<CharacterBindingService>())
     {
     }
 
-    public override string Title => S["header.userCenter"];
+    public override string Title => S["header.game_roles"];
 
     public bool IsSignedIn => _user?.IsSignedIn == true;
 
@@ -106,8 +113,13 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
 
     public bool ShowCharacterLoadError => _characterState is CharacterLoadState.Failed;
 
-    public Uri AccountCentreUri => new(_settings.Launcher.Publisher == LauncherRegion.Global
-        ? "https://user.gryphline.com/" : "https://user.hypergryph.com/");
+    public bool CanChooseCharacter => _bindings.CanBind(_selection.CurrentGame?.AppCode);
+
+    public string ChooseCharacterLabel => HasDefaultCharacter ? S["dashboard.switch_character"] : S["dashboard.bind_character"];
+
+    public ReactiveCommand<RxVoid, RxVoid> ChooseCharacter { get; }
+
+    public Uri AccountCentreUri => ContentLinkService.AccountCentreUri(_settings.Launcher.Publisher);
 
     public ReactiveCommand<RxVoid, RxVoid> CopyCharacterUid { get; }
 
@@ -126,6 +138,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         SignIn.ThrownExceptions,
         OpenAccountCentre.ThrownExceptions,
         RetryCharacterLoad.ThrownExceptions,
+        ChooseCharacter.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
@@ -135,6 +148,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
             CancelCharacterLoad();
             _requestedAppCode = null;
             _requestedUserId = null;
+            _requestedPublisher = null;
         }).DisposeWith(disposables);
 
         _account.User
@@ -145,6 +159,11 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         _selection.Current
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(OnGameChanged)
+            .DisposeWith(disposables);
+
+        _settings.LauncherChanged
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(_ => OnGameChanged(_selection.CurrentGame))
             .DisposeWith(disposables);
 
         OnUserChanged(_account.CurrentUser);
@@ -167,18 +186,29 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
     {
         var appCode = game?.AppCode;
         var userId = _user?.UserId;
+        var launcher = _settings.Launcher;
+        var binding = CharacterBindingService.FindBinding(launcher, _user, appCode);
         if (!force &&
             string.Equals(_requestedAppCode, appCode, StringComparison.Ordinal) &&
-            string.Equals(_requestedUserId, userId, StringComparison.Ordinal))
+            string.Equals(_requestedUserId, userId, StringComparison.Ordinal) &&
+            _requestedPublisher == launcher.Publisher && _requestedBinding == binding)
         {
             return;
         }
 
         _requestedAppCode = appCode;
         _requestedUserId = userId;
+        _requestedPublisher = launcher.Publisher;
+        _requestedBinding = binding;
         CancelCharacterLoad();
 
         if (!IsSignedIn || string.IsNullOrWhiteSpace(appCode))
+        {
+            SetCharacterState(new CharacterLoadState.Idle());
+            return;
+        }
+
+        if (CanChooseCharacter && binding is null)
         {
             SetCharacterState(new CharacterLoadState.Idle());
             return;
@@ -188,18 +218,20 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         var load = new CancellationTokenSource();
         _characterLoad = load;
         SetCharacterState(new CharacterLoadState.Loading());
-        _ = LoadCharacterAsync(game!, generation, load.Token);
+        _ = LoadCharacterAsync(game!, generation, binding, load.Token);
     }
 
     private async Task LoadCharacterAsync(
         Game game,
         int generation,
+        GameRoleBinding? binding,
         CancellationToken cancellationToken)
     {
         CharacterLoadState state;
         try
         {
-            var (character, requestFailed) = await CharacterLookup.LoadDefaultAsync(_content, game, cancellationToken)
+            var (character, requestFailed) = await CharacterLookup.LoadDefaultAsync(_content, game, cancellationToken,
+                    CharacterBindingService.ForRequest(binding))
                 .ConfigureAwait(false);
             state = character is not null
                 ? new CharacterLoadState.Loaded(character)

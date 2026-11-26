@@ -32,7 +32,7 @@ internal static class WindowsLauncherLinks
             key.SetValue(OwnerName, Owner);
             key.SetValue("", "URL:HyperLauncher");
             using var command = key.CreateSubKey(@"shell\open\command");
-            var value = $"\"{executable}\" \"%1\"";
+            var value = OpenCommand(executable);
             command.SetValue("", value);
             if (!Equals(command.GetValue(""), value)) return false;
             key.SetValue("URL Protocol", "");
@@ -43,4 +43,28 @@ internal static class WindowsLauncherLinks
             return false;
         }
     }
+
+    public static bool Unregister()
+    {
+        if (ExecutablePath is not { } executable || !OperatingSystem.IsWindows()) return false;
+
+        try
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(Registration))
+            {
+                if (!Equals(key?.GetValue(OwnerName), Owner)) return true;
+                using var command = key!.OpenSubKey(@"shell\open\command");
+                if (!string.Equals(command?.GetValue("") as string, OpenCommand(executable), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            Registry.CurrentUser.DeleteSubKeyTree(Registration, throwOnMissingSubKey: false);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or SecurityException)
+        {
+            return false;
+        }
+    }
+
+    private static string OpenCommand(string executable) => $"\"{executable}\" \"%1\"";
 }

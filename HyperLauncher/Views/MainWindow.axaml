@@ -71,6 +71,14 @@
     </Window.Resources>
 
     <Window.Styles>
+        <Style Selector="Button.account-option">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,6"/>
+        </Style>
         <Style Selector="Window.motion Button /template/ Border#HeaderSurface">
             <Setter Property="Transitions">
                 <Transitions>
@@ -116,6 +124,13 @@
                         IsPageActive="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsGameHome}}"
                         IsPageImmersed="{Binding IsImmersion}"/>
                     <pages:AllGamesView/>
+                    <Border Background="{DynamicResource HlPaneBrush}"
+                            IsVisible="{Binding CurrentPage, Converter={x:Static vm:ShellConverters.IsNotAvailable}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                            <TextBlock Text="404" FontSize="48" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding NoGameContent}" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
                 </Panel>
 
                 <StackPanel Orientation="Horizontal"
@@ -123,19 +138,35 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Top">
                     <StackPanel Orientation="Horizontal" Spacing="16" IsVisible="{Binding HasAccountActions}">
-                        <Button Name="AccountButton"
+                        <Panel IsVisible="{Binding ShowAccountEntry}">
+                          <Button Name="AccountButton"
                                 Theme="{StaticResource HeaderButtonTheme}" Padding="12,0"
                                 Command="{Binding ShowAccount}"
-                                IsVisible="{Binding ShowAccountEntry}"
                                 AutomationProperties.Name="{Binding AccountCaption}"
-                                ToolTip.Tip="{Binding AccountCaption}">
+                                ToolTip.Tip="{Binding AccountTooltip}">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Image Width="24" Height="24" Source="{StaticResource IconArtHeaderAccount}"/>
                                 <TextBlock Text="{Binding AccountCaption}"
                                            FontSize="13" LineHeight="18" VerticalAlignment="Center"
                                            MaxWidth="116" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
-                        </Button>
+                          </Button>
+                          <Popup PlacementTarget="{Binding #AccountButton}" Placement="BottomEdgeAlignedLeft"
+                                 VerticalOffset="8" IsLightDismissEnabled="True"
+                                 IsOpen="{Binding IsAccountMenuOpen, Mode=TwoWay}" Opened="OnAccountMenuOpened">
+                            <Border Background="{DynamicResource HlPanelBrush}"
+                                    CornerRadius="{StaticResource HlCornerRadiusMedium}"
+                                    BorderBrush="{DynamicResource HlBorderBrush}" BorderThickness="1"
+                                    BoxShadow="{StaticResource HlShadowPane}" MinWidth="200" Padding="6">
+                              <StackPanel Spacing="2" KeyboardNavigation.TabNavigation="Cycle" KeyDown="OnAccountMenuKeyDown">
+                                <Button Name="AccountCentreMenuItem" Classes="account-option"
+                                        Content="{Binding Strings.PersonalCenter}" Command="{Binding OpenAccountCentre}"/>
+                                <Button Classes="account-option" Content="{Binding Strings.GameRoles}" Command="{Binding ShowGameRoles}"/>
+                                <Button Classes="account-option" Content="{Binding Strings.SignOut}" Command="{Binding SignOut}"/>
+                              </StackPanel>
+                            </Border>
+                          </Popup>
+                        </Panel>
                         <Button Theme="{StaticResource HeaderButtonTheme}"
                                 Command="{Binding OpenTopUp}"
                                 IsVisible="{Binding HasTopUp}"

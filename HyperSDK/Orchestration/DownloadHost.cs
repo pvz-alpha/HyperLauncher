@@ -6,6 +6,7 @@ using HyperSDK.Download;
 using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Models;
+using HyperSDK.Platform;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Storage.FileSystem;
@@ -28,6 +29,8 @@ public sealed record OrchestrationOptions
     public HttpClient? HttpClient { get; init; }
 
     public bool ScheduleGameDownloads { get; init; }
+
+    public bool KeepSystemAwakeDuringGameTasks { get; init; }
 }
 
 /// <summary>
@@ -85,6 +88,9 @@ public sealed class DownloadHost : IDisposable
     internal DownloadTransferBudget TransferBudget => _transferBudget;
 
     internal BackgroundDownloadQueue? GameQueue { get; }
+
+    internal IDisposable? AcquireGameTaskPowerRequest() =>
+        Options.KeepSystemAwakeDuringGameTasks ? SystemSleepRequest.TryCreate() : null;
 
     public void BindSettings(ISettingsService settings)
     {
@@ -333,15 +339,22 @@ public static class InstallLocations
     public static InstallPathIssue CheckNewInstallPath(string root, string appCode)
     {
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var issue = CheckInstallLocation(path, appCode);
+        if (issue != InstallPathIssue.None) return issue;
+        if (!IsEmptyOrStagedInstall(path)) return InstallPathIssue.ContainsOtherFiles;
+        return CanCreateEntries(path) ? InstallPathIssue.None : InstallPathIssue.NotWritable;
+    }
+
+    public static InstallPathIssue CheckInstallLocation(string root, string appCode)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (string.Equals(path, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase) ||
+            Path.GetPathRoot(path) == path ||
             IsOfficialLauncherPath(path) && !IsOfficialGameSubdirectory(path, appCode))
             return InstallPathIssue.LauncherDirectory;
 
         // 官方的路径上限按标准化路径的 UTF-8 字节数计算。
-        if (Encoding.UTF8.GetByteCount(path) > 160) return InstallPathIssue.TooLong;
-
-        if (!IsEmptyOrStagedInstall(path)) return InstallPathIssue.ContainsOtherFiles;
-        return CanCreateEntries(path) ? InstallPathIssue.None : InstallPathIssue.NotWritable;
+        return Encoding.UTF8.GetByteCount(path) > 160 ? InstallPathIssue.TooLong : InstallPathIssue.None;
     }
 
     private static unsafe bool CanCreateEntries(string path)

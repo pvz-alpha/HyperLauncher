@@ -11,6 +11,8 @@ using SkiaSharp;
 
 namespace HyperLauncher.Controls;
 
+public sealed record VideoMemorySource(string Url, byte[] Bytes);
+
 /// <summary>
 /// 使用 FFmpeg.AutoGen 解码视频帧，转换为 BGRA 后交给 Avalonia 的 Skia 视觉树绘制。
 /// 使用 FFmpeg.AutoGen 作为视频解码后端。
@@ -32,10 +34,6 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private static readonly Lock LibraryPathGate = new();
     private static int _libraryPathReady;
 
-    // 内存视频源注册表：远程 URL → 视频字节。
-    // 用于清除缓存后本次会话内继续从内存循环播放，避免远程 HTTP seek 卡顿。
-    private static readonly Dictionary<string, byte[]> MemorySources = [];
-    private static readonly Lock MemorySourcesGate = new();
     private static readonly avio_alloc_context_read_packet MemoryReadCallback = MemoryRead;
     private static readonly avio_alloc_context_seek MemorySeekCallback = MemorySeek;
     private static readonly AVIOInterruptCB_callback FormatInterruptCallback = InterruptFormatIo;
@@ -57,6 +55,9 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     public static readonly StyledProperty<string?> SourceProperty =
         AvaloniaProperty.Register<FfmpegVideoSurface, string?>(nameof(Source));
 
+    public static readonly StyledProperty<VideoMemorySource?> MemorySourceProperty =
+        AvaloniaProperty.Register<FfmpegVideoSurface, VideoMemorySource?>(nameof(MemorySource));
+
     public static readonly StyledProperty<Stretch> StretchProperty =
         AvaloniaProperty.Register<FfmpegVideoSurface, Stretch>(nameof(Stretch), Stretch.Uniform);
 
@@ -75,6 +76,7 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     private AVBufferRef* _hwDeviceContext;
     private AVIOContext* _ioContext;
     private MemoryReadState? _memoryState;
+    private VideoMemorySource? _memorySource;
     private GCHandle _formatInterruptHandle;
     private int _videoStreamIndex = -1;
     private int _nativeWidth;
@@ -133,6 +135,12 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         set => SetValue(SourceProperty, value);
     }
 
+    public VideoMemorySource? MemorySource
+    {
+        get => GetValue(MemorySourceProperty);
+        set => SetValue(MemorySourceProperty, value);
+    }
+
     public Stretch Stretch
     {
         get => GetValue(StretchProperty);
@@ -149,7 +157,6 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         if (_disposed) return;
 
-        MemorySourceRegistered += OnMemorySourceRegistered;
         _topLevel = TopLevel.GetTopLevel(this);
         _topLevel?.ScalingChanged += OnScalingChanged;
         UpdateTargetPixelSize();
@@ -161,7 +168,6 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Interlocked.Exchange(ref _attached, 0);
-        MemorySourceRegistered -= OnMemorySourceRegistered;
         _topLevel?.ScalingChanged -= OnScalingChanged;
         _topLevel = null;
         StopPlayback();
@@ -194,6 +200,14 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             var source = change.GetNewValue<string?>();
             if (Volatile.Read(ref _attached) != 0)
                 StartSource(source);
+        }
+        else if (change.Property == MemorySourceProperty)
+        {
+            var memory = change.GetNewValue<VideoMemorySource?>();
+            Volatile.Write(ref _memorySource, memory);
+            if (memory is not null && Volatile.Read(ref _attached) != 0 &&
+                string.Equals(memory.Url, Source, StringComparison.Ordinal))
+                Reload();
         }
         else if (change.Property == IsVisibleProperty)
         {
@@ -370,14 +384,6 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
             DecodeLoop(source, generation, cancellationToken);
     }
 
-    private void OnMemorySourceRegistered(object? sender, EventArgs e)
-    {
-        var source = Source;
-        if (string.IsNullOrWhiteSpace(source)) return;
-        if (TryGetMemorySource(source, out _))
-            Reload();
-    }
-
     private void StopPlayback(bool preserveFrame = false)
     {
         CancelPendingClose();
@@ -446,30 +452,6 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
     {
         Volatile.Write(ref _currentBuffer, -1);
         InvalidateVisualOnUi();
-    }
-
-    /// <summary>
-    /// 注册内存视频源。键为远程 URL，值为视频文件字节。
-    /// 清除缓存后，后续打开该远程 URL 时优先从内存读取。
-    /// </summary>
-    public static event EventHandler? MemorySourceRegistered;
-
-    public static void RegisterMemorySource(string key, byte[] data)
-    {
-        if (string.IsNullOrWhiteSpace(key) || data.Length == 0) return;
-
-        lock (MemorySourcesGate)
-            MemorySources[key] = data;
-
-        // 注册可能来自后台线程，而事件处理器会触达 Avalonia 控件，
-        // 统一切回 UI 线程触发，避免跨线程访问异常。
-        Dispatcher.UIThread.Post(() => MemorySourceRegistered?.Invoke(null, EventArgs.Empty));
-    }
-
-    private static bool TryGetMemorySource(string key, out byte[] data)
-    {
-        lock (MemorySourcesGate)
-            return MemorySources.TryGetValue(key, out data!);
     }
 
     private static unsafe int MemoryRead(void* opaque, byte* buffer, int bufferSize)
@@ -683,8 +665,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         CancellationToken cancellationToken)
     {
         // 清除缓存后，远程 URL 可能在内存中有对应视频字节，优先从内存读取。
-        if (TryGetMemorySource(source, out var memoryData))
-            return TryOpenMemory(memoryData, generation, allowHardware, cancellationToken);
+        if (Volatile.Read(ref _memorySource) is { } memory && string.Equals(memory.Url, source, StringComparison.Ordinal))
+            return TryOpenMemory(memory.Bytes, generation, allowHardware, cancellationToken);
 
         var url = source;
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.IsFile)

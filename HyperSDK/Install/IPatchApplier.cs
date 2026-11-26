@@ -24,11 +24,17 @@ public sealed record PatchDescriptor
     internal bool WriteToPatchDirectory { get; init; }
 }
 
-public readonly record struct PatchResult(bool Applied, string? Reason)
-{
-    public static PatchResult Success => new(true, null);
+public readonly record struct PatchApplied;
 
-    public static PatchResult Rejected(string reason) => new(false, reason);
+public sealed record PatchRejected(string Reason);
+
+public readonly union PatchResult(PatchApplied, PatchRejected)
+{
+    public bool Applied => this is PatchApplied;
+    public string? Reason => this is PatchRejected rejected ? rejected.Reason : null;
+
+    public static PatchResult Success => new PatchApplied();
+    public static PatchResult Rejected(string reason) => new PatchRejected(reason);
 }
 
 /// <summary>判断并应用单个增量补丁。</summary>

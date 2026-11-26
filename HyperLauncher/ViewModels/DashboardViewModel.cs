@@ -290,6 +290,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private readonly IGameSelectionService _selection;
     private readonly ILocalizationService _localization;
     private readonly IToastService? _toasts;
+    private readonly ISettingsService? _settings;
+    private readonly CharacterBindingService? _roleBindings;
 
     private readonly Signal<RxVoid> _loadTrigger = new();
     private readonly StateSignal<bool> _canLoad = new(false);
@@ -310,6 +312,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
     private string? _appCode;
     private string? _userId;
+    private GameRoleBinding? _boundRole;
     private long _contextVersion;
     private bool _loadPending;
     private DateTimeOffset? _nextPollAt;
@@ -338,8 +341,10 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         IContentService content,
         IGameSelectionService selection,
         ILocalizationService localization,
-        IToastService? toasts = null)
-        : this(account, content, selection, localization, toasts, isSample: false)
+        IToastService? toasts = null,
+        ISettingsService? settings = null,
+        CharacterBindingService? roleBindings = null)
+        : this(account, content, selection, localization, toasts, isSample: false, settings, roleBindings)
     {
     }
 
@@ -350,7 +355,9 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         IGameSelectionService selection,
         ILocalizationService localization,
         IToastService? toasts,
-        bool isSample)
+        bool isSample,
+        ISettingsService? settings = null,
+        CharacterBindingService? roleBindings = null)
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(content);
@@ -362,6 +369,8 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         _selection = selection;
         _localization = localization;
         _toasts = toasts;
+        _settings = settings;
+        _roleBindings = roleBindings;
         _isSample = isSample;
         _strings = new DashboardStrings(localization);
 
@@ -369,10 +378,12 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         Refresh = ReactiveCommand.CreateFromTask(FetchAsync, _canLoad, AvaloniaScheduler.Instance);
         CopyUid = ReactiveCommand.Create(() => Snapshot?.Uid);
+        ChooseRole = ReactiveCommand.CreateFromTask(() => _roleBindings?.ChooseAsync() ?? Task.CompletedTask);
 
         Signal.Merge(
                 Refresh.ThrownExceptions,
-                CopyUid.ThrownExceptions)
+                CopyUid.ThrownExceptions,
+                ChooseRole.ThrownExceptions)
             .Subscribe(OnUnexpected)
             .DisposeWith(_cleanup);
 
@@ -513,6 +524,18 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     public ReactiveCommand<RxVoid, DashboardLoadResult> Refresh { get; }
     public ReactiveCommand<RxVoid, string?> CopyUid { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> ChooseRole { get; }
+
+    public bool CanBindRole { get; private set; }
+
+    public bool RequiresBinding => CanBindRole && _boundRole is null;
+
+    public string BindRoleLabel => _localization["dashboard.bind_character"];
+
+    public string SwitchRoleLabel => _localization["dashboard.switch_character"];
+
+    public string BindRoleHint => _localization["dashboard.view_more_after_binding_character"];
+
     public static DashboardViewModel CreateSample(
         DashboardSample sample,
         ILocalizationService? localization = null)
@@ -548,6 +571,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         Refresh.Dispose();
         CopyUid.Dispose();
+        ChooseRole.Dispose();
     }
 
     private void OnActivated(MultipleDisposable disposables)
@@ -577,6 +601,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
             .Subscribe(context => OnContextChanged(context.user, context.game))
             .DisposeWith(disposables);
 
+        _settings?.LauncherChanged
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(_ => OnContextChanged(_account.CurrentUser, _selection.CurrentGame))
+            .DisposeWith(disposables);
+
         // 不依赖状态流是否重放初值；激活时先用当前快照建立看板可用状态。
         OnContextChanged(_account.CurrentUser, _selection.CurrentGame);
     }
@@ -589,16 +618,25 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         // 看板是按业务游戏开放的能力，不能依赖远程目录是否带有 theme 字段。
         // 目录缓存或旧版本目录缺少主题时，仍应让明日方舟和终末地显示看板入口。
         var supported = SupportsDashboard(appCode, theme);
-        var canLoad = userId is not null && supported && !string.IsNullOrEmpty(appCode);
+        var available = userId is not null && supported && !string.IsNullOrEmpty(appCode);
+        var canBindRole = available && _roleBindings?.CanBind(appCode) == true;
+        var binding = _settings is { } settings
+            ? CharacterBindingService.FindBinding(settings.Launcher, user, appCode)
+            : null;
+        var canLoad = available && (!canBindRole || binding is not null);
         var themeChanged = CurrentTheme != theme;
 
         var sameContext = string.Equals(appCode, _appCode, StringComparison.Ordinal) &&
                           string.Equals(userId, _userId, StringComparison.Ordinal) &&
-                          !themeChanged;
-        if (sameContext && IsAvailable == canLoad) return;
+                          _boundRole == binding && CanBindRole == canBindRole && !themeChanged;
+        if (sameContext && IsAvailable == available) return;
 
         _appCode = appCode;
         _userId = userId;
+        _boundRole = binding;
+        CanBindRole = canBindRole;
+        this.RaisePropertyChanged(nameof(CanBindRole));
+        this.RaisePropertyChanged(nameof(RequiresBinding));
         _contextVersion++;
         _loadPending = false;
         CurrentTheme = theme;
@@ -609,11 +647,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
 
         Snapshot = null;
 
-        IsAvailable = canLoad;
+        IsAvailable = available;
 
         if (!canLoad)
         {
-            State = DashboardPanelState.SignedOut;
+            State = available ? DashboardPanelState.NoCharacter : DashboardPanelState.SignedOut;
             return;
         }
 
@@ -679,6 +717,9 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
     private void OnLanguageChanged()
     {
         Strings = new DashboardStrings(_localization);
+        this.RaisePropertyChanged(nameof(BindRoleLabel));
+        this.RaisePropertyChanged(nameof(SwitchRoleLabel));
+        this.RaisePropertyChanged(nameof(BindRoleHint));
 
         if (_lastResponse is { } response)
         {
@@ -700,7 +741,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         try
         {
             var response = await _content
-                .LoadDashboardAsync(appCode, null, cancellationToken)
+                .LoadDashboardAsync(appCode, CharacterBindingService.ForRequest(_boundRole), cancellationToken)
                 .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();

@@ -233,6 +233,7 @@
     <!-- FFmpeg 实现 -->
     <video:FfmpegVideoSurface Name="BackgroundVideo"
                               Source="{Binding BackgroundVideoSource}"
+                              MemorySource="{Binding BackgroundVideoMemory}"
                               Stretch="UniformToFill"
                               Opacity="0"
                               IsHitTestVisible="False"

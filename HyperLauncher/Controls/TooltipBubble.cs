@@ -66,7 +66,7 @@ public sealed class TooltipBubble : Decorator
             context.DrawGeometry(Background, null, outline);
     }
 
-    private Geometry CreateOutline(Rect body)
+    private CombinedGeometry CreateOutline(Rect body)
     {
         var center = ArrowSide switch
         {

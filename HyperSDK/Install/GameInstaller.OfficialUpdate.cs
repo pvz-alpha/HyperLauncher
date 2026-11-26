@@ -4,6 +4,7 @@ using System.Text.Json;
 using HyperSDK.Content;
 using HyperSDK.Games;
 using HyperSDK.Models;
+using HyperSDK.Platform;
 
 namespace HyperSDK.Install;
 
@@ -111,6 +112,8 @@ public sealed partial class GameInstaller
         var placed = await CopyOfficialFilesAsync(staged, required, request.TargetManifest, root, pump, ct).ConfigureAwait(false);
         await state.WriteAsync(OfficialUpdateStep.Verification, OfficialUpdateStatus.Started, ct).ConfigureAwait(false);
         var repair = await VerifyOfficialInstalledFilesAsync(required, root, pump, ct).ConfigureAwait(false);
+        if (repair.Length > 0)
+            Trace.WriteLine($"[official-update] full-file repair: {repair.Length} files, {repair.Sum(static file => file.Size)} bytes.");
         // 检查本次校验清单后，仅修复缺失或损坏的文件。
         var (repairFiles, repairBytes) = await DownloadOfficialRepairFilesAsync(
             repair, request.FileUrlPrefix, ResolveOfficialStage(root, cacheId, "tmp"), root, pump, ct)
@@ -229,6 +232,7 @@ public sealed partial class GameInstaller
             AppCode = appCode,
             TargetVersion = package.TargetVersion,
             HasPatchInfo = true,
+            IsMechanicalDisk = StorageMedia.GetKind(installRoot) == StorageMediaKind.Rotational,
             PatchBytes = archiveBytes,
             PreDownloadedBytes = preDownloaded ? archiveBytes : 0,
             RequiredBytes = required,
@@ -247,6 +251,7 @@ public sealed partial class GameInstaller
             AppCode = appCode,
             TargetVersion = targetVersion,
             HasPatchInfo = false,
+            IsMechanicalDisk = StorageMedia.GetKind(installRoot) == StorageMediaKind.Rotational,
             PatchBytes = Math.Max(0, downloadBytes),
             RequiredBytes = required,
             AvailableBytes = available,
@@ -316,19 +321,21 @@ public sealed partial class GameInstaller
         pump.Begin(DownloadPhase.Download, missing.Sum(static part => part.Size));
         try
         {
-            for (var i = 0; i < missing.Length; i++)
+            var paths = new string[missing.Length];
+            await Parallel.ForAsync(0, missing.Length, OfficialDownloadParallelism(ct), async (i, token) =>
             {
                 var part = missing[i];
                 var path = transfer?.PartialPath(i) ?? ResolveOfficialPath(decompress, part.FileName);
-                transferred += await DownloadOfficialFileAsync(part.Url, path, part.Size, part.Md5,
-                    pump.ByteSink(part.FileName), ct).ConfigureAwait(false);
-                files.Add(part.FileName, path);
-            }
+                var bytes = await DownloadOfficialFileAsync(part.Url, path, part.Size, part.Md5,
+                    pump.ByteSink(part.FileName), token).ConfigureAwait(false);
+                Interlocked.Add(ref transferred, bytes);
+                paths[i] = path;
+            }).ConfigureAwait(false);
+
+            // 文件按响应中的顺序发布，官方续传记录只由当前任务提交一次。
             if (transfer is not null)
-            {
-                var published = await transfer.PublishAsync(ct).ConfigureAwait(false);
-                for (var i = 0; i < missing.Length; i++) files[missing[i].FileName] = published[i];
-            }
+                paths = await transfer.PublishAsync(ct).ConfigureAwait(false);
+            for (var i = 0; i < missing.Length; i++) files.Add(missing[i].FileName, paths[i]);
         }
         catch (OperationCanceledException) when (transfer is not null)
         {
@@ -339,6 +346,12 @@ public sealed partial class GameInstaller
         pump.Complete();
         return ([.. parts.Select(part => files[part.FileName])], missing.Length, transferred);
     }
+
+    private ParallelOptions OfficialDownloadParallelism(CancellationToken ct) => new()
+    {
+        MaxDegreeOfParallelism = Math.Max(1, _options.DownloadConcurrency),
+        CancellationToken = ct,
+    };
 
     private async Task<long?> GetOfficialMetadataAsync(OfficialRemoteFile file, string path, CancellationToken ct) =>
         await MatchesOfficialAsync(path, file.Size, file.Md5, ct).ConfigureAwait(false) ? null :
@@ -434,27 +447,56 @@ public sealed partial class GameInstaller
         FindExtracted(extracted, "vfs_files", "patch_tmp");
 
         var patchedCount = 0;
-        foreach (var file in patchManifest.Files)
+        var failedPatches = 0;
+        string? firstFailure = null;
+        var outputs = new ConcurrentQueue<(string Target, string Path)>();
+        var targets = patchManifest.Files.GroupBy(
+            file => JoinOfficialPath(patchManifest.VfsBasePath, file.TargetPathPrefix, file.TargetPath),
+            StringComparer.OrdinalIgnoreCase);
+        await Parallel.ForEachAsync(targets, new ParallelOptions
         {
-            ct.ThrowIfCancellationRequested();
-            var target = JoinOfficialPath(patchManifest.VfsBasePath, file.TargetPathPrefix, file.TargetPath);
-            if (!staged.ContainsKey(target) &&
-                (verifyManifest.Find(target) ?? request.TargetManifest.Find(target)) is { } expected)
+            CancellationToken = ct,
+            MaxDegreeOfParallelism = OfficialPatchConcurrency(root, patched, patchManifest),
+        }, async (candidates, token) =>
+        {
+            var target = candidates.Key;
+            if (staged.ContainsKey(target) ||
+                (verifyManifest.Find(target) ?? request.TargetManifest.Find(target)) is not { } expected)
             {
-                var output = ResolveOfficialPath(patched, target);
-                if (reusePatch && DurableFile.LengthOf(output) == expected.Size)
-                    staged.Add(target, output);
-                else if (file.LocalPath is { Length: > 0 } localPath &&
-                         Candidate(extracted, localPath, expected.Size) is { } local)
-                    staged.Add(target, local);
-                else if (await ApplyAsync(file, expected, target, output).ConfigureAwait(false))
+                pump.Add(candidates.Count(), target);
+                return;
+            }
+
+            token.ThrowIfCancellationRequested();
+            var output = ResolveOfficialPath(patched, target);
+            if (reusePatch && Candidate(patched, target, expected.Size) is { } existing)
+                outputs.Enqueue((target, existing));
+            else
+            {
+                if (DurableFile.Exists(output) && !OfficialStaging.IsPlain(output, 0))
+                    throw new InstallException("The patch output path is unsafe.");
+                foreach (var file in candidates)
                 {
-                    staged.Add(target, output);
-                    patchedCount++;
+                    token.ThrowIfCancellationRequested();
+                    if (file.LocalPath is { Length: > 0 } localPath &&
+                        Candidate(extracted, localPath, expected.Size) is { } local)
+                    {
+                        outputs.Enqueue((target, local));
+                        break;
+                    }
+                    if (await ApplyAsync(file, expected, target, output, token).ConfigureAwait(false))
+                    {
+                        outputs.Enqueue((target, output));
+                        Interlocked.Increment(ref patchedCount);
+                        break;
+                    }
                 }
             }
-            pump.Add(1, target);
-        }
+            pump.Add(candidates.Count(), target);
+        }).ConfigureAwait(false);
+        foreach (var (target, path) in outputs) staged.Add(target, path);
+        if (failedPatches != 0)
+            Trace.WriteLine($"[official-update] {failedPatches} patches could not be applied. First failure: {firstFailure}");
         return (staged, patchedCount);
 
         void FindExtracted(string directory, params string[] excludedRootDirectories)
@@ -469,8 +511,10 @@ public sealed partial class GameInstaller
             }
         }
 
-        async Task<bool> ApplyAsync(OfficialPatchFile file, ManifestFile expected, string target, string output)
+        async Task<bool> ApplyAsync(OfficialPatchFile file, ManifestFile expected, string target, string output,
+            CancellationToken token)
         {
+            var lastFailure = "The expected base or patch payload is unavailable.";
             foreach (var step in file.Patches ?? [])
             {
                 var baseRelative = JoinOfficialPath(patchManifest.VfsBasePath, step.BaseFilePathPrefix, step.BaseFile);
@@ -494,12 +538,32 @@ public sealed partial class GameInstaller
                     DiffType = file.DiffType,
                     WriteToPatchDirectory = true,
                 };
-                var result = await _patchApplier.ApplyAsync(descriptor, output, null, ct).ConfigureAwait(false);
-                if (result.Applied && DurableFile.LengthOf(output) == expected.Size) return true;
+                var result = await _patchApplier.ApplyAsync(descriptor, output, null, token).ConfigureAwait(false);
+                if (result is PatchApplied && DurableFile.LengthOf(output) == expected.Size) return true;
+                lastFailure = result is PatchRejected rejected ? rejected.Reason : "Unexpected patch output size.";
                 DurableFile.TryDelete(output);
             }
+            Interlocked.Increment(ref failedPatches);
+            Interlocked.CompareExchange(ref firstFailure, lastFailure, null);
             return false;
         }
+    }
+
+    private int OfficialPatchConcurrency(string root, string patched, OfficialPatchManifest manifest)
+    {
+        var requested = Math.Min(_options.PatchConcurrency, Environment.ProcessorCount);
+        if (requested <= 1 || manifest.Files.Count <= 1 ||
+            DiskSpace.SameVolume(root, Environment.SystemDirectory) ||
+            !StorageMedia.IsSolidState(root) ||
+            !DiskSpace.SameVolume(root, patched) && !StorageMedia.IsSolidState(patched))
+            return 1;
+
+        var largestBase = manifest.Files.SelectMany(static file => file.Patches ?? [])
+            .Max(static patch => (long?)patch.BaseSize) ?? 0;
+        // 本项目继续流式读写。最大基文件用于估计预算，压缩解码也预留内存。
+        var workerBudget = 2 * Math.Clamp(largestBase, 32L << 20, 256L << 20);
+        var memoryLimit = HardwareProbe.AvailablePhysicalMemory() / 2 / workerBudget;
+        return (int)Math.Clamp(memoryLimit, 1L, requested);
     }
 
     private static string? Candidate(string root, string relative, long expectedSize) =>

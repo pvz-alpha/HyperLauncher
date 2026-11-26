@@ -2,6 +2,8 @@
 using Avalonia.Threading;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
+using HyperSDK.Api;
+using HyperSDK.Models;
 
 namespace HyperLauncher.Services;
 
@@ -38,6 +40,7 @@ public sealed class NavigationService : INavigationService, IDisposable
     private static readonly TimeSpan AllGamesExitDuration = TimeSpan.FromMilliseconds(100);
 
     private readonly ISettingsService _settings;
+    private readonly IGameSelectionService _selection;
     private readonly StateSignal<AppPage> _current = new(AppPage.GameHome);
     private readonly Signal<NavigationTransition> _transitioning = new();
 
@@ -45,10 +48,11 @@ public sealed class NavigationService : INavigationService, IDisposable
     private AppPage? _pendingPage;
     private int _navigationGeneration;
 
-    public NavigationService(ISettingsService settings)
+    public NavigationService(ISettingsService settings, IGameSelectionService selection)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
+        _selection = selection;
     }
 
     public IObservable<AppPage> Current => _current;
@@ -59,9 +63,10 @@ public sealed class NavigationService : INavigationService, IDisposable
 
     public void NavigateTo(AppPage page)
     {
+        var target = ResolvePage(page);
         var from = _current.Value;
         if (_pendingNavigation is not null && _pendingPage == page) return;
-        if (from == page) return;
+        if (from == target) return;
 
         _pendingNavigation?.Dispose();
         _pendingNavigation = null;
@@ -70,20 +75,24 @@ public sealed class NavigationService : INavigationService, IDisposable
 
         if (from != AppPage.AllGames || Motion.IsReduced(_settings.Launcher.ReduceMotion))
         {
-            _current.OnNext(page);
+            _current.OnNext(target);
             return;
         }
 
-        _transitioning.OnNext(new NavigationTransition(from, page));
+        _transitioning.OnNext(new NavigationTransition(from, target));
         _pendingPage = page;
         _pendingNavigation = DispatcherTimer.RunOnce(() =>
         {
             _pendingNavigation = null;
             _pendingPage = null;
             if (generation == Volatile.Read(ref _navigationGeneration))
-                _current.OnNext(page);
+                _current.OnNext(ResolvePage(page));
         }, AllGamesExitDuration);
     }
+
+    private AppPage ResolvePage(AppPage page) =>
+        page == AppPage.GameHome && _selection.CurrentGame is null or { Show404Page: true }
+            ? AppPage.NotAvailable : page;
 
     public void Dispose()
     {
@@ -93,19 +102,6 @@ public sealed class NavigationService : INavigationService, IDisposable
         _transitioning.Dispose();
         _current.Dispose();
     }
-}
-
-public enum AppDialog
-{
-    Login,
-    PersonalCenter,
-    UserCenter,
-    AccountRestricted,
-    LauncherSettings,
-    GameSettings,
-    SingleEnt,
-    MessageCenter,
-    MicrocodeNotice,
 }
 
 /// <summary>显示应用对话框和确认提示。</summary>
@@ -119,7 +115,7 @@ public interface IDialogService
     DialogRequest? CurrentRequest { get; }
 
     /// <summary>显示指定应用对话框。</summary>
-    void Show(AppDialog dialog, object? parameter = null);
+    void Show(DialogRequest request);
 
     /// <summary>关闭当前应用对话框。</summary>
     void Close();
@@ -148,11 +144,22 @@ public sealed record ConfirmRequest(
     string? CancelLabel = null,
     bool Destructive = false,
     object? Detail = null,
-    bool CanConfirm = true);
+    bool CanConfirm = true,
+    bool ShowCancel = true);
 
-public sealed record DialogRequest(AppDialog Dialog, object? Parameter = null);
+public closed record DialogRequest
+{
+    public sealed record Login(LauncherRegion? Region = null) : DialogRequest;
+    public sealed record PersonalCenter : DialogRequest;
+    public sealed record AccountRestricted(AccountRestriction Restriction) : DialogRequest;
+    public sealed record LauncherSettings : DialogRequest;
+    public sealed record GameSettings(string? AppCode = null) : DialogRequest;
+    public sealed record Activity(SingleEnt? Entry) : DialogRequest;
+    public sealed record MessageCenter : DialogRequest;
+    public sealed record MicrocodeNotice : DialogRequest;
+}
 
-public sealed class DialogService : IDialogService
+public sealed class DialogService : IDialogService, IDisposable
 {
     private readonly StateSignal<DialogRequest?> _requests = new(null);
 
@@ -162,13 +169,14 @@ public sealed class DialogService : IDialogService
 
     public DialogRequest? CurrentRequest => _requests.Value;
 
-    public void Show(AppDialog dialog, object? parameter = null) =>
-        _requests.OnNext(new DialogRequest(dialog, parameter));
+    public void Show(DialogRequest request) => _requests.OnNext(request);
 
     public void Close() => _requests.OnNext(null);
 
     public Task<bool> ConfirmAsync(ConfirmRequest request) =>
-        ConfirmHandler?.Invoke(request) ?? Task.FromResult(request.CanConfirm);
+        ConfirmHandler?.Invoke(request) ?? Task.FromResult(false);
+
+    public void Dispose() => _requests.Dispose();
 }
 
 public enum ToastKind
@@ -196,7 +204,7 @@ public interface IToastService
     void Show(string message, ToastKind kind = ToastKind.Info, TimeSpan? duration = null);
 }
 
-public sealed class ToastService : IToastService
+public sealed class ToastService : IToastService, IDisposable
 {
     private readonly Signal<Toast> _toasts = new();
 
@@ -204,4 +212,6 @@ public sealed class ToastService : IToastService
 
     public void Show(string message, ToastKind kind = ToastKind.Info, TimeSpan? duration = null) =>
         _toasts.OnNext(new Toast(message, kind, duration));
+
+    public void Dispose() => _toasts.Dispose();
 }

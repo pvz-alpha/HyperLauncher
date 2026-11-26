@@ -63,11 +63,12 @@ internal sealed class AccountApiClient
     {
         if (_context.Region == LauncherRegion.Global)
         {
-            var emailResponse = await PostAsync(
+            var emailResponse = await PostWithVerificationAsync(
                     "/user/auth/v1/token_by_email_password",
-                    new EmailLoginRequest { Email = phone, Password = password },
+                    proof => new EmailLoginRequest { Email = phone, Password = password, Captcha = proof?.Geetest4 },
                     AccountJsonContext.Default.EmailLoginRequest,
                     AccountJsonContext.Default.AccountLoginResponse,
+                    verify,
                     cancellationToken)
                 .ConfigureAwait(false);
             return await ReadUserAsync(emailResponse, null, cancellationToken, phone).ConfigureAwait(false);
@@ -103,6 +104,59 @@ internal sealed class AccountApiClient
             .ConfigureAwait(false);
 
         return await ReadUserAsync(response, phone, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<UserInfo> SignInWithProviderAsync(ThirdPartyProvider provider, Func<Uri, bool> openBrowser,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(openBrowser);
+        if (_context.Region != LauncherRegion.Global)
+            throw new NotSupportedException("Third-party sign-in is available for GRYPHLINE accounts.");
+
+        var (route, host) = provider switch
+        {
+            ThirdPartyProvider.Google => ("google_login", "accounts.google.com"),
+            ThirdPartyProvider.Apple => ("apple_login", "appleid.apple.com"),
+            ThirdPartyProvider.Facebook => ("facebook_login", "www.facebook.com"),
+            _ => throw new ArgumentOutOfRangeException(nameof(provider)),
+        };
+        var auth = await GetAsync("/third_party/v1/" + route + "?type=2",
+            AccountJsonContext.Default.ThirdPartyAuthorizationResponse, cancellationToken).ConfigureAwait(false);
+        ThrowIfRejected(auth);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (auth.Data is not { Code: { Length: > 0 and <= 1024 } code } data ||
+            !Uri.TryCreate(data.AuthUrl, UriKind.Absolute, out var browserUri) ||
+            browserUri.Scheme != Uri.UriSchemeHttps || !browserUri.IsDefaultPort ||
+            browserUri.UserInfo.Length != 0 || browserUri.IdnHost != host || !openBrowser(browserUri))
+            throw new AccountAuthenticationException("login.mgr.failed_obtain_third_party_auth_url");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        var pollPath = "/third_party/v1/channel_token_by_code?type=2&code=" + Uri.EscapeDataString(code);
+        try
+        {
+            while (true)
+            {
+                var result = await GetAsync(pollPath, AccountJsonContext.Default.ThirdPartyChannelResponse, timeout.Token)
+                    .ConfigureAwait(false);
+                if (result.Status != 100)
+                {
+                    ThrowIfRejected(result);
+                    if (result.Data is not { ChannelId: > 0, ChannelToken.Length: > 0 } exchange)
+                        throw new AccountAuthenticationException("login.mgr.failed_obtain_third_party_channel_token");
+
+                    var login = await PostAsync("/user/auth/v1/token_by_third_party_token", exchange,
+                        AccountJsonContext.Default.ThirdPartyExchangeRequest, AccountJsonContext.Default.AccountLoginResponse,
+                        timeout.Token).ConfigureAwait(false);
+                    return await ReadUserAsync(login, null, timeout.Token).ConfigureAwait(false);
+                }
+                await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new AccountAuthenticationException("login.email.third_party_login_timeout_try_again");
+        }
     }
 
     public async Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken)
@@ -187,14 +241,22 @@ internal sealed class AccountApiClient
     {
         var response = await PostAsync(path, createPayload(null), requestType, responseType, cancellationToken,
             returnChallenge: verify is not null).ConfigureAwait(false);
-        if (verify is null || response.SecurityChallenge is not { Gt: { Length: > 0 } siteKey, Challenge: { Length: > 0 } challenge } data)
+        if (verify is null || response.SecurityChallenge is not { Challenge: { Length: > 0 } challenge } data)
             return response;
 
-        var proof = await verify(new AccountSecurityChallenge(siteKey, challenge, data.Success != 1, data.NewCaptcha), cancellationToken)
+        var riskType = _context.Region == LauncherRegion.Global ? data.RiskType : null;
+        var siteKey = _context.Region == LauncherRegion.Global ? data.GeetestId : data.Gt;
+        if (string.IsNullOrWhiteSpace(siteKey) ||
+            _context.Region == LauncherRegion.Global && string.IsNullOrWhiteSpace(riskType))
+            return response;
+        var proof = await verify(new AccountSecurityChallenge(siteKey, challenge, data.Success != 1, data.NewCaptcha)
+            { RiskType = riskType }, cancellationToken)
             .ConfigureAwait(false);
         if (proof is not { IsComplete: true })
             throw new OperationCanceledException(cancellationToken);
 
+        if (riskType is not null ? proof.Geetest4?.Challenge != challenge : proof.Geetest4 is not null)
+            ThrowIfRejected(response);
         return await PostAsync(path, createPayload(proof), requestType, responseType, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -234,6 +296,17 @@ internal sealed class AccountApiClient
         CancellationToken cancellationToken) =>
         GetAsync("/user/info/v1/basic?token=" + Uri.EscapeDataString(token),
             AccountJsonContext.Default.UserBasicResponse, cancellationToken);
+
+    internal async Task AcceptUpdatedAgreementAsync(string token, CancellationToken cancellationToken)
+    {
+        EnsureChinaRegion();
+        var result = await PostAsync("/user/info/v1/update_agreement", new AccountAgreementRequest(token),
+            AccountJsonContext.Default.AccountAgreementRequest, AccountJsonContext.Default.AccountAgreementResponse,
+            cancellationToken).ConfigureAwait(false);
+        ThrowIfRejected(result);
+        if (result.Status != 0 && result.StatusCode != 0)
+            throw new AccountAuthenticationException("hyperlauncher.login.agreement_update_failed");
+    }
 
     private async Task<TResponse> GetAsync<TResponse>(
         string path,
@@ -305,6 +378,8 @@ internal sealed class AccountApiClient
             NickName = basicData.NickName,
             IsMinor = basicData.IsMinor,
             IsLatestUserAgreement = basicData.IsLatestUserAgreement ?? data.IsLatestUserAgreement,
+            PendingAgreementDocuments = basicData.IsLatestUserAgreement == false
+                ? basicData.UpdatedAgreement?.OfType<string>().Distinct(StringComparer.Ordinal).ToArray() ?? [] : null,
             BanStartTs = basicData.BanStartTs,
             BanEndTs = basicData.BanEndTs,
             BanReason = basicData.BanReason,
@@ -486,6 +561,24 @@ internal sealed record PhoneCodeResponse : AccountResponse
         Data?.Captcha is { HasChallenge: true } nested ? nested : base.SecurityChallenge;
 }
 
+internal sealed record ThirdPartyAuthorizationResponse : AccountResponse
+{
+    [JsonPropertyName("data")] public ThirdPartyAuthorizationData? Data { get; init; }
+}
+
+internal sealed record ThirdPartyAuthorizationData(
+    [property: JsonPropertyName("authURL")] string? AuthUrl,
+    [property: JsonPropertyName("code")] string? Code);
+
+internal sealed record ThirdPartyChannelResponse : AccountResponse
+{
+    [JsonPropertyName("data")] public ThirdPartyExchangeRequest? Data { get; init; }
+}
+
+internal sealed record ThirdPartyExchangeRequest(
+    [property: JsonPropertyName("channelId")] int ChannelId,
+    [property: JsonPropertyName("channelToken")] string? ChannelToken);
+
 internal sealed record AccountLoginResponse : AccountResponse
 {
     [JsonPropertyName("data")] public LoginTokenData? Data { get; init; }
@@ -584,6 +677,7 @@ internal sealed record UserBasicData
     [JsonPropertyName("isMinor")] public bool? IsMinor { get; init; }
 
     [JsonPropertyName("isLatestUserAgreement")] public bool? IsLatestUserAgreement { get; init; }
+    [JsonPropertyName("updatedAgreement")] public string?[]? UpdatedAgreement { get; init; }
 
     [JsonPropertyName("banStartTs")] public long? BanStartTs { get; init; }
 
@@ -668,6 +762,7 @@ internal sealed record EmailLoginRequest
     [JsonPropertyName("email")] public required string Email { get; init; }
     [JsonPropertyName("password")] public required string Password { get; init; }
     [JsonPropertyName("from")] public int From { get; init; }
+    [JsonPropertyName("captcha")] public AccountSecurityProofV4? Captcha { get; init; }
 }
 
 internal sealed record PhoneCodeLoginRequest : VerifiedAccountRequest
@@ -710,4 +805,12 @@ internal sealed record BrowserSessionCodeRequest
 [JsonSerializable(typeof(UserBasicResponse))]
 [JsonSerializable(typeof(ScanLoginResponse))]
 [JsonSerializable(typeof(BrowserSessionCodeResponse))]
+[JsonSerializable(typeof(ThirdPartyAuthorizationResponse))]
+[JsonSerializable(typeof(ThirdPartyChannelResponse))]
+[JsonSerializable(typeof(ThirdPartyExchangeRequest))]
+[JsonSerializable(typeof(AccountAgreementRequest))]
+[JsonSerializable(typeof(AccountAgreementResponse))]
 internal sealed partial class AccountJsonContext : JsonSerializerContext;
+
+internal sealed record AccountAgreementRequest([property: JsonPropertyName("token")] string Token);
+internal sealed record AccountAgreementResponse : AccountResponse;

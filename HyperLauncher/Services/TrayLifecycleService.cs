@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using HyperLauncher.Views;
+using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
@@ -26,6 +27,7 @@ internal sealed class TrayLifecycleService : IDisposable
     private readonly ILocalizationService _localization;
     private readonly IDialogService _dialogs;
     private readonly GameActionService _actions;
+    private readonly PreDownloadService _preDownload;
     private readonly NativeMenuItem _showWindowItem;
     private readonly NativeMenuItem _exitItem;
     private readonly TrayIcon _trayIcon;
@@ -47,7 +49,8 @@ internal sealed class TrayLifecycleService : IDisposable
         IGameCatalogService catalog,
         INavigationService navigation,
         IDialogService dialogs,
-        GameActionService actions)
+        GameActionService actions,
+        PreDownloadService preDownload)
     {
         ArgumentNullException.ThrowIfNull(desktop);
         ArgumentNullException.ThrowIfNull(window);
@@ -60,6 +63,7 @@ internal sealed class TrayLifecycleService : IDisposable
         _localization = localization;
         _dialogs = dialogs;
         _actions = actions;
+        _preDownload = preDownload;
 
         _showWindowItem = new NativeMenuItem();
         _exitItem = new NativeMenuItem();
@@ -110,6 +114,12 @@ internal sealed class TrayLifecycleService : IDisposable
             return;
         }
 
+        if (_confirmingExit)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         if (_settings.Launcher.CloseToTray)
         {
             e.Cancel = true;
@@ -118,10 +128,10 @@ internal sealed class TrayLifecycleService : IDisposable
             return;
         }
 
-        if (_actions.InterruptedOnExit is not null)
+        if (_settings.Launcher.CloseToTrayPreference is null || InterruptedOnExit is not null)
         {
             e.Cancel = true;
-            _ = RequestExitAsync();
+            _ = RequestExitAsync(fromCloseButton: true);
         }
     }
 
@@ -129,26 +139,43 @@ internal sealed class TrayLifecycleService : IDisposable
 
     private void OnExitClicked(object? sender, EventArgs e) => _ = RequestExitAsync();
 
-    private async Task RequestExitAsync()
+    private async Task RequestExitAsync(bool fromCloseButton = false)
     {
         if (_disposed || _exitRequested || _confirmingExit) return;
 
-        if (_actions.InterruptedOnExit is { } phase)
+        _confirmingExit = true;
+        try
         {
-            _confirmingExit = true;
-            ShowMainWindow();
-            try
+            if (fromCloseButton && _settings.Launcher.CloseToTrayPreference is null)
             {
-                var key = phase is DownloadPhase.GameCompleteCheck or DownloadPhase.Download or DownloadPhase.Check
+                var choice = new CloseBehaviourDetail(_localization["dialog.firstexit.minimize_system_tray"],
+                    _localization["dialog.firstexit.exit_app"]);
+                if (!await _dialogs.ConfirmAsync(new ConfirmRequest(_localization["dialog.firstexit.prompt"],
+                        _localization["dialog.firstexit.clicked_close_button_want"],
+                        _localization["dialog.firstexit.ok"], Detail: choice, ShowCancel: false))) return;
+
+                await _settings.UpdateLauncherAsync(settings => settings with { CloseToTray = choice.Minimize });
+                if (choice.Minimize)
+                {
+                    _lastTrayClickTimestamp = 0;
+                    _window.HideToTray();
+                    return;
+                }
+            }
+
+            if (InterruptedOnExit is { } phase)
+            {
+                ShowMainWindow();
+                var key = phase is DownloadPhase.GameCompleteCheck
                     ? "common.game_complete_checking_do_want_exit_app"
                     : "common.game_installing_do_want_exit_app";
                 if (!await _dialogs.ConfirmAsync(_localization["common.prompt"], _localization[key],
                     _localization["common.ok"], _localization["modal.cancel"])) return;
             }
-            finally
-            {
-                _confirmingExit = false;
-            }
+        }
+        finally
+        {
+            _confirmingExit = false;
         }
 
         _exitRequested = true;
@@ -157,6 +184,9 @@ internal sealed class TrayLifecycleService : IDisposable
             _exitRequested = false;
         }
     }
+
+    private DownloadPhase? InterruptedOnExit => _actions.InterruptedOnExit ??
+        (_preDownload.IsCheckingArchives ? DownloadPhase.Check : null);
 
     private void OnTrayIconClicked(object? sender, EventArgs e)
     {

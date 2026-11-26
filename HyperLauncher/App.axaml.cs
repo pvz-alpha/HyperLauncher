@@ -62,6 +62,7 @@ namespace HyperLauncher
                 var localization = services.GetRequiredService<ILocalizationService>();
                 var dialogs = services.GetRequiredService<IDialogService>();
                 var actions = services.GetRequiredService<GameActionService>();
+                var preDownload = services.GetRequiredService<PreDownloadService>();
                 _trayLifecycle = new TrayLifecycleService(
                     desktop,
                     mainWindow,
@@ -72,13 +73,13 @@ namespace HyperLauncher
                     catalog,
                     services.GetRequiredService<INavigationService>(),
                     dialogs,
-                    actions);
+                    actions,
+                    preDownload);
 
                 var account = services.GetRequiredService<IAccountService>();
                 var toasts = services.GetRequiredService<IToastService>();
                 var registry = services.GetRequiredService<IGameRegistry>();
                 var gameProcesses = services.GetRequiredService<IGameProcessLauncher>();
-                var preDownload = services.GetRequiredService<PreDownloadService>();
                 var actionRequests = actions.Requests
                     .Merge(preDownload.Requests)
                     .ObserveOn(AvaloniaScheduler.Instance)
@@ -88,10 +89,14 @@ namespace HyperLauncher
                         switch (request.Kind)
                         {
                             case GameActionRequestKind.SignIn:
-                                dialogs.Show(AppDialog.Login);
+                                dialogs.Show(new DialogRequest.Login());
                                 break;
                             case GameActionRequestKind.Notice when request.MessageKey is { } notice:
                                 toasts.Show(localization[notice], ToastKind.Success);
+                                break;
+                            case GameActionRequestKind.LaunchBlocked when request.Message is { } blocked:
+                                _ = dialogs.ConfirmAsync(new ConfirmRequest(
+                                    localization["modal.system_prompt"], blocked, ShowCancel: false));
                                 break;
                             case GameActionRequestKind.Error:
                                 var key = request.MessageKey ?? "error.unknown";
@@ -168,7 +173,7 @@ namespace HyperLauncher
                     if (account.CurrentUser is not null) return;
 
                     if (restriction is not null)
-                        dialogs.Show(AppDialog.AccountRestricted, restriction);
+                        dialogs.Show(new DialogRequest.AccountRestricted(restriction));
                     else if (expired)
                         toasts.Show(localization["login.session_expired"], ToastKind.Warning, TimeSpan.FromSeconds(6));
                 }
@@ -182,6 +187,7 @@ namespace HyperLauncher
                 }
 
                 mainWindow.Activated += OnActivated;
+                var systemResume = new SystemResumeMonitor(mainWindow, () => OnActivated(mainWindow, EventArgs.Empty));
                 var expirySubscription = account.SessionExpired.ObserveOn(AvaloniaScheduler.Instance).Subscribe(_ =>
                 {
                     expiryNoticePending = true;
@@ -206,6 +212,7 @@ namespace HyperLauncher
                 desktop.Exit += (_, _) =>
                 {
                     mainWindow.Activated -= OnActivated;
+                    systemResume.Dispose();
                     refreshTimer.Stop();
                     processTimer.Stop();
                     refreshLifetime.Cancel();

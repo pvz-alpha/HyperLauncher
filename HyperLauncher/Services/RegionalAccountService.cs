@@ -12,7 +12,8 @@ public sealed class RegionalAccountService(
 {
     public LauncherRegion Region => settings.Launcher.Publisher;
 
-    public IAccountService Active => Region == LauncherRegion.Global ? global : china;
+    public IAccountService Active => ForRegion(Region);
+    public IAccountService ForRegion(LauncherRegion region) => region == LauncherRegion.Global ? global : china;
 
     private IObservable<IAccountService> Accounts => settings.LauncherChanged
         .Select(static value => value.Publisher)

@@ -71,6 +71,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _progress = new ThrottledPublisher<DownloadState?>(null, host.Options.ProgressInterval);
         _subscriptions.Add(selection.Current.Subscribe(OnSelectionChanged));
         _subscriptions.Add(registry.Installed.Subscribe(OnRegistryChanged));
+        if (_localization is not null) _subscriptions.Add(_localization.LanguageChanged.Subscribe(_ => PublishPresentation()));
         if (_catalog is not null) _subscriptions.Add(_catalog.Games.Subscribe(_ => PublishPresentation()));
     }
 
@@ -83,6 +84,15 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
     public PreDownloadState CurrentState => _presentation.Value.State;
 
     public DownloadState? CurrentProgress => _progress.Value;
+
+    public bool IsCheckingArchives
+    {
+        get
+        {
+            lock (_gate) return _jobs.Values.Any(static job =>
+                job is { Status: OperationStatus.Running, Phase: DownloadPhase.Check });
+        }
+    }
 
     public Task LastOperation
     {
@@ -261,6 +271,25 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         lock (_gate) return _jobs.GetValueOrDefault(appCode) is { IsBusy: true };
     }
 
+    public async Task<bool> StopTransferForUninstallAsync(string appCode, bool allowStop, CancellationToken cancellationToken = default)
+    {
+        Job? job;
+        lock (_gate)
+        {
+            job = _jobs.GetValueOrDefault(appCode);
+            if (job is null) return true;
+            if (job.IsBusy && !allowStop) return false;
+            job.Intent = StopIntent.Cancel;
+        }
+
+        job.Engine?.Cancel(deletePartialFiles: false);
+        await job.CancelAsync().ConfigureAwait(false);
+        if (job.Task is { } task) await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        SetStatus(job, OperationStatus.Idle);
+        EndJob(job);
+        return true;
+    }
+
     public async Task AbandonStagedWorkAsync(string? appCode, CancellationToken cancellationToken)
     {
         Job[] jobs;
@@ -319,8 +348,8 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
         catch (Exception ex)
         {
-            Fail(job.AppCode, ex.Message);
-            SetStatus(job, OperationStatus.Faulted);
+            ReportFailure(job, ex.Message, ex is Install.InsufficientDiskSpaceException or Download.InsufficientDiskSpaceException
+                ? "error.disk_space" : null);
         }
         finally
         {
@@ -338,6 +367,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             return false;
         }
 
+        using var power = _host.AcquireGameTaskPowerRequest();
         await RunAsync(job).ConfigureAwait(false);
         lock (_gate)
         {
@@ -487,10 +517,9 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 return false;
             default:
                 await transfer.SavePausedAsync().ConfigureAwait(false);
-                Fail(job.AppCode, result.Failures.Count > 0
+                ReportFailure(job, result.Failures.Count > 0
                     ? result.Failures[0].ToString()
                     : "the official pre-load failed with no reported cause");
-                SetStatus(job, OperationStatus.Faulted);
                 return false;
         }
     }
@@ -551,7 +580,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         catch (OperationCanceledException) { }
     }
 
-    private void SetStatus(Job job, OperationStatus status)
+    private void SetStatus(Job job, OperationStatus status, string? failureKey = null)
     {
         lock (_gate)
         {
@@ -559,6 +588,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             if (status == OperationStatus.Paused && job.Intent == StopIntent.Yield)
                 status = OperationStatus.Queued;
             job.Status = status;
+            job.FailureKey = failureKey;
             if (status is OperationStatus.Idle or OperationStatus.Completed)
             {
                 job.Progress = null;
@@ -642,8 +672,11 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         var appCode = _selectedAppCode;
         if (appCode is null) return;
 
-        var state = PreDownloadStateMachine.Resolve(BuildInputs(appCode));
+        var inputs = BuildInputs(appCode);
+        var state = PreDownloadStateMachine.Resolve(inputs);
         var next = ButtonCaptions.Present(appCode, state, _localization);
+        if (state == PreDownloadState.DownloadExcept && inputs.FailureKey is { } failure && _localization is not null)
+            next = next with { Tooltip = _localization.Get(failure) };
 
         if (next != _presentation.Value) _presentation.OnNext(next);
     }
@@ -665,6 +698,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
                 HasResumableDownload = snapshot?.HasStaged ?? false,
                 Status = job?.Status ?? (snapshot?.SharedProgress is null ? OperationStatus.Idle : OperationStatus.Paused),
                 Phase = job?.Phase ?? DownloadPhase.Download,
+                FailureKey = job?.FailureKey,
             };
         }
     }
@@ -674,8 +708,11 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             _selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame! : new Game { AppCode = appCode },
             _registry, _settings);
 
-    private void Fail(string appCode, string message, string? messageKey = null)
+    private void ReportFailure(Job job, string message, string? messageKey = null)
     {
+        var appCode = job.AppCode;
+        var key = messageKey ?? "download.predownload_failed_download_game_file_failed";
+        SetStatus(job, OperationStatus.Faulted, key);
         _telemetry?.Log(TelemetryLevel.Error, $"[pre-download {appCode}] {message}");
         if (_disposed) return;
 
@@ -683,7 +720,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         {
             Kind = GameActionRequestKind.Error,
             AppCode = appCode,
-            MessageKey = messageKey ?? "error.operationFailed",
+            MessageKey = key,
             Message = message,
         });
     }
@@ -728,6 +765,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         public string AppCode { get; } = appCode;
         public OperationStatus Status { get; set; } = OperationStatus.Queued;
         public DownloadPhase Phase { get; set; } = DownloadPhase.Download;
+        public string? FailureKey { get; set; }
         public StopIntent Intent { get; set; } = StopIntent.None;
         public DownloadEngine? Engine { get; set; }
         public DownloadState? Progress { get; set; }

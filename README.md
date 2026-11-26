@@ -43,7 +43,7 @@ HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windo
   下载浮窗的数值格式、各阶段显示项和斜纹进度条与官方一致。主游戏下载进行时隐藏预下载按钮。
 - 从主页或全部游戏页点击“更新游戏”时按官方 1.6.0 先显示更新确认框，包含所需空间（含补丁）、剩余空间与占用条，以及“补丁 X”“补丁 X，其中已预下载 Y”
   或“下载过程中，依旧可以正常游戏”。空间不足时显示官方提示并禁用确认；续传、修复或无法取得版本信息时不弹窗直接继续。
-  官方机械硬盘完整补丁提醒、Bug Reporter 检查和静默更新未实现，调研记录见 `Temp/findings/R24-launcher-1.6.0-popups.md`。
+  终末地安装在可识别的机械盘且有正式补丁时，额外提示本次补丁大小和 SSD 建议。盘型与补丁对照见 `Temp/findings/R40-update-confirmation.md`。
 - 下载、更新、校验和预下载期间，主按钮或预下载按钮悬停会显示官方样式的 `320px` 下载信息卡，包含百分比、
   已处理量、实时速度和预计剩余时间；暂停、排队和错误态保留最后进度但隐藏陈旧速率。
 - 暂停的主按钮显示“下载暂停”，悬停显示“继续下载”。菜单固定显示游戏设置、桌面快捷方式、完整性检查和清理下载缓存，
@@ -96,6 +96,44 @@ HyperLauncher 是一个使用 C#、.NET 11 和 Avalonia 实现的非官方 Windo
 - UI 仍处于持续对照官方启动器调整的阶段，不能用完成度百分比替代逐项实测。
 
 ## 项目结构
+
+### 独立使用 HyperSDK
+
+Windows x64 上的 .NET 11 应用可以直接引用 `HyperSDK/HyperSDK.csproj`。一个
+`HyperSdkClient` 对应一个渠道，数据目录由调用方指定。客户端为账号和角色查询共用会话，
+并在该目录管理设备 ID、凭据和缓存。
+
+```csharp
+using HyperSDK;
+using HyperSDK.Games;
+using HyperSDK.Orchestration;
+
+var appCode = KnownGames.ByProductName("Endfield")!.AppCode;
+using var sdk = new HyperSdkClient(new HyperSdkClientOptions
+{
+    DataDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyGameTool"),
+    Channel = GameChannel.Official,
+});
+
+await sdk.Account.RestoreAsync();
+var roles = await sdk.Content.LoadGameAccountsAsync(appCode);
+var wallpaper = (await sdk.Content.PreloadAsync(appCode, "zh-CN"))?.Images;
+
+// 由调用方指定完整的游戏安装路径，并等待部署结果。
+// var result = await sdk.Deployment.InstallAsync(appCode, installPath);
+// var status = await sdk.Deployment.CheckUpdateAsync(appCode, installPath);
+// var update = await sdk.Deployment.UpdateAsync(appCode, installPath);
+```
+
+- 国际服使用 `GameChannel.Gryphline` 和相应的内容语言。国服和国际服会话按发行方保存。
+  首次登录可调用 `sdk.Account.SignInWithPasswordAsync`。调用方可以替换令牌存储，
+  并提供 `AccountSecurityVerifier` 处理需要交互的验证。
+- `sdk.Media` 可缓存壁纸图片和视频。部署 API 接受 `IProgress<InstallProgress>` 和
+  `CancellationToken`，安装可续传目标目录的官方暂存。更新按该目录的 `config.ini` 查询渠道和版本，
+  已是最新版时返回 `null`。部署结果由调用方用于维护自己的安装记录和交互状态。
+- 差分默认使用托管实现。独立 Native AOT 程序可在自己的项目中导入 `HDiff/hdiff.targets`，
+  并配置 `HyperSdkClientOptions.PatchApplier = new NativeHdiffPatchApplier()` 使用 `hdiff.lib`。
 
 ### 无界面 CLI
 

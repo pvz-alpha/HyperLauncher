@@ -18,6 +18,11 @@ public sealed record LauncherSettings
 
     public IReadOnlyList<string> GameOrder { get; init; } = [];
 
+    public IReadOnlyList<GameRoleBinding> GameRoleBindings { get; init; } = [];
+
+    public IReadOnlyDictionary<LauncherRegion, string> AcceptedProtocolVersions { get; init; } =
+        new Dictionary<LauncherRegion, string>();
+
     public int MaxParallelDownloads { get; init; } = 8;
 
     public long DownloadSpeedLimit { get; init; }
@@ -25,7 +30,15 @@ public sealed record LauncherSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long LastDownloadSpeedLimit { get; init; }
 
-    public bool CloseToTray { get; init; }
+    [JsonPropertyName("close_to_tray")]
+    public bool? CloseToTrayPreference { get; init; }
+
+    [JsonIgnore]
+    public bool CloseToTray
+    {
+        get => CloseToTrayPreference is true;
+        init => CloseToTrayPreference = value;
+    }
 
     public bool RunAtLogin { get; init; }
 
@@ -44,6 +57,8 @@ public sealed record LauncherSettings
 
     [JsonPropertyName("microcode_notice_ack")] public bool MicrocodeNoticeAcknowledged { get; init; }
 }
+
+public sealed record GameRoleBinding(string UserId, string AppCode, string Uid, string? RoleId);
 
 public sealed record WindowPlacement
 {
@@ -66,6 +81,8 @@ public sealed record GameSettings
     public bool AutoUpdate { get; init; }
 
     public RenderMode RenderMode { get; init; } = RenderMode.Vulkan;
+    public DateTimeOffset? NvidiaDriverWarningSnoozedUntil { get; init; }
+    public DateTimeOffset? GpuDriverWarningSnoozedUntil { get; init; }
 
     public string? LaunchArguments { get; init; }
 

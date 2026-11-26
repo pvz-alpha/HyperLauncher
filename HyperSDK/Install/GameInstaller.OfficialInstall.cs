@@ -116,14 +116,15 @@ public sealed partial class GameInstaller
         if (files.Count == 0) return (0, 0);
         long bytes = 0;
         pump.Begin(DownloadPhase.Download, files.Sum(static file => file.Size));
-        foreach (var file in files)
+        await Parallel.ForEachAsync(files, OfficialDownloadParallelism(ct), async (file, token) =>
         {
             if (InstallPaths.IsBookkeeping(file.Path)) throw new InstallException("The repair contains a launcher cache path.");
             var path = ResolveOfficialPath(temporaryRoot, file.Path);
-            bytes += await DownloadOfficialFileAsync(UrlOf(urlPrefix, file.Path), path,
-                file.Size, file.Md5, pump.ByteSink(file.Path), ct).ConfigureAwait(false);
-            await DurableFile.ReplaceAsync(path, FinalPathFor(installRoot, file.Path), ct).ConfigureAwait(false);
-        }
+            var downloaded = await DownloadOfficialFileAsync(UrlOf(urlPrefix, file.Path), path,
+                file.Size, file.Md5, pump.ByteSink(file.Path), token).ConfigureAwait(false);
+            await DurableFile.ReplaceAsync(path, FinalPathFor(installRoot, file.Path), token).ConfigureAwait(false);
+            Interlocked.Add(ref bytes, downloaded);
+        }).ConfigureAwait(false);
         pump.Complete();
         return (files.Count, bytes);
     }

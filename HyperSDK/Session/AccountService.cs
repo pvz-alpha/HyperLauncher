@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HyperSDK.Session;
 
-public sealed class AccountService : IAccountService, IDisposable
+public sealed class AccountService : IAccountService, IThirdPartySignIn, IAccountAgreementService, IDisposable
 {
     private static readonly TimeSpan ValidationInterval = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan BrowserCodeTimeout = TimeSpan.FromSeconds(3);
@@ -64,10 +64,11 @@ public sealed class AccountService : IAccountService, IDisposable
         AccountSecurityVerifier? verify = null,
         CancellationToken cancellationToken = default)
     {
+        var previousSession = _api.Session;
         var user = await _authentication
             .SignInWithPasswordAsync(phone, password, verify, cancellationToken)
             .ConfigureAwait(false);
-        await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
+        await SaveSessionAsync(user, previousSession, cancellationToken).ConfigureAwait(false);
         return user;
     }
 
@@ -77,21 +78,33 @@ public sealed class AccountService : IAccountService, IDisposable
         AccountSecurityVerifier? verify = null,
         CancellationToken cancellationToken = default)
     {
+        var previousSession = _api.Session;
         var user = await _authentication
             .SignInWithPhoneCodeAsync(phone, code, verify, cancellationToken)
             .ConfigureAwait(false);
-        await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
+        await SaveSessionAsync(user, previousSession, cancellationToken).ConfigureAwait(false);
         return user;
     }
 
     public Task<ScanLoginTicket> CreateScanLoginAsync(CancellationToken cancellationToken = default) =>
         _authentication.CreateScanLoginAsync(cancellationToken);
 
+    public async Task<UserInfo> SignInWithProviderAsync(ThirdPartyProvider provider, Func<Uri, bool> openBrowser,
+        CancellationToken cancellationToken = default)
+    {
+        var previousSession = _api.Session;
+        var user = await _authentication.SignInWithProviderAsync(provider, openBrowser, cancellationToken)
+            .ConfigureAwait(false);
+        await SaveSessionAsync(user, previousSession, cancellationToken).ConfigureAwait(false);
+        return user;
+    }
+
     public async Task<ScanLoginResult> PollScanLoginAsync(ScanLoginTicket ticket, CancellationToken cancellationToken = default)
     {
+        var previousSession = _api.Session;
         var result = await _authentication.PollScanLoginAsync(ticket, cancellationToken).ConfigureAwait(false);
         if (result is UserInfo user)
-            await SaveSessionAsync(user, cancellationToken).ConfigureAwait(false);
+            await SaveSessionAsync(user, previousSession, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -248,30 +261,60 @@ public sealed class AccountService : IAccountService, IDisposable
         }
     }
 
-    private async Task SaveSessionAsync(UserInfo user, CancellationToken cancellationToken)
+    private async Task SaveSessionAsync(UserInfo user, LauncherSession? previousSession, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            try
-            {
-                var payload = JsonSerializer.Serialize(
-                    new PersistedSession { User = user },
-                    SessionJsonContext.Default.PersistedSession);
-                await _tokens.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Trace.WriteLine($"[session] the session could not be persisted ({ex.GetType().Name}).");
-            }
-
-            Apply(user);
+            if (!ReferenceEquals(_api.Session, previousSession)) throw new OperationCanceledException(cancellationToken);
+            if (_region == LauncherRegion.China && user.PendingAgreementDocuments is not null)
+                throw new AccountAgreementRequiredException(this, previousSession, user);
+            await StoreAndApplyAsync(user, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    public async Task<UserInfo> AcceptUpdatedAgreementAsync(AccountAgreementRequiredException pending,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!ReferenceEquals(pending.Owner, this) || !ReferenceEquals(pending.PreviousSession, _api.Session) ||
+                pending.TakeUser() is not { Token: { Length: > 0 } token } user)
+                throw new AccountAuthenticationException("hyperlauncher.login.agreement_update_failed");
+
+            await _authentication.AcceptUpdatedAgreementAsync(token, cancellationToken).ConfigureAwait(false);
+            var accepted = user with { IsLatestUserAgreement = true, PendingAgreementDocuments = null };
+            await StoreAndApplyAsync(accepted, cancellationToken).ConfigureAwait(false);
+            return accepted;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task StoreAndApplyAsync(UserInfo user, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var payload = JsonSerializer.Serialize(
+                new PersistedSession { User = user }, SessionJsonContext.Default.PersistedSession);
+            await _tokens.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.WriteLine($"[session] the session could not be persisted ({ex.GetType().Name}).");
+        }
+        Apply(user);
     }
 
     public async Task SignOutAsync(CancellationToken cancellationToken = default)

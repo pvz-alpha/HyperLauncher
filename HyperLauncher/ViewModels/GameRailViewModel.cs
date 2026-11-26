@@ -649,7 +649,7 @@ public abstract class GameListViewModel : ViewModelBase
         }
 
         _navigation.NavigateTo(AppPage.GameHome);
-        if (preDownload) await _preDownload.InvokeAsync().ConfigureAwait(true);
+        if (preDownload) await _primaryAction.InvokePreDownloadAsync().ConfigureAwait(true);
         else
         {
             // 从目录切到此前未打开的游戏时，等该游戏的更新或暂停状态完成读取后再分派。

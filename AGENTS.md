@@ -233,7 +233,9 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 - 主按钮处于 `UpdateGame` 时先调用 `IGameActionService.EstimateUpdateAsync`，非空才弹官方更新确认框（`ConfirmRequest` +
   `UpdateConfirmDetail`）。估算与安装器预检共用 `GameInstaller.OfficialPayloadBytes`/`DiskSpace.Plan`；确认框按
   分卷名称和大小估算是否已有完整预下载包，实际更新时校验 MD5。估算失败返回 null，不得挡住更新。
-  文案来自官方 1.6.0 `GlobalTranslator`（`update.confirm.*`，`i18n_build.py` 的 `gt160:` 来源）。机械硬盘提醒未确认下载行为，不得显示。
+  通用文案依据官方 1.6.0 `GlobalTranslator`（`update.confirm.*`，`i18n_build.py` 的 `gt160:` 来源）。
+  终末地能识别为机械盘、且正式补丁大小已知时，显示按实际计划计算的大小和 SSD 建议。生产 HDD 计划仍含差分操作。
+  盘型未知仍请求 `disk_type=1`，但不显示机械盘提示。对照见 `Temp/findings/R40-update-confirmation.md`。
 - `GamePrimaryActionFlow` 为主页和全部游戏页共用安装及更新确认。首次安装弹窗使用 `gamepath.*` 文案，目录由系统选择器返回，
   按新目标重新估算空间，校验官方的 160 字节路径限制。默认目录名取 `KnownGames.DefaultInstallFolderName`。
   快捷方式以游戏显示名和各自的 ICO 创建，通过 `--game=<ProductName> --reason=4` 打开启动器，有同名外部快捷方式时保留两个入口。

@@ -83,6 +83,10 @@
           </Grid>
         </Border>
 
+        <Button Classes="dialog-secondary" HorizontalAlignment="Left"
+                IsVisible="{Binding CanChooseCharacter}" Content="{Binding ChooseCharacterLabel}"
+                Command="{Binding ChooseCharacter}" />
+
         <Grid ColumnDefinitions="Auto,*" Margin="0,16,0,0">
           <Button Grid.Column="0"
                   Classes="dialog-secondary"

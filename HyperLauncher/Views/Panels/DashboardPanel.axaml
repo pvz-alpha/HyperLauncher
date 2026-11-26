@@ -153,7 +153,14 @@
             BorderBrush="{DynamicResource HlDividerBrush}" IsVisible="{Binding !ShowsReadouts}">
       <Panel>
         <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.Loading}" IsVisible="{Binding IsLoading}" />
-        <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.NoCharacter}" IsVisible="{Binding IsNoCharacter}" />
+        <Panel IsVisible="{Binding !RequiresBinding}">
+          <TextBlock HorizontalAlignment="Center" Text="{Binding Strings.NoCharacter}" IsVisible="{Binding IsNoCharacter}" />
+        </Panel>
+        <StackPanel Background="{StaticResource DashboardSurface}" Orientation="Horizontal" Spacing="12"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding RequiresBinding}">
+          <TextBlock Text="{Binding BindRoleHint}" VerticalAlignment="Center" />
+          <Button Classes="dash-action" Content="{Binding BindRoleLabel}" Command="{Binding ChooseRole}" />
+        </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"
                     IsVisible="{Binding IsFailed}">
           <TextBlock Text="{Binding Strings.LoadFailed}" />
@@ -212,6 +219,8 @@
                       Width="12" Height="12" Stretch="Uniform" />
               </Button>
             </StackPanel>
+            <Button Background="Transparent" Padding="0,2" BorderThickness="0" HorizontalAlignment="Left"
+                    IsVisible="{Binding CanBindRole}" Content="{Binding SwitchRoleLabel}" Command="{Binding ChooseRole}" />
             <TextBlock Classes="dash-label" Text="{Binding StaleText}" IsVisible="{Binding IsStale}" />
           </StackPanel>
         </Grid>

@@ -52,9 +52,17 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         SignInWithPassword = ReactiveCommand.CreateFromTask(SignInWithPasswordAsync);
         RequestPhoneCode = ReactiveCommand.CreateFromTask(RequestPhoneCodeAsync);
         SignInWithPhoneCode = ReactiveCommand.CreateFromTask(SignInWithPhoneCodeAsync);
+        SignInWithProvider = ReactiveCommand.CreateFromTask<ThirdPartyProvider>(SignInWithProviderAsync);
+        CancelProviderSignIn = ReactiveCommand.Create(() =>
+        {
+            var operation = _operation;
+            _operation = null;
+            operation?.Cancel();
+            IsBusy = false;
+        });
         RefreshScan = ReactiveCommand.CreateFromTask(LoadScanLoginAsync);
         OpenAccountCentre = ReactiveCommand.CreateFromTask(() => _platform.OpenAccountPageAsync(AccountCentreUri));
-        ShowPersonalCentre = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.PersonalCenter));
+        ShowPersonalCentre = ReactiveCommand.Create(() => Dialogs.Show(new DialogRequest.PersonalCenter()));
         SignOut = ReactiveCommand.CreateFromTask(SignOutAsync);
     }
 
@@ -87,6 +95,17 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     public string RefreshScanLabel => S["hyperlauncher.login.scan_refresh"];
     public bool CanScan { get; }
     public bool UsesEmail => !CanScan;
+    public bool CanUseThirdParty => UsesEmail && _account is IThirdPartySignIn;
+    public bool IsProviderSignIn
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+    public string ThirdPartyLabel => S["login.email.login_via_third_party_account"];
+    public string GoogleLabel => S["login.email.google"];
+    public string AppleLabel => S["login.email.apple"];
+    public string FacebookLabel => S["login.email.facebook"];
+    public string CancelLabel => S["modal.cancel"];
     public int AccountMaxLength => UsesEmail ? 254 : 14;
 
     public string PhoneLabel => S[UsesEmail ? "login.email.enter_email_address" : "login.phone.input_phone"];
@@ -242,6 +261,8 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     public ReactiveCommand<RxVoid, RxVoid> RequestPhoneCode { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> SignInWithPhoneCode { get; }
+    public ReactiveCommand<ThirdPartyProvider, RxVoid> SignInWithProvider { get; }
+    public ReactiveCommand<RxVoid, RxVoid> CancelProviderSignIn { get; }
     public ReactiveCommand<RxVoid, RxVoid> RefreshScan { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
@@ -255,6 +276,8 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         SignInWithPassword.ThrownExceptions,
         RequestPhoneCode.ThrownExceptions,
         SignInWithPhoneCode.ThrownExceptions,
+        SignInWithProvider.ThrownExceptions,
+        CancelProviderSignIn.ThrownExceptions,
         RefreshScan.ThrownExceptions,
         OpenAccountCentre.ThrownExceptions,
         ShowPersonalCentre.ThrownExceptions,
@@ -356,10 +379,27 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             closeOnSuccess: true).ConfigureAwait(true);
     }
 
+    private async Task SignInWithProviderAsync(ThirdPartyProvider provider)
+    {
+        if (IsBusy || IsProviderSignIn || !UsesEmail || _account is not IThirdPartySignIn signIn) return;
+        IsProviderSignIn = true;
+        try
+        {
+            await RunAsync(S["hyperlauncher.login.browser_authorization"],
+                (token, _) => signIn.SignInWithProviderAsync(provider, SafeLink.Open, token),
+                closeOnSuccess: true, timeout: TimeSpan.FromMinutes(3) + RequestTimeout);
+        }
+        finally
+        {
+            IsProviderSignIn = false;
+        }
+    }
+
     private async Task<T?> RunAsync<T>(
         string activity,
         Func<CancellationToken, AccountSecurityVerifier, Task<T>> action,
-        bool closeOnSuccess)
+        bool closeOnSuccess,
+        TimeSpan? timeout = null)
         where T : class
     {
         if (IsBusy) return null;
@@ -368,7 +408,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         ActivityText = activity;
         IsBusy = true;
 
-        using var source = new CancellationTokenSource(RequestTimeout);
+        using var source = new CancellationTokenSource(timeout ?? RequestTimeout);
         _operation = source;
 
         try
@@ -382,12 +422,19 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
             return result;
         }
-        catch (AccountAuthenticationException ex) when (ReferenceEquals(_operation, source))
+        catch (AccountAgreementRequiredException pending)
         {
+            if (ReferenceEquals(_operation, source) &&
+                await TryCompleteAgreementAsync(pending, source, () => ReferenceEquals(_operation, source)))
+                FinishSignIn();
+        }
+        catch (AccountAuthenticationException ex)
+        {
+            if (!ReferenceEquals(_operation, source)) return null;
             if (ex.Restriction is { } restriction)
-                Dialogs.Show(AppDialog.AccountRestricted, restriction);
+                Dialogs.Show(new DialogRequest.AccountRestricted(restriction));
             else
-                Error = ex.RequiresSecurityVerification ? S["hyperlauncher.login.verify_rejected"] : ex.Message;
+                Error = ex.RequiresSecurityVerification ? S["hyperlauncher.login.verify_rejected"] : S[ex.Message];
         }
         catch (OperationCanceledException)
         {
@@ -472,6 +519,14 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
                 }
             }
         }
+        catch (AccountAgreementRequiredException pending)
+        {
+            if (ReferenceEquals(_scan, source) &&
+                await TryCompleteAgreementAsync(pending, source, () => ReferenceEquals(_scan, source)))
+                FinishSignIn();
+            else if (ReferenceEquals(_scan, source))
+                ScanStatus = "hyperlauncher.login.scan_failed";
+        }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
             if (ReferenceEquals(_scan, source))
@@ -479,7 +534,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         }
         catch (AccountAuthenticationException ex) when (ex.Restriction is not null && ReferenceEquals(_scan, source))
         {
-            Dialogs.Show(AppDialog.AccountRestricted, ex.Restriction);
+            Dialogs.Show(new DialogRequest.AccountRestricted(ex.Restriction));
         }
         catch (Exception)
         {
@@ -494,6 +549,42 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
                 ScanImage = null;
                 CanRefreshScan = true;
             }
+        }
+    }
+
+    private async Task<bool> TryCompleteAgreementAsync(AccountAgreementRequiredException pending,
+        CancellationTokenSource source, Func<bool> isCurrent)
+    {
+        if (_account is not IAccountAgreementService agreement || source.IsCancellationRequested) return false;
+        source.CancelAfter(Timeout.InfiniteTimeSpan);
+
+        var documents = new List<ProtocolDocument>(4);
+        AddIfRequested("register", "hyperlauncher.login.passport_terms", "registration");
+        AddIfRequested("privacy", "hyperlauncher.login.passport_privacy", "privacy");
+        AddIfRequested("childrenPrivacy", "hyperlauncher.login.passport_children_privacy", "children_privacy");
+        if (documents.Count == 0 || pending.Documents.Any(static key => key is not ("register" or "privacy" or "childrenPrivacy")))
+            documents.Add(new ProtocolDocument(S["hyperlauncher.login.passport_document_index"],
+                new Uri("https://user.hypergryph.com/protocol/plain/index")));
+        try
+        {
+            var confirmed = await Dialogs.ConfirmAsync(new ConfirmRequest(
+                S["hyperlauncher.login.agreement_updated"], S["hyperlauncher.login.agreement_review"],
+                S["agreement.i_read_agreed"], S["game.mgr.refuse"], Detail: new ProtocolConfirmDetail(documents)));
+            if (!confirmed || !isCurrent() || source.IsCancellationRequested) return false;
+            source.CancelAfter(RequestTimeout);
+            await agreement.AcceptUpdatedAgreementAsync(pending, source.Token);
+            return isCurrent() && !source.IsCancellationRequested;
+        }
+        catch (Exception ex) when (ex is AccountAuthenticationException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            if (isCurrent()) Error = S["hyperlauncher.login.agreement_update_failed"];
+            return false;
+        }
+
+        void AddIfRequested(string key, string label, string path)
+        {
+            if (pending.Documents.Count == 0 || pending.Documents.Contains(key, StringComparer.Ordinal))
+                documents.Add(new ProtocolDocument(S[label], new Uri("https://user.hypergryph.com/protocol/plain/" + path)));
         }
     }
 

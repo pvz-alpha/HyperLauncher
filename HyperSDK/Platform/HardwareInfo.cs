@@ -6,6 +6,8 @@ namespace HyperSDK.Platform;
 public sealed class HardwareInfo(ITelemetry? telemetry = null) : IHardwareInfo
 {
 
+    public static IReadOnlyList<GraphicsDriver> GetGraphicsDrivers() => HardwareProbe.GraphicsDrivers();
+
     private const string GpuSeparator = " / ";
 
     private static readonly string[] ByteUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -128,5 +130,19 @@ public sealed class HardwareInfo(ITelemetry? telemetry = null) : IHardwareInfo
         {
             return null;
         }
+    }
+}
+
+public enum GraphicsVendor { Nvidia, Amd, Intel }
+
+public sealed record GraphicsDriver(GraphicsVendor Vendor, string Name, string DeviceId, Version Version, DateOnly? ReleaseDate)
+{
+    public Version? NvidiaRelease => Vendor == GraphicsVendor.Nvidia ? ToNvidiaRelease(Version) : null;
+
+    public static Version? ToNvidiaRelease(Version driver)
+    {
+        if (driver.Build < 0 || driver.Revision is < 0 or > 9999) return null;
+        var number = (driver.Build % 10) * 10000 + driver.Revision;
+        return new Version(number / 100, number % 100);
     }
 }

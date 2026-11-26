@@ -13,12 +13,11 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HyperLauncher.Composition;
+using HyperLauncher.Controls;
 using HyperLauncher.Services;
 using HyperLauncher.ViewModels.Dialogs;
 using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
-using HyperSDK.Api;
-using HyperSDK.Content;
 using HyperSDK.Models;
 
 namespace HyperLauncher.Views.Dialogs;
@@ -30,6 +29,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 {
     private readonly IDialogService _dialogs;
     private readonly ILocalizationService _localization;
+    private readonly DialogViewModelFactory _viewModels;
     private readonly MultipleDisposable _overlaySizing = [];
 
     private MultipleDisposable _subscriptions = [];
@@ -46,6 +46,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
     private DialogViewModelBase? _current;
     private IDisposable? _confirmActivation;
     private ConfirmViewModel? _confirm;
+    private TopLevel? _topLevel;
 
     private IInputElement? _focusBeforeOpen;
 
@@ -65,6 +66,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         _dialogs = Resolve<IDialogService>();
         _localization = Resolve<ILocalizationService>();
+        _viewModels = Resolve<DialogViewModelFactory>();
     }
 
     private static bool SuppressMotion =>
@@ -75,6 +77,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         base.OnAttachedToVisualTree(e);
 
         _subscriptions = [];
+        _topLevel = TopLevel.GetTopLevel(this);
         HoistIntoOverlayLayer();
 
         _root.AddHandler(KeyDownEvent, OnRootKeyDown, RoutingStrategies.Tunnel);
@@ -106,7 +109,10 @@ public partial class DialogHost : UserControl, IDialogPlatform
             service.ConfirmHandler = null;
 
         _subscriptions.Dispose();
+        _confirm?.RequestClose();
         Teardown();
+        HoverPopup.SetModalLayer(_topLevel, null);
+        _topLevel = null;
         DropFromOverlayLayer();
 
         base.OnDetachedFromVisualTree(e);
@@ -172,12 +178,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             return;
         }
 
-        var viewModel = CreateViewModel(request.Dialog, request.Parameter);
-        if (viewModel is null)
-        {
-            Close();
-            return;
-        }
+        var viewModel = _viewModels.Create(request, this);
 
         if (_current is null)
             _focusBeforeOpen = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
@@ -194,6 +195,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _root.IsVisible = true;
         _scrim.IsVisible = true;
         _modalLayer.IsVisible = true;
+        UpdateHoverScope();
         Constrain();
 
         PlayEnter(_content);
@@ -206,6 +208,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         _modalLayer.IsVisible = false;
         _scrim.IsVisible = false;
+        UpdateHoverScope();
         _root.IsVisible = true;
 
         var restore = _focusBeforeOpen;
@@ -232,7 +235,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
     private void ShowConfirm(ConfirmRequest request, TaskCompletionSource<bool> answer)
     {
 
-        if (_confirm is not null)
+        if (_confirm is not null || !this.IsAttachedToVisualTree())
         {
             answer.TrySetResult(false);
             return;
@@ -252,7 +255,8 @@ public partial class DialogHost : UserControl, IDialogPlatform
             },
             request.Destructive,
             request.Detail,
-            request.CanConfirm);
+            request.CanConfirm,
+            request.ShowCancel);
 
         _confirm = viewModel;
         _confirmActivation = viewModel.Activator.Activate();
@@ -264,6 +268,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         _root.IsVisible = true;
         _confirmScrim.IsVisible = true;
         _confirmLayer.IsVisible = true;
+        UpdateHoverScope();
         Constrain();
 
         PlayEnter(_confirmContent);
@@ -279,6 +284,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
 
         _confirmLayer.IsVisible = false;
         _confirmScrim.IsVisible = false;
+        UpdateHoverScope();
         _root.IsVisible = true;
 
         var restore = _focusBeforeConfirm;
@@ -307,6 +313,9 @@ public partial class DialogHost : UserControl, IDialogPlatform
             e.Handled = true;
         }
     }
+
+    private void UpdateHoverScope() => HoverPopup.SetModalLayer(_topLevel,
+        _confirm is not null ? _confirmLayer : _current is not null ? _modalLayer : null);
 
     private void OnDialogPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -391,83 +400,6 @@ public partial class DialogHost : UserControl, IDialogPlatform
             DispatcherPriority.Input);
     }
 
-    private DialogViewModelBase? CreateViewModel(AppDialog dialog, object? parameter) => dialog switch
-    {
-        AppDialog.LauncherSettings => new LauncherSettingsViewModel(
-            _dialogs,
-            _localization,
-            Resolve<ISettingsService>(),
-            Resolve<IDownloadCacheService>(),
-            Resolve<MediaFileCache>(),
-            Resolve<DiskResponseCache>(),
-            Resolve<BootstrapContext>(),
-            this,
-            Resolve<IRunAtLoginService>(),
-            Resolve<IToastService>()),
-
-        AppDialog.GameSettings => new GameSettingsViewModel(
-            _dialogs,
-            _localization,
-            Resolve<ISettingsService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IGameCatalogService>(),
-            Resolve<IGameRegistry>(),
-            Resolve<IGameActionService>(),
-            Resolve<IToastService>(),
-            Resolve<IChannelSwitchService>(),
-            this,
-            Resolve<RunningGameGuard>(),
-            parameter as string),
-
-        AppDialog.PersonalCenter => new PersonalCenterViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IAccountService>(),
-            Resolve<IContentService>(),
-            Resolve<IGameSelectionService>(),
-            Resolve<IToastService>(),
-            this,
-            Resolve<ISettingsService>()),
-
-        AppDialog.Login or AppDialog.UserCenter => new LoginViewModel(
-            _dialogs,
-            _localization,
-            Resolve<RegionalAccountService>().Active,
-            Resolve<IToastService>(),
-            this,
-            Resolve<ISettingsService>().Launcher.Publisher),
-
-        AppDialog.AccountRestricted when parameter is AccountRestriction restriction => new AccountRestrictionViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IAccountService>(),
-            restriction),
-
-        AppDialog.MessageCenter => new MessageCenterViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IContentService>(),
-            Resolve<ContentLinkService>()),
-
-        AppDialog.SingleEnt => new SingleEntViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IContentService>(),
-            Resolve<IAccountService>(),
-            this,
-            parameter as SingleEnt),
-
-        AppDialog.MicrocodeNotice => new MicrocodeNoticeViewModel(
-            _dialogs,
-            _localization,
-            Resolve<IMicrocodeService>(),
-            Resolve<IHardwareInfo>(),
-            Resolve<ISettingsService>(),
-            this),
-
-        _ => null,
-    };
-
     private static Control CreateView(DialogViewModelBase viewModel) => viewModel switch
     {
         LauncherSettingsViewModel => new LauncherSettingsView(),
@@ -487,6 +419,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
         string? startAt = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage is null || !storage.CanPickFolder) return null;
 
@@ -510,6 +443,7 @@ public partial class DialogHost : UserControl, IDialogPlatform
             SuggestedStartLocation = start,
         }).ConfigureAwait(true);
 
+        cancellationToken.ThrowIfCancellationRequested();
         return picked.Count == 0 ? null : picked[0].TryGetLocalPath();
     }
 

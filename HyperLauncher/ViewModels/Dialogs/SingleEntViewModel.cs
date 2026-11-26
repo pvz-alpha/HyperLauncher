@@ -31,7 +31,7 @@ public sealed class SingleEntViewModel : DialogViewModelBase
         _signedIn = account.CurrentUser?.IsSignedIn == true;
 
         Open = ReactiveCommand.CreateFromTask(OpenDestinationAsync);
-        SignIn = ReactiveCommand.Create(() => Dialogs.Show(AppDialog.Login));
+        SignIn = ReactiveCommand.Create(() => Dialogs.Show(new DialogRequest.Login()));
     }
 
     public SingleEntViewModel()

@@ -19,6 +19,7 @@ public sealed record UserInfo
     public bool? IsMinor { get; init; }
 
     public bool IsLatestUserAgreement { get; init; }
+    internal IReadOnlyList<string>? PendingAgreementDocuments { get; init; }
 
     public long? BanStartTs { get; init; }
 

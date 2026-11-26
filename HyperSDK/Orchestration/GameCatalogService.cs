@@ -73,6 +73,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
     private IReadOnlyList<Game> _offered;
 
     private IDisposable? _registrySubscription;
+    private readonly IDisposable? _publisherSubscription;
     private bool _disposed;
 
     public GameCatalogService(
@@ -92,6 +93,12 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
         _games = new StateSignal<IReadOnlyList<Game>>(Merge());
 
         _registrySubscription = _registry.Installed.Subscribe(_ => Republish());
+        _publisherSubscription = _settings?.LauncherChanged.Select(static launcher => launcher.Publisher)
+            .DistinctUntilChanged().Skip(1).Subscribe(publisher =>
+            {
+                Republish();
+                _ = RefreshAsync();
+            });
     }
 
     public IObservable<IReadOnlyList<Game>> Games => _games;
@@ -184,7 +191,10 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             var appCode = CanonicalAppCode(game.AppCode, game.AppCode);
             if (appCode is null) continue;
             var installed = _registry.Find(appCode);
-            var publisher = GameChannel.Find(installed?.Channel, installed?.SubChannel)?.Region ?? LauncherRegion.China;
+            var publisher = installed is null ? _settings?.Launcher.Publisher ?? LauncherRegion.China
+                : GameChannel.Find(installed.Channel, installed.SubChannel)?.Region ?? LauncherRegion.China;
+            var unsupported = installed is null && publisher == LauncherRegion.Global &&
+                KnownGames.ByAppCode(appCode) is { GlobalAppCode: null };
             var hasLive = live.TryGetValue((appCode, false), out var reading);
             if (live.TryGetValue((appCode, true), out var preDownload) &&
                 (!hasLive || (preDownload.State is GameState.Queue or GameState.Download &&
@@ -202,7 +212,8 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
             {
                 AppCode = appCode,
                 ServiceStopped = game.AvailabilityPublisher == publisher ? game.ServiceStopped : null,
-                LauncherAccess = game.AvailabilityPublisher == publisher ? game.LauncherAccess : null,
+                LauncherAccess = unsupported ? LauncherGameAccess.DownloadDisabled
+                    : game.AvailabilityPublisher == publisher ? game.LauncherAccess : null,
                 State = state,
                 DownloadState = hasLive ? reading.Download : null,
                 IsPreDownload = hasLive && reading.IsPreDownload ? true : null,
@@ -306,6 +317,7 @@ public sealed class GameCatalogService : IGameCatalogService, IGameStateSink, ID
 
         _registrySubscription?.Dispose();
         _registrySubscription = null;
+        _publisherSubscription?.Dispose();
         _games.Dispose();
     }
 

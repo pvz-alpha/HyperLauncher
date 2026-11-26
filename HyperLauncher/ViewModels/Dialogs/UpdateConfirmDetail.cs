@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels.Dialogs;
@@ -7,7 +8,6 @@ namespace HyperLauncher.ViewModels.Dialogs;
 /// <summary>
 /// 更新确认框正文，对照官方 1.6.0 <c>CUpdateGameMsgBox</c>（sub_1401AE650）：
 /// 包含所需空间、剩余空间和补丁信息。
-/// 官方机械硬盘完整补丁提醒尚未确认下载行为，暂不显示。
 /// </summary>
 public sealed record UpdateConfirmDetail
 {
@@ -29,6 +29,10 @@ public sealed record UpdateConfirmDetail
     public double UsageRatio { get; init; }
 
     public required string Note { get; init; }
+
+    public string? DiskNote { get; init; }
+
+    public bool ShowDiskNote => DiskNote is not null;
 
     public static UpdateConfirmDetail From(UpdateEstimate estimate, ILocalizationService loc)
     {
@@ -63,6 +67,10 @@ public sealed record UpdateConfirmDetail
                 ? Math.Clamp((double)requiredBytes / estimate.AvailableBytes, 0, 1)
                 : estimate.IsSufficient ? 0 : 1,
             Note = note,
+            DiskNote = estimate is { IsMechanicalDisk: true, HasPatchInfo: true, PatchBytes: > 0 } &&
+                       KnownGames.ByAppCode(estimate.AppCode)?.ProductName == "Endfield"
+                ? loc.Format("update.confirm.mechanical_disk", patchSize)
+                : null,
         };
     }
 

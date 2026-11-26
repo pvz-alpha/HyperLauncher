@@ -33,6 +33,11 @@ DEVICE_SEEK_PENALTY_DESCRIPTOR
 FILE_DEVICE_TYPE
 INVALID_HANDLE_VALUE
 GetDiskFreeSpaceEx
+PowerCreateRequest
+PowerSetRequest
+PowerClearRequest
+POWER_REQUEST_CONTEXT_VERSION
+POWER_REQUEST_CONTEXT_FLAGS
 GetVolumePathName
 GlobalMemoryStatusEx
 EnumDisplayDevices
@@ -55,3 +60,11 @@ SHChangeNotify
 FOLDERID_Desktop
 FOLDERID_PublicDesktop
 SHOW_WINDOW_CMD
+WinVerifyTrust
+WINTRUST_ACTION_GENERIC_VERIFY_V2
+WTHelperProvDataFromStateData
+WTHelperGetProvSignerFromChain
+WINTRUST_DATA
+WINTRUST_FILE_INFO
+CertGetNameString
+CERT_NAME_SIMPLE_DISPLAY_TYPE

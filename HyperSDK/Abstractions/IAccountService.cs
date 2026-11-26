@@ -62,6 +62,22 @@ public interface IAccountService
     Task SignOutAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>通过国际服提供的浏览器授权流程登录。</summary>
+public interface IThirdPartySignIn
+{
+    Task<UserInfo> SignInWithProviderAsync(ThirdPartyProvider provider, Func<Uri, bool> openBrowser,
+        CancellationToken cancellationToken = default);
+}
+
+public enum ThirdPartyProvider { Google, Apple, Facebook }
+
+/// <summary>继续一个因通行证协议更新而暂停的登录。</summary>
+public interface IAccountAgreementService
+{
+    Task<UserInfo> AcceptUpdatedAgreementAsync(AccountAgreementRequiredException pending,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>持久化受保护的账号会话载荷。</summary>
 public interface ITokenStore
 {

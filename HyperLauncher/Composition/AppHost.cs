@@ -51,6 +51,7 @@ public static class AppHost
 
         services.AddSingleton<ITelemetry, FileTelemetry>();
         services.AddSingleton<IHardwareInfo, HardwareInfo>();
+        services.AddSingleton<LauncherHardwareRulesClient>();
         services.AddSingleton<IMicrocodeService, MicrocodeService>();
         services.AddSingleton<IShortcutService, ShortcutService>();
         services.AddSingleton<IRunAtLoginService, WindowsRunAtLoginService>();
@@ -105,17 +106,28 @@ public static class AppHost
         services.AddSingleton<Services.RegionalAccountService>();
         services.AddSingleton<IAccountService>(sp => sp.GetRequiredService<Services.RegionalAccountService>());
         services.AddSingleton<Services.ContentLinkService>();
+        services.AddSingleton<Services.CharacterBindingService>();
+        services.AddSingleton<Services.GameUninstallSurveyService>();
+        services.AddSingleton<Services.LauncherProtocolGate>();
         services.AddSingleton<IContentService>(sp => new ContentService(
             sp.GetRequiredService<LauncherApiClient>(),
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global)));
         services.AddSingleton<IGameRegistry, GameRegistry>();
         services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
-        services.AddSingleton<IGameProcessLauncher, GameProcessLauncher>();
+        services.AddSingleton<IGameProcessLauncher>(sp => new GameProcessLauncher(
+            sp.GetRequiredService<BootstrapContext>(), sp.GetRequiredService<ISettingsService>(),
+            localization: sp.GetRequiredService<ILocalizationService>(), telemetry: sp.GetRequiredService<ITelemetry>(),
+            injection: sp.GetRequiredService<IGameInjectionService>(), writeLauncherMetadata: true));
 
         services.AddSingleton<DownloadHost>(sp =>
         {
-            var host = new DownloadHost(new OrchestrationOptions { ScheduleGameDownloads = true });
+            var host = new DownloadHost(new OrchestrationOptions
+            {
+                ScheduleGameDownloads = true,
+                KeepSystemAwakeDuringGameTasks = true,
+                Installer = new InstallerOptions { PatchConcurrency = Math.Min(4, Environment.ProcessorCount) },
+            });
             host.BindSettings(sp.GetRequiredService<ISettingsService>());
             return host;
         });
@@ -131,7 +143,7 @@ public static class AppHost
 
         services.AddSingleton<IGameCatalogSource>(sp => new OfficialGameCatalogSource(
             sp.GetRequiredService<LauncherApiClient>(), bootstrap, sp.GetRequiredService<IGameRegistry>(),
-            sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global)));
+            sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global), sp.GetRequiredService<ISettingsService>()));
         services.AddSingleton<GameCatalogService>();
         services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
         services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());
@@ -147,6 +159,8 @@ public static class AppHost
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
         services.AddSingleton<Services.GameIntegrityFlow>();
         services.AddSingleton<Services.GamePrimaryActionFlow>();
+        services.AddSingleton<Services.GamePurchaseGate>();
+        services.AddSingleton<Services.EndfieldDriverAdvisory>();
 
         services.AddSingleton<PreDownloadService>();
         services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());
@@ -174,6 +188,7 @@ public static class AppHost
         services.AddSingleton<BannerCarouselViewModel>();
         services.AddSingleton<NoticePanelViewModel>();
         services.AddSingleton<PrimaryActionViewModel>();
+        services.AddSingleton<DialogViewModelFactory>();
     }
 
     public static T Get<T>() where T : notnull => Services.GetRequiredService<T>();

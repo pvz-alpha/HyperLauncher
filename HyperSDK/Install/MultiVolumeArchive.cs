@@ -6,6 +6,7 @@ internal sealed class MultiVolumeReadStream : Stream
     private readonly long[] _starts;
     private readonly long _length;
     private long _position;
+    private int _partIndex;
 
     public MultiVolumeReadStream(IReadOnlyList<string> paths)
     {
@@ -13,7 +14,7 @@ internal sealed class MultiVolumeReadStream : Stream
         if (paths.Count == 0) throw new ArgumentException("At least one archive volume is required.", nameof(paths));
 
         _parts = new FileStream[paths.Count];
-        _starts = new long[paths.Count];
+        _starts = new long[paths.Count + 1];
 
         try
         {
@@ -22,10 +23,11 @@ internal sealed class MultiVolumeReadStream : Stream
                 _starts[i] = _length;
                 var stream = new FileStream(
                     LongPath.Io(paths[i]), FileMode.Open, FileAccess.Read, FileShare.Read,
-                    bufferSize: 1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+                    bufferSize: 128 * 1024, FileOptions.Asynchronous | FileOptions.RandomAccess);
                 _parts[i] = stream;
                 _length = checked(_length + stream.Length);
             }
+            _starts[^1] = _length;
         }
         catch
         {
@@ -55,7 +57,7 @@ internal sealed class MultiVolumeReadStream : Stream
             var index = FindPart(_position);
             var offset = _position - _starts[index];
             var part = _parts[index];
-            var available = part.Length - offset;
+            var available = _starts[index + 1] - _position;
             var requested = (int)Math.Min(buffer.Length, available);
             if (part.Position != offset) part.Position = offset;
             var read = part.Read(buffer[..requested]);
@@ -80,7 +82,7 @@ internal sealed class MultiVolumeReadStream : Stream
             var index = FindPart(_position);
             var offset = _position - _starts[index];
             var part = _parts[index];
-            var available = part.Length - offset;
+            var available = _starts[index + 1] - _position;
             var requested = (int)Math.Min(buffer.Length, available);
             if (part.Position != offset) part.Position = offset;
             var read = await part.ReadAsync(buffer[..requested], cancellationToken).ConfigureAwait(false);
@@ -111,8 +113,12 @@ internal sealed class MultiVolumeReadStream : Stream
 
     private int FindPart(long position)
     {
+        // ZIP 通常连续读取同一卷，只在越过卷边界或跳转时重新定位。
+        if (position >= _starts[_partIndex] && position < _starts[_partIndex + 1]) return _partIndex;
         var index = Array.BinarySearch(_starts, position);
-        return index >= 0 ? index : ~index - 1;
+        if (index < 0) index = ~index - 1;
+        while (_starts[index + 1] <= position) index++;
+        return _partIndex = index;
     }
 
     public override void Flush() { }

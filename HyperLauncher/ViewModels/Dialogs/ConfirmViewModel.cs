@@ -23,7 +23,8 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         Action<bool> answer,
         bool destructive = false,
         object? detail = null,
-        bool canConfirm = true)
+        bool canConfirm = true,
+        bool showCancel = true)
         : base(dialogs, localization)
     {
         _title = title;
@@ -32,6 +33,7 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         _cancelLabel = cancelLabel;
         _answer = answer;
         IsDestructive = destructive;
+        ShowCancel = showCancel;
         Detail = detail;
 
         Accept = ReactiveCommand.Create(() => Answer(true),
@@ -67,6 +69,12 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     public string Message { get; }
 
     public bool IsDestructive { get; }
+
+    public bool ShowCancel { get; }
+
+    public int ConfirmColumn => ShowCancel ? 1 : 0;
+
+    public int ConfirmColumnSpan => ShowCancel ? 1 : 2;
 
     public string ConfirmLabel => string.IsNullOrEmpty(_confirmLabel) ? S["modal.confirm"] : _confirmLabel;
 

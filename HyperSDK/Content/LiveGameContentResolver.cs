@@ -67,7 +67,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private readonly Lock _gate = new();
     private readonly Dictionary<string, string> _appCodes = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly Dictionary<string, GameBuild> _builds = [with(StringComparer.Ordinal)];
-    private readonly Dictionary<string, Task<GameBuild?>> _inFlight = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, TaskCompletionSource<GameBuild?>> _inFlight = [with(StringComparer.Ordinal)];
 
     private readonly Dictionary<string, GameManifest> _manifests = [with(StringComparer.Ordinal)];
 
@@ -112,6 +112,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             var prefix = appCode + '\0';
             foreach (var key in _builds.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
                 _builds.Remove(key);
+            foreach (var key in _inFlight.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                _inFlight.Remove(key);
             _manifests.Clear();
         }
     }
@@ -142,6 +144,10 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             .ConfigureAwait(false);
         return build is null ? null : ToVersionInfo(build);
     }
+
+    internal Task<GameBuild?> GetUpdateBuildAsync(
+        string appCode, string destination, GameConfigIni source, CancellationToken cancellationToken) =>
+        GetBuildAsync(appCode, forceRefresh: false, cancellationToken, source.Version, destination, source);
 
     public async Task<GameVersionInfo?> GetPreDownloadAsync(
         string appCode,
@@ -193,7 +199,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         var url = CdnUrlBuilder.Combine(version.FileUrlPrefix, GameFilesName);
         // 不同渠道可能复用同一路径；活动安装路径必须参与身份，避免沿用另一渠道的清单。
         var installPath = _registry?.Find(version.AppCode)?.InstallPath ?? "";
-        var cacheKey = version.AppCode + '\0' + installPath + '\0' + url.AbsoluteUri;
+        var cacheKey = version.AppCode + '\0' + installPath + '\0' + version.GameFilesMd5 + '\0' + url.AbsoluteUri;
 
         lock (_gate)
         {
@@ -276,22 +282,27 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             if (_appCodes.TryGetValue(appCode, out var pinned)) return pinned;
         }
 
-        var game = _catalog?.Find(appCode);
-        return Trimmed(game?.AppCode);
+        return _catalog is null ? Trimmed(appCode) : Trimmed(_catalog.Find(appCode)?.AppCode);
     }
 
     private Task<GameBuild?> GetBuildAsync(
         string appCode, bool forceRefresh, CancellationToken cancellationToken, string? requestedVersion = null,
-        string? installDestination = null)
+        string? installDestination = null, GameConfigIni? source = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var canonical = CanonicalAppCode(appCode);
         var installed = installDestination is null ? _registry?.Find(canonical) ?? _registry?.Find(appCode) : null;
         var installedVersion = requestedVersion ?? Trimmed(installed?.Version) ?? "";
         var destination = installDestination ?? installed?.InstallPath ?? (_settings is null ? null :
             InstallLocations.Resolve(_catalog?.Find(canonical) ?? new Game { AppCode = canonical }, settings: _settings));
         // 同一 appcode 的不同渠道安装必须拥有独立缓存身份，否则切换活动路径后会复用旧渠道响应。
-        var cacheKey = $"{canonical}\0{installedVersion}\0{destination}\0{installed?.Channel}\0{installed?.SubChannel}";
-        Task<GameBuild?> pending;
+        var channel = source?.Channel ?? installed?.Channel;
+        var subChannel = source?.SubChannel ?? installed?.SubChannel;
+        var publisher = installed is null && source is null ? _settings?.Launcher.Publisher : null;
+        if (publisher == LauncherRegion.Global && KnownGames.ByAppCode(canonical) is { GlobalAppCode: null })
+            return Task.FromResult<GameBuild?>(null);
+        var cacheKey = $"{canonical}\0{installedVersion}\0{destination}\0{channel}\0{subChannel}\0{publisher}";
+        TaskCompletionSource<GameBuild?> pending;
 
         lock (_gate)
         {
@@ -302,26 +313,40 @@ public sealed class LiveGameContentResolver : IGameContentResolver
                 return Task.FromResult<GameBuild?>(cached);
             }
 
-            if (_inFlight.TryGetValue(cacheKey, out var running)) return running;
+            if (_inFlight.TryGetValue(cacheKey, out var running)) return running.Task.WaitAsync(cancellationToken);
 
-            pending = FetchBuildAsync(canonical, installedVersion, destination, installed, cacheKey, cancellationToken);
-            _inFlight[cacheKey] = pending;
+            pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _inFlight.Add(cacheKey, pending);
         }
 
-        return AwaitAndReleaseAsync(cacheKey, pending, cancellationToken);
+        _ = CompleteBuildAsync(canonical, installedVersion, destination, installed, source, publisher, cacheKey, pending);
+        return pending.Task.WaitAsync(cancellationToken);
     }
 
-    private async Task<GameBuild?> AwaitAndReleaseAsync(
-        string cacheKey, Task<GameBuild?> pending, CancellationToken cancellationToken)
+    private async Task CompleteBuildAsync(
+        string appCode, string version, string? destination, InstalledGame? installed, GameConfigIni? source,
+        LauncherRegion? publisher, string cacheKey,
+        TaskCompletionSource<GameBuild?> pending)
     {
         try
         {
-            return await pending.ConfigureAwait(false);
+            // 每个调用方只取消自己的等待。共享请求由 HTTP 超时和重试上限约束。
+            var build = await FetchBuildAsync(appCode, version, destination, installed, source, publisher, CancellationToken.None)
+                .ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (_inFlight.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, pending) && build is not null)
+                    _builds[cacheKey] = build;
+            }
+            pending.SetResult(build);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-
-            return null;
+            pending.SetResult(null);
+        }
+        catch (Exception ex)
+        {
+            pending.SetException(ex);
         }
         finally
         {
@@ -340,7 +365,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         string installedVersion,
         string? destination,
         InstalledGame? installed,
-        string cacheKey,
+        GameConfigIni? source,
+        LauncherRegion? publisher,
         CancellationToken cancellationToken)
     {
         var resolvedAppCode = AppCodeFor(appCode);
@@ -352,7 +378,8 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             return null;
         }
 
-        var requestContext = await ResolveRequestContextAsync(destination, installed, cancellationToken).ConfigureAwait(false);
+        var requestContext = await ResolveRequestContextAsync(destination, installed, source, publisher, cancellationToken)
+            .ConfigureAwait(false);
         if (requestContext.Options.Region == LauncherRegion.Global)
             resolvedAppCode = KnownGames.PublisherAppCode(resolvedAppCode, LauncherRegion.Global) ?? resolvedAppCode;
         var response = await AskAsync(resolvedAppCode, installedVersion, requestContext, cancellationToken).ConfigureAwait(false);
@@ -387,7 +414,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
 
         var now = Clock();
         var issuedAt = OldestSignature(response);
-        var build = new GameBuild
+        return new GameBuild
         {
             AppCode = resolvedAppCode,
             Response = response,
@@ -399,8 +426,6 @@ public sealed class LiveGameContentResolver : IGameContentResolver
             StaleAt = StaleAtFor(now, issuedAt),
         };
 
-        lock (_gate) _builds[cacheKey] = build;
-        return build;
     }
 
     private async Task<GetLatestGameResponse?> AskAsync(
@@ -452,16 +477,37 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     private async Task<RequestContext> ResolveRequestContextAsync(
         string? destination,
         InstalledGame? install,
+        GameConfigIni? source,
+        LauncherRegion? publisher,
         CancellationToken cancellationToken)
     {
         var options = _options;
         var bootstrap = _bootstrap;
+        if (publisher is { } selected && options.Region != selected)
+        {
+            var publisherChannel = selected == LauncherRegion.Global ? GameChannel.Gryphline : GameChannel.Official;
+            var regionOptions = LauncherApiOptions.ForRegion(selected);
+            options = options with
+            {
+                Region = selected,
+                BaseAddress = regionOptions.BaseAddress,
+                Language = regionOptions.Language,
+                Channel = publisherChannel.Channel,
+                SubChannel = publisherChannel.SubChannel,
+            };
+            bootstrap = (bootstrap ?? new BootstrapContext()) with
+            {
+                AppCode = publisherChannel.LauncherAppCode,
+                SubChannel = publisherChannel.LauncherSubChannel,
+                Region = selected,
+            };
+        }
         if (string.IsNullOrWhiteSpace(destination)) return new RequestContext(options, bootstrap);
 
         // 官方的 0 是 SSD，1 是机械盘及无法识别的卷。
         var diskType = StorageMedia.IsSolidState(destination) ? 0 : 1;
-        var config = install is null ? null : await GameConfigReader.TryReadAsync(destination, cancellationToken)
-            .ConfigureAwait(false);
+        var config = source ?? (install is null ? null :
+            await GameConfigReader.TryReadAsync(destination, cancellationToken).ConfigureAwait(false));
         var channelId = config?.Channel ?? install?.Channel;
         var subChannel = config?.SubChannel ?? install?.SubChannel;
         if (string.IsNullOrWhiteSpace(channelId) || string.IsNullOrWhiteSpace(subChannel))
@@ -493,7 +539,7 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return new RequestContext(options, bootstrap, diskType);
     }
 
-    private GameVersionInfo? ToVersionInfo(GameBuild build)
+    internal GameVersionInfo? ToVersionInfo(GameBuild build)
     {
         var response = build.Response;
         var version = Trimmed(response.Version) ?? Trimmed(response.ClientVersion);

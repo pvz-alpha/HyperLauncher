@@ -293,7 +293,7 @@ public sealed partial class GameInstaller
 
         if (request.ExpectedSourceConfig is { } expected &&
             await Games.GameConfigReader.TryReadAsync(root, ct).ConfigureAwait(false) != expected)
-            throw new InstallException("The installed channel or version changed after the switch was planned.");
+            throw new InstallException("The installed channel or version changed after planning.");
 
         var plan = request.PrecomputedPlan ?? await PlanUpdateAsync(request, ct: ct).ConfigureAwait(false);
         var packages = request.Packages ?? [];
@@ -517,6 +517,10 @@ public sealed partial class GameInstaller
         using var heldLock = InstallLock.TryAcquire(root) ?? throw new InstallLockedException(root);
 
         var manifest = request.Manifest ?? await LoadInstalledManifestAsync(root, ct).ConfigureAwait(false);
+        if (request.RequireInstalledManifest && manifest is null)
+            throw new InstallException("The installed file manifest is missing.");
+        if (request.RunGameUninstallComponent)
+            await GameUninstallComponent.RunAsync(root, ct).ConfigureAwait(false);
         IReadOnlyList<string> preserve = request.RemoveUserData
             ? []
             : request.PreservePathPrefixes ?? InstallDefaults.UserDataPrefixes;

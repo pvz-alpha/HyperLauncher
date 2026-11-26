@@ -8,7 +8,7 @@ namespace HyperSDK.Orchestration;
 
 public sealed class OfficialGameCatalogSource(
     LauncherApiClient api, BootstrapContext bootstrap, IGameRegistry? registry = null,
-    LauncherApiClient? globalApi = null) : IGameCatalogSource
+    LauncherApiClient? globalApi = null, ISettingsService? settings = null) : IGameCatalogSource
 {
     private const string StoppedGamesKind = "batch_get_latest_game";
     private const string LauncherActionsKind = "batch_get_launcher_action";
@@ -21,10 +21,12 @@ public sealed class OfficialGameCatalogSource(
 
         var china = new List<Game>(supported.Count);
         var global = new List<Game>();
+        var publisher = settings?.Launcher.Publisher ?? LauncherRegion.China;
         foreach (var game in supported)
         {
             var install = registry.Find(game.AppCode);
-            if (GameChannel.Find(install?.Channel, install?.SubChannel)?.Region == LauncherRegion.Global)
+            var region = install is null ? publisher : GameChannel.Find(install.Channel, install.SubChannel)?.Region;
+            if (region == LauncherRegion.Global)
                 global.Add(game);
             else
                 china.Add(game);

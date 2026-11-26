@@ -200,11 +200,12 @@ public static class PathSafety
 
         if (!TryNormalise(candidate, out relativePath, out rejection)) return false;
 
-        var root = rootFullPath.TrimEnd(Path.DirectorySeparatorChar);
+        var root = Path.TrimEndingDirectorySeparator(rootFullPath);
         var combined = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
 
         // GetFullPath 会折叠 ..，这里再确认结果仍位于根目录内。
-        if (!combined.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var boundary = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (!combined.StartsWith(boundary, StringComparison.OrdinalIgnoreCase))
         {
             rejection = PathRejection.EscapesRoot;
             return false;
@@ -223,23 +224,18 @@ public static class PathSafety
 
     private static bool AncestorsAreReal(string root, string target, HashSet<string>? cache)
     {
+        List<string>? verified = null;
         var dir = Path.GetDirectoryName(target);
         while (dir is not null && dir.Length > root.Length)
         {
-            if (cache is not null && !cache.Add(dir)) return true;
+            if (cache?.Contains(dir) == true) break;
 
             try
             {
-                // 缺失的清单父目录是正常情况，先用 Exists 判断，避免每个新目录都触发一次
-                // 可被调试器捕获的 DirectoryNotFoundException。
-                if (!Directory.Exists(LongPath.Ext(dir)))
-                {
-                    dir = Path.GetDirectoryName(dir);
-                    continue;
-                }
-
                 var attributes = File.GetAttributes(LongPath.Ext(dir));
-                if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                    return false;
+                if (cache is not null) (verified ??= []).Add(dir);
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
@@ -247,6 +243,8 @@ public static class PathSafety
             dir = Path.GetDirectoryName(dir);
         }
 
+        // 整条目录链通过检查后才能提交缓存。缺失的目录留待创建后再检查。
+        if (verified is not null) cache!.UnionWith(verified);
         return true;
     }
 }

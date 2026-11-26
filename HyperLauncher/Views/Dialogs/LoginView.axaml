@@ -3,6 +3,7 @@
              xmlns:input="using:Avalonia.Input"
              xmlns:dlg="using:HyperLauncher.Views.Dialogs"
              xmlns:vm="using:HyperLauncher.ViewModels.Dialogs"
+             xmlns:accounts="using:HyperSDK.Abstractions"
              x:Class="HyperLauncher.Views.Dialogs.LoginView"
              x:DataType="vm:LoginViewModel"
              x:CompileBindings="True">
@@ -177,6 +178,21 @@
           </TabItem>
         </TabControl>
 
+        <StackPanel Spacing="8" IsVisible="{Binding CanUseThirdParty}" IsEnabled="{Binding IsIdle}">
+          <TextBlock Classes="login-note" Text="{Binding ThirdPartyLabel}" />
+          <UniformGrid Columns="3" ColumnSpacing="8">
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding GoogleLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Google}" />
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding AppleLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Apple}" />
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding FacebookLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Facebook}" />
+          </UniformGrid>
+        </StackPanel>
+
         <TextBlock Classes="login-note"
                    Text="{Binding PrivacyNoteText}" />
 
@@ -184,6 +200,8 @@
           <StackPanel Spacing="8">
             <TextBlock Classes="dialog-label" Text="{Binding ActivityText}" />
             <ProgressBar Classes="dialog" IsIndeterminate="True" />
+            <Button Classes="dialog-inline" IsVisible="{Binding IsProviderSignIn}"
+                    Content="{Binding CancelLabel}" Command="{Binding CancelProviderSignIn}" />
           </StackPanel>
         </Border>
 

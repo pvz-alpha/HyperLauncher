@@ -20,6 +20,7 @@ public sealed record GameConfigIni
     public string? SubChannel { get; init; }
 
     public string? Region { get; init; }
+    internal string? UninstallOptions { get; init; }
 
     /// <summary>官方按 appcode、channel 和 region 派生的渠道实例 UUID。</summary>
     public string? Uuid { get; init; }
@@ -100,6 +101,7 @@ public static class GameConfigReader
             Channel = channel,
             SubChannel = Get(values, "sub_channel"),
             Region = region,
+            UninstallOptions = Get(values, "uninstall_params"),
             Uuid = DeriveUuid(appCode, channel, region),
         };
     }

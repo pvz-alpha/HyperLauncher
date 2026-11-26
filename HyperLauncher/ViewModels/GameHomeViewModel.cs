@@ -105,6 +105,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private IDisposable? _pendingVideoCommit;
     private long _videoHandoffUntil;
     private int _videoCacheEpoch;
+    private CancellationTokenSource? _videoMemoryLoad;
     private int _artworkGeneration;
     private bool _contentHasVideo;
 
@@ -132,7 +133,8 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         PrimaryActionViewModel action,
         ContentLinkService links,
         INavigationService navigation,
-        BannerCarouselViewModel banners)
+        BannerCarouselViewModel banners,
+        CharacterBindingService roleBindings)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(mediaCache);
@@ -153,7 +155,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         IsDynamicWallpaper = settings.Launcher.DynamicWallpaper;
         IsMotionReduced = Motion.IsReduced(settings.Launcher.ReduceMotion);
 
-        Dashboard = new DashboardViewModel(account, content, selection, localization, toasts);
+        Dashboard = new DashboardViewModel(account, content, selection, localization, toasts, settings, roleBindings);
         Survey = new SurveyViewModel(content, settings, account, links);
         Action = action;
 
@@ -464,6 +466,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public string? BackgroundVideoSource => ShowDynamicWallpaper ? _availableVideoSource : null;
 
+    public VideoMemorySource? BackgroundVideoMemory
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     public bool IsDynamicWallpaper
     {
         get;
@@ -471,6 +479,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
+            if (!value) ReleaseVideoMemory();
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
             RaiseHotspotLayerChanged();
@@ -601,6 +610,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _mediaCache.Clearing -= OnMediaCacheClearing;
+        ReleaseVideoMemory();
         _pendingVideoCommit?.Dispose();
         _pendingVideoCommit = null;
         _lifetime.Dispose();
@@ -914,6 +924,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         if (!string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal))
         {
+            ReleaseVideoMemory();
             _videoRemoteSource = remoteSource;
             Volatile.Write(ref _videoCachedSource, null);
             SetAvailableVideoSource(ResolveInitialVideoSource(remoteSource));
@@ -925,6 +936,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private void ClearVideoSource()
     {
+        ReleaseVideoMemory();
         _videoRemoteSource = null;
         Volatile.Write(ref _videoCachedSource, null);
         SetAvailableVideoSource(null);
@@ -996,28 +1008,41 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
             SetAvailableVideoSource(_videoRemoteSource);
 
             // 清除缓存后，把远程视频下载到内存（不落盘），本次会话内循环从内存读取。
-            if (_videoRemoteSource is not null)
-                _ = DownloadVideoToMemoryAsync(_videoRemoteSource, _videoCacheEpoch);
+            if (ShowDynamicWallpaper && _videoRemoteSource is { } url)
+            {
+                ReleaseVideoMemory();
+                _videoMemoryLoad = new CancellationTokenSource();
+                _ = DownloadVideoToMemoryAsync(url, _videoCacheEpoch, _videoMemoryLoad.Token);
+            }
         }
     }
 
-    private async Task DownloadVideoToMemoryAsync(string url, int cacheEpoch)
+    private void ReleaseVideoMemory()
+    {
+        var load = _videoMemoryLoad;
+        _videoMemoryLoad = null;
+        load?.Cancel();
+        load?.Dispose();
+        BackgroundVideoMemory = null;
+    }
+
+    private async Task DownloadVideoToMemoryAsync(string url, int cacheEpoch, CancellationToken ct)
     {
         try
         {
             var bytes = await _mediaCache
-                .GetBytesAsync(url, MediaCacheKind.Video)
+                .GetBytesAsync(url, MediaCacheKind.Video, ct)
                 .ConfigureAwait(false);
 
             if (bytes is null || bytes.Length == 0) return;
-            if (cacheEpoch != Volatile.Read(ref _videoCacheEpoch) ||
-                !string.Equals(url, _videoRemoteSource, StringComparison.Ordinal))
+            await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                return;
-            }
-
-            FfmpegVideoSurface.RegisterMemorySource(url, bytes);
+                if (!ct.IsCancellationRequested && cacheEpoch == _videoCacheEpoch &&
+                    string.Equals(url, _videoRemoteSource, StringComparison.Ordinal))
+                    BackgroundVideoMemory = new VideoMemorySource(url, bytes);
+            });
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Trace.WriteLine($"[video-cache] 内存下载失败: {ex.GetType().Name}: {ex.Message}");

@@ -13,6 +13,9 @@ public sealed record UpdateEstimate
     /// <summary>有官方补丁信息时显示“补丁 X”，否则显示“下载过程中，依旧可以正常游戏”。</summary>
     public bool HasPatchInfo { get; init; }
 
+    /// <summary>安装卷具有可确认的机械寻道开销。</summary>
+    public bool IsMechanicalDisk { get; init; }
+
     /// <summary>本次更新的补丁总大小；普通清单更新时为需要下载的文件总量。</summary>
     public long PatchBytes { get; init; }
 

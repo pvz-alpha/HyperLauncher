@@ -71,7 +71,36 @@ public class MainViewModel : ViewModelBase
         AccountCaption = initialStrings.SignIn;
 
         ShowAccount = ReactiveCommand.Create(() =>
-            _dialogs.Show(account.CurrentUser?.IsSignedIn == true ? AppDialog.PersonalCenter : AppDialog.Login));
+        {
+            if (account.CurrentUser?.IsSignedIn == true)
+            {
+                IsMicrocodeNoticeOpen = false;
+                IsAccountMenuOpen = !IsAccountMenuOpen;
+            }
+            else _dialogs.Show(new DialogRequest.Login());
+        });
+
+        OpenAccountCentre = ReactiveCommand.CreateFromTask(async () =>
+        {
+            IsAccountMenuOpen = false;
+            var publisher = settings.Launcher.Publisher;
+            var user = account.CurrentUser;
+            if (user?.IsSignedIn != true) return;
+            var link = await account.CreateBrowserSignInLinkAsync(ContentLinkService.AccountCentreUri(publisher), localization.Language);
+            if (settings.Launcher.Publisher == publisher && account.CurrentUser?.Token == user.Token) SafeLink.Open(link);
+        });
+
+        ShowGameRoles = ReactiveCommand.Create(() =>
+        {
+            IsAccountMenuOpen = false;
+            if (account.CurrentUser?.IsSignedIn == true) _dialogs.Show(new DialogRequest.PersonalCenter());
+        });
+
+        SignOut = ReactiveCommand.CreateFromTask(async () =>
+        {
+            IsAccountMenuOpen = false;
+            await account.SignOutAsync();
+        });
 
         OpenTopUp = ReactiveCommand.CreateFromTask(async () =>
         {
@@ -82,12 +111,13 @@ public class MainViewModel : ViewModelBase
 
         ShowMessageCenter = ReactiveCommand.Create(() =>
         {
+            IsAccountMenuOpen = false;
             if (HasMicrocodeNotice) IsMicrocodeNoticeOpen = !IsMicrocodeNoticeOpen;
         });
 
         OpenHardwareAdvisory = ReactiveCommand.Create(() => { SafeLink.Open(_microcode.AdvisoryUri); });
 
-        ShowSettings = ReactiveCommand.Create(() => _dialogs.Show(AppDialog.LauncherSettings));
+        ShowSettings = ReactiveCommand.Create(() => _dialogs.Show(new DialogRequest.LauncherSettings()));
 
         ToggleAllGames = ReactiveCommand.Create(() => _navigation.NavigateTo(
             _navigation.CurrentPage == AppPage.AllGames ? AppPage.GameHome : AppPage.AllGames));
@@ -100,17 +130,25 @@ public class MainViewModel : ViewModelBase
         {
             if (ShowAccountEntry)
             {
+                Signal.Merge(account.User.Select(_ => RxVoid.Default),
+                        settings.LauncherChanged.Select(static value => value.Publisher).DistinctUntilChanged().Select(_ => RxVoid.Default),
+                        navigation.Current.Select(_ => RxVoid.Default))
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .Subscribe(_ => IsAccountMenuOpen = false)
+                    .DisposeWith(disposables);
+
                 Signal.Merge(
                         account.User.Select(_ => RxVoid.Default),
                         selection.Current.Select(_ => RxVoid.Default),
-                        settings.LauncherChanged.Select(s => s.Publisher).DistinctUntilChanged().Select(_ => RxVoid.Default))
+                        settings.LauncherChanged.Select(_ => RxVoid.Default))
                     .StartWith(RxVoid.Default)
                     .ObserveOn(AvaloniaScheduler.Instance)
                     .Select(_ => ReadAccountContext())
                     .DistinctUntilChangedBy(context =>
-                        (context.Game?.AppCode, context.User?.UserId, context.User?.Token, context.Publisher))
+                        (context.Game?.AppCode, context.User?.UserId, context.User?.Token, context.Publisher, context.Role))
                     .Select(context =>
-                        (context.User is { IsSignedIn: true, Token.Length: > 0 } && context.Game is { } game
+                        (context.Publisher == LauncherRegion.Global ? Signal.Emit(context.Role?.Uid)
+                            : context.User is { IsSignedIn: true, Token.Length: > 0 } && context.Game is { } game
                             ? Signal.FromAsync(token => LoadAccountUidAsync(content, game, token)).StartWith((string?)null)
                             : Signal.Emit<string?>(null))
                         .Select(uid => (Context: context, Uid: uid)))
@@ -125,7 +163,8 @@ public class MainViewModel : ViewModelBase
                         if (update.Context.Publisher != current.Publisher ||
                             update.Context.Game?.AppCode != current.Game?.AppCode ||
                             update.Context.User?.UserId != current.User?.UserId ||
-                            update.Context.User?.Token != current.User?.Token)
+                            update.Context.User?.Token != current.User?.Token ||
+                            update.Context.Role != current.Role)
                             return;
 
                         AccountCaption = current.User?.IsSignedIn == true
@@ -168,6 +207,21 @@ public class MainViewModel : ViewModelBase
                 .Subscribe(_ => this.RaisePropertyChanged(nameof(HardwareNoticeRows)))
                 .DisposeWith(disposables);
 
+            selection.Current
+                .Select(static game => game is null or { Show404Page: true })
+                .DistinctUntilChanged()
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(_ =>
+                {
+                    if (navigation.CurrentPage != AppPage.AllGames) navigation.NavigateTo(AppPage.GameHome);
+                })
+                .DisposeWith(disposables);
+
+            localization.LanguageChanged
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Subscribe(_ => this.RaisePropertyChanged(nameof(NoGameContent)))
+                .DisposeWith(disposables);
+
             Signal.Merge(
                     _content.Updates.Select(_ => RxVoid.Default),
                     selection.Current.Select(_ => RxVoid.Default),
@@ -182,6 +236,9 @@ public class MainViewModel : ViewModelBase
 
             Signal.Merge(
                     ShowAccount.ThrownExceptions,
+                    OpenAccountCentre.ThrownExceptions,
+                    ShowGameRoles.ThrownExceptions,
+                    SignOut.ThrownExceptions,
                     OpenTopUp.ThrownExceptions,
                     ShowMessageCenter.ThrownExceptions,
                     OpenHardwareAdvisory.ThrownExceptions,
@@ -193,11 +250,18 @@ public class MainViewModel : ViewModelBase
                 .DisposeWith(disposables);
         });
 
-        (Game? Game, UserInfo? User, LauncherRegion Publisher) ReadAccountContext() =>
-            (selection.CurrentGame, account.CurrentUser, settings.Launcher.Publisher);
+        (Game? Game, UserInfo? User, LauncherRegion Publisher, GameRoleBinding? Role) ReadAccountContext()
+        {
+            var game = selection.CurrentGame;
+            var user = account.CurrentUser;
+            var launcher = settings.Launcher;
+            return (game, user, launcher.Publisher, CharacterBindingService.FindBinding(launcher, user, game?.AppCode));
+        }
     }
 
     public AppPage CurrentPage => _currentPage.Value;
+
+    public string NoGameContent => _localization["404"];
 
     public Game? CurrentGame => _currentGame.Value;
 
@@ -208,7 +272,25 @@ public class MainViewModel : ViewModelBase
     public string AccountCaption
     {
         get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
+        private set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(AccountTooltip));
+        }
+    }
+
+    public string? AccountTooltip => IsAccountMenuOpen ? null : AccountCaption;
+
+    public bool IsAccountMenuOpen
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(AccountTooltip));
+        }
     }
 
     public ObservableCollection<MediaLink> MediaLinks { get; } = [];
@@ -226,6 +308,9 @@ public class MainViewModel : ViewModelBase
     }
 
     public ReactiveCommand<RxVoid, RxVoid> ShowAccount { get; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenAccountCentre { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ShowGameRoles { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SignOut { get; }
 
     public bool ShowAccountEntry { get; }
 
@@ -349,6 +434,8 @@ public class MainViewModel : ViewModelBase
 public sealed record ChromeStrings(
     string SignIn,
     string PersonalCenter,
+    string GameRoles,
+    string SignOut,
     string TopUp,
     string MessageCenter,
     string Settings,
@@ -368,6 +455,8 @@ public sealed record ChromeStrings(
     public static ChromeStrings From(ILocalizationService l) => new(
         l["header.login"],
         l["header.userCenter"],
+        l["header.game_roles"],
+        l["header.logout"],
         l["header.topup_center"],
         l["header.message_center"],
         l["header.settings"],

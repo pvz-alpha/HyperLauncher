@@ -120,6 +120,12 @@ public sealed record ArkExtendGamePlayInfo
     public string? MainStageProgress { get; init; }
 }
 
+public sealed record GamePurchaseStatus
+{
+    [JsonPropertyName("game_type")] public int? GameType { get; init; }
+    [JsonPropertyName("is_paid")] public bool? IsPaid { get; init; }
+}
+
 public sealed record GetGameAccountListResponse
 {
 

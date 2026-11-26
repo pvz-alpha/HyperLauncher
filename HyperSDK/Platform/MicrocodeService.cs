@@ -1,11 +1,13 @@
 using System.Globalization;
 using HyperSDK.Abstractions;
+using HyperSDK.Api;
 using HyperSDK.Models;
 using HyperSDK.Platform.Interop;
 
 namespace HyperSDK.Platform;
 
-public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetry? telemetry = null) : IMicrocodeService
+public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetry? telemetry = null,
+    LauncherHardwareRulesClient? rules = null) : IMicrocodeService
 {
 
     public const uint FixedRevision = 0x12B;
@@ -16,6 +18,7 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
     private readonly ITelemetry? _telemetry = telemetry;
     private readonly string? _markerPath = BuildMarkerPath(context);
+    private readonly Lock _gate = new();
 
     private Task<MicrocodeInfo?>? _cached;
 
@@ -25,21 +28,22 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
     public Task<MicrocodeInfo?> CheckAsync(CancellationToken cancellationToken = default)
     {
-        var existing = Volatile.Read(ref _cached);
-        if (existing is not null) return existing;
+        Task<MicrocodeInfo?> check;
+        lock (_gate) check = _cached ??= CheckCoreAsync();
+        return check.WaitAsync(cancellationToken);
+    }
 
-        Task<MicrocodeInfo?> fresh;
+    private async Task<MicrocodeInfo?> CheckCoreAsync()
+    {
         try
         {
-            fresh = Task.FromResult(Check());
+            return await DetectAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _telemetry?.Log(TelemetryLevel.Warning, "Microcode check failed; treating as unaffected.", ex);
-            fresh = Task.FromResult<MicrocodeInfo?>(null);
+            return null;
         }
-
-        return Interlocked.CompareExchange(ref _cached, fresh, null) ?? fresh;
     }
 
     public static string Describe()
@@ -67,7 +71,7 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
         }
     }
 
-    private MicrocodeInfo? Check()
+    private async Task<MicrocodeInfo?> DetectAsync()
     {
         if (!CpuId.IsSupported) return null;
         if (!IsIntel(CpuId.Vendor())) return null;
@@ -77,6 +81,7 @@ public sealed class MicrocodeService(BootstrapContext? context = null, ITelemetr
 
         var (family, model, _) = CpuId.Decode(signature.Value);
         if (!IsCoveredModel(family, model)) return null;
+        if (rules is not null && await rules.IsMicrocodeDetectionEnabledAsync().ConfigureAwait(false) == false) return null;
 
         var revision = HardwareProbe.MicrocodeRevision();
 

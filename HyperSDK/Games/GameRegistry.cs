@@ -242,6 +242,12 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
 
     private IEnumerable<(string Directory, InstallOrigin Origin)> CandidateDirectories()
     {
+        foreach (var game in KnownGames.All)
+        {
+            if (_settings.GetGame(game.AppCode).InstallPath is { Length: > 0 } recorded)
+                yield return (recorded, InstallOrigin.Recorded);
+        }
+
         foreach (var extra in _options.AdditionalRoots)
         {
             foreach (var directory in SelfAndChildren(extra))
@@ -391,13 +397,13 @@ public sealed class GameRegistry : IGameRegistry, IDisposable
         var configuredSettings = _settings.GetGame(appCode);
         if (configuredSettings.InstallPath is { Length: > 0 } configuredPath &&
             candidates.FirstOrDefault(item => string.Equals(
-                item.Installation.InstallPath, configuredPath, StringComparison.OrdinalIgnoreCase)) is { } pathMatch)
-            return pathMatch.Installation;
+                item.Installation.InstallPath, configuredPath, StringComparison.OrdinalIgnoreCase)) is { Installation: { } pathMatch })
+            return pathMatch;
 
         var configured = configuredSettings.ServerId;
         if (configured is { Length: > 0 } && candidates.FirstOrDefault(item =>
-                ChannelIdsMatch(item.Installation.ChannelId, configured)) is { } match)
-            return match.Installation;
+                ChannelIdsMatch(item.Installation.ChannelId, configured)) is { Installation: { } channelMatch })
+            return channelMatch;
 
         return candidates
             .OrderByDescending(item => item.Origin)

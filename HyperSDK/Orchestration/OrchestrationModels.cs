@@ -87,6 +87,7 @@ public sealed record MainButtonInputs
     public OperationStatus Status { get; init; } = OperationStatus.Idle;
 
     public DownloadPhase Phase { get; init; } = DownloadPhase.Download;
+    internal string? FailureKey { get; init; }
 
     public bool IsGameRunning { get; init; }
 
@@ -108,6 +109,7 @@ public sealed record PreDownloadInputs
     public OperationStatus Status { get; init; } = OperationStatus.Idle;
 
     public DownloadPhase Phase { get; init; } = DownloadPhase.Download;
+    internal string? FailureKey { get; init; }
 }
 
 public enum GameActionRequestKind
@@ -124,6 +126,8 @@ public enum GameActionRequestKind
     Error,
 
     Notice,
+
+    LaunchBlocked,
 }
 
 public sealed record GameActionRequest

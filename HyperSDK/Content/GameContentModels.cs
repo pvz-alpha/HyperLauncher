@@ -56,7 +56,27 @@ internal sealed record NativeProxyRequest
     [JsonPropertyName("batch_get_latest_game_req")] public BatchGameStatusRequest? GetStoppedGames { get; init; }
 
     [JsonPropertyName("batch_get_launcher_action_req")] public BatchGameStatusRequest? GetLauncherActions { get; init; }
+
+    [JsonPropertyName("batch_get_uninstall_config_req")] public UninstallSurveyRequest? UninstallSurvey { get; init; }
+
+    [JsonPropertyName("get_protocol_req")] public ProtocolVersionRequest? Protocol { get; init; }
 }
+
+internal sealed record ProtocolVersionRequest(
+    [property: JsonPropertyName("appcode")] string AppCode,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("sub_channel")] string SubChannel,
+    [property: JsonPropertyName("language")] string Language,
+    [property: JsonPropertyName("dataVersion")] string DataVersion = "");
+
+internal sealed record UninstallSurveyRequest(
+    [property: JsonPropertyName("params")] IReadOnlyDictionary<string, UninstallSurveyParams> Params);
+
+internal sealed record UninstallSurveyParams(
+    [property: JsonPropertyName("appcode")] string AppCode,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("sub_channel")] string SubChannel,
+    [property: JsonPropertyName("language")] string Language);
 
 internal sealed record BatchGameStatusRequest(
     [property: JsonPropertyName("appcodes")] IReadOnlyList<string> AppCodes,
@@ -108,6 +128,10 @@ public sealed record NativeProxyResponseEnvelope
 
 public sealed record NativeProxyResponse
 {
+    [JsonPropertyName("batch_get_uninstall_config_rsp")] public UninstallSurveyResponse? UninstallSurvey { get; init; }
+
+    [JsonPropertyName("get_protocol")] public ProtocolVersionResponse? Protocol { get; init; }
+
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     [JsonPropertyName("get_latest_game_rsp")] public GetLatestGameResponse? GetLatestGame { get; init; }
@@ -116,6 +140,20 @@ public sealed record NativeProxyResponse
 
     [JsonPropertyName("batch_get_launcher_action_rsp")] public LauncherActionsResponse? LauncherActions { get; init; }
 }
+
+public sealed record UninstallSurveyResponse(
+    IReadOnlyDictionary<string, UninstallSurvey>? Result);
+
+public sealed record UninstallSurvey(
+    [property: JsonPropertyName("has_config")] bool HasConfig,
+    string? Title,
+    IReadOnlyList<UninstallReason>? Configs);
+
+public sealed record UninstallReason(string Key, string Content);
+
+public sealed record ProtocolVersionResponse(ProtocolVersionInfo? Protocol);
+
+public sealed record ProtocolVersionInfo(string? Version);
 
 public sealed record StoppedGamesResponse(
     [property: JsonPropertyName("latest_games")] Dictionary<string, JsonElement>? Games);

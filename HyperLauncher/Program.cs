@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Platform;
+using HyperSDK.Storage;
 
 namespace HyperLauncher;
 
@@ -22,7 +23,14 @@ internal sealed class Program
     public static int Main(string[] args)
     {
         Activation = LauncherArguments.Parse(args);
-        if (Activation.RegisterLinks) return WindowsLauncherLinks.Register() ? 0 : 1;
+        if (Activation.Setup != SetupAction.None)
+        {
+            try { return RunSetupActionAsync(Activation.Setup).GetAwaiter().GetResult() ? 0 : 1; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return 1;
+            }
+        }
 
         var guard = new SingleInstanceGuard(Bootstrap);
         if (!guard.IsPrimary)
@@ -42,6 +50,45 @@ internal sealed class Program
         finally
         {
             guard.Dispose();
+        }
+    }
+
+    private static async Task<bool> RunSetupActionAsync(SetupAction action)
+    {
+        switch (action)
+        {
+            case SetupAction.RegisterLinks:
+                return WindowsLauncherLinks.Register();
+            case SetupAction.UnregisterLinks:
+                var login = new WindowsRunAtLoginService();
+                if (login.IsEnabled) login.SetEnabled(false);
+                return WindowsLauncherLinks.Unregister();
+            case SetupAction.EnableRunAtLogin:
+                using (var guard = new SingleInstanceGuard(Bootstrap))
+                {
+                    if (!guard.IsPrimary) return false;
+                    using var settings = new SettingsService(Bootstrap, importOfficialOnFirstRun: true);
+                    await settings.LoadAsync();
+                    var registration = new WindowsRunAtLoginService();
+                    var wasEnabled = registration.IsEnabled;
+                    registration.SetEnabled(true);
+                    try
+                    {
+                        await settings.UpdateLauncherAsync(value => value with { RunAtLogin = true });
+                        await settings.FlushAsync();
+                    }
+                    catch
+                    {
+                        if (!wasEnabled) registration.SetEnabled(false);
+                        throw;
+                    }
+                    return true;
+                }
+            case SetupAction.RemoveManagedGames:
+                using (var guard = new SingleInstanceGuard(Bootstrap))
+                    return guard.IsPrimary && await ManagedGameCleanup.RemoveAsync(Bootstrap);
+            default:
+                return false;
         }
     }
 

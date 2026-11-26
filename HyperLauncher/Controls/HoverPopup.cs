@@ -15,6 +15,9 @@ namespace HyperLauncher.Controls;
 /// <summary>保留浮层的绘制直到淡出结束，开始淡出时立即释放鼠标命中。</summary>
 public sealed class HoverPopup : Popup
 {
+    private static readonly AttachedProperty<Control?> ModalLayerProperty =
+        AvaloniaProperty.RegisterAttached<HoverPopup, TopLevel, Control?>("ModalLayer");
+
     public static readonly StyledProperty<bool> IsShownProperty =
         AvaloniaProperty.Register<HoverPopup, bool>(nameof(IsShown));
 
@@ -56,6 +59,26 @@ public sealed class HoverPopup : Popup
         SetCurrentValue(IsShownProperty, false);
     }
 
+    internal static void SetModalLayer(TopLevel? root, Control? layer)
+    {
+        if (root is null || ReferenceEquals(root.GetValue(ModalLayerProperty), layer)) return;
+        root.SetValue(ModalLayerProperty, layer);
+        if (layer is null) return;
+
+        // 模态层打开时，已经出现的提示和进度浮层也应让出覆盖层。
+        foreach (var control in root.GetVisualDescendants().OfType<Control>().ToArray())
+        {
+            if (control is HoverPopup popup && IsBlocked(popup.PlacementTarget)) popup.Dismiss();
+            if (!IsBlocked(control)) continue;
+            HoverTip.Dismiss(control);
+            if (ToolTip.GetIsOpen(control)) ToolTip.SetIsOpen(control, false);
+        }
+    }
+
+    private static bool IsBlocked(Control? target) => target is not null &&
+        TopLevel.GetTopLevel(target)?.GetValue(ModalLayerProperty) is { } modal &&
+        !ReferenceEquals(modal, target) && !modal.IsVisualAncestorOf(target);
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -67,6 +90,11 @@ public sealed class HoverPopup : Popup
     {
         CancelClose();
         if (Child is not { } surface || (!IsShown && !IsOpen)) return;
+        if (IsShown && IsBlocked(PlacementTarget))
+        {
+            Dismiss();
+            return;
+        }
 
         var reduceMotion = AppHost.IsBuilt && AppHost.Services.GetRequiredService<ISettingsService>().Launcher.ReduceMotion;
         var duration = Motion.IsReduced(reduceMotion) ? TimeSpan.Zero : FadeDuration;

@@ -41,6 +41,17 @@ namespace HyperLauncher.Views
 
         internal void ShowAndActivate() => _visibilityTransition.ShowAndActivate();
 
+        private void OnAccountMenuOpened(object? sender, EventArgs e) =>
+            this.FindControl<Button>("AccountCentreMenuItem")?.Focus(NavigationMethod.Pointer);
+
+        private void OnAccountMenuKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || DataContext is not MainViewModel vm) return;
+            vm.IsAccountMenuOpen = false;
+            this.FindControl<Button>("AccountButton")?.Focus();
+            e.Handled = true;
+        }
+
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
