@@ -95,6 +95,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private readonly MediaFileCache _mediaCache = null!;
     private readonly IGameRegistry _registry = null!;
     private readonly ISettingsService _settings = null!;
+    private readonly IGameSelectionService _selection = null!;
     private readonly ILocalizationService _localization = null!;
     private readonly ITelemetry _telemetry = null!;
     private readonly ContentLinkService _links = null!;
@@ -150,6 +151,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _mediaCache = mediaCache;
         _registry = registry;
         _settings = settings;
+        _selection = selection;
         _localization = localization;
         _telemetry = telemetry;
         _links = links;
@@ -165,13 +167,15 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         UseDynamicWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: true));
         UseStaticWallpaper = ReactiveCommand.CreateFromTask(() => SetWallpaperAsync(isDynamic: false));
-        OpenLink = ReactiveCommand.CreateFromTask<MediaLink?>(link => link is not null
-            ? OpenAsync(link.JumpUrl, link.Item.NeedToken == true, "media")
-            : Task.CompletedTask);
-        OpenHotspot = ReactiveCommand.CreateFromTask(() =>
+        OpenLink = ReactiveCommand.CreateFromTask<MediaLink?>(async (link, cancellationToken) =>
         {
-            var hotspot = ActiveHotspot;
-            return OpenAsync(hotspot.JumpUrl, hotspot.NeedsToken, "single_ent");
+            if (link is not null)
+                _ = await TryOpenLinkAsync(link.JumpUrl, link.Item.NeedToken == true, "media", cancellationToken)
+                    .ConfigureAwait(true);
+        });
+        OpenHotspot = ReactiveCommand.CreateFromTask(async cancellationToken =>
+        {
+            await TryOpenHotspotAsync(cancellationToken).ConfigureAwait(true);
         });
         ToggleDashboard = ReactiveCommand.Create(() =>
         {
@@ -370,6 +374,28 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public bool IsStaticHotspotActive => !IsVideoHotspotActive;
 
     private HotspotContent ActiveHotspot => IsVideoHotspotActive ? VideoHotspot : StaticHotspot;
+
+    internal async Task<bool?> TryOpenHotspotAsync(CancellationToken cancellationToken = default)
+    {
+        var update = _content.CurrentUpdate;
+        var settings = _settings.Launcher;
+        if (_selection.CurrentGame is not { Show404Page: not true } game || game.AppCode != _appCode ||
+            update.AppCode != _appCode || update.Publisher != settings.Publisher ||
+            !string.Equals(update.Language, _localization.Language, StringComparison.OrdinalIgnoreCase) ||
+            update.Content is not { } content)
+            return null;
+
+        var videoLayer = IsVideoHotspotActive;
+        var current = videoLayer ? content.SingleEnt?.VideoSingleEnt : content.SingleEnt?.SingleEnt;
+        var hotspot = ActiveHotspot;
+        // 内容更新后，先确认已显示的热点属于同一份数据与当前壁纸层。
+        if (videoLayer != (content.Images.BackgroundVideo is not null && settings.DynamicWallpaper) ||
+            current is not { HasContent: true, JumpUrl: { } url } ||
+            !SafeLink.IsAllowed(url) || hotspot.JumpUrl != url || hotspot.NeedsToken != (current.NeedToken == true))
+            return null;
+
+        return await TryOpenLinkAsync(url, hotspot.NeedsToken, "single_ent", cancellationToken).ConfigureAwait(false);
+    }
 
     private bool ContentHasVideo
     {
@@ -1094,9 +1120,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(ShowEmptyFooterNote));
     }
 
-    private Task OpenAsync(string? url, bool needsToken, string target)
+    private Task<bool> TryOpenLinkAsync(
+        string? url, bool needsToken, string target, CancellationToken cancellationToken = default)
     {
-        if (!SafeLink.TryParse(url, out var uri)) return Task.CompletedTask;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SafeLink.TryParse(url, out var uri)) return Task.FromResult(false);
 
         _telemetry.Event(
             "launcher_hotspot_jump_event",
@@ -1107,7 +1135,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 ["jump_url"] = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped),
             });
 
-        return _links.OpenAsync(uri.AbsoluteUri, needsToken);
+        return _links.TryOpenAsync(uri.AbsoluteUri, needsToken, cancellationToken);
     }
 
 

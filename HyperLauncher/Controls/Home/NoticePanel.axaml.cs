@@ -24,9 +24,12 @@ public partial class NoticePanel : UserControl
     private IDisposable? _activation;
     private NoticePanelViewModel? _observedViewModel;
     private IDisposable? _indicatorRetry;
+    private IDisposable? _locateRetry;
+    private Button? _locatedRow;
     private bool _attached;
     private bool _indicatorPositioned;
     private int _indicatorUpdateVersion;
+    private int _locateUpdateVersion;
 
     public NoticePanel()
     {
@@ -91,6 +94,7 @@ public partial class NoticePanel : UserControl
         vm.PropertyChanged += OnViewModelPropertyChanged;
         _indicatorPositioned = false;
         QueueTabIndicatorUpdate();
+        QueueLocateUpdate();
     }
 
     private void Deactivate()
@@ -102,7 +106,11 @@ public partial class NoticePanel : UserControl
         _activation = null;
         _indicatorRetry?.Dispose();
         _indicatorRetry = null;
+        _locateRetry?.Dispose();
+        _locateRetry = null;
         Interlocked.Increment(ref _indicatorUpdateVersion);
+        Interlocked.Increment(ref _locateUpdateVersion);
+        ClearLocatedRow();
         _indicatorPositioned = false;
     }
 
@@ -126,6 +134,77 @@ public partial class NoticePanel : UserControl
         {
             QueueTabIndicatorUpdate();
         }
+        else if (e.PropertyName == nameof(NoticePanelViewModel.LocatedTarget))
+        {
+            QueueLocateUpdate();
+        }
+    }
+
+    private void QueueLocateUpdate()
+    {
+        _locateRetry?.Dispose();
+        _locateRetry = null;
+        var version = Interlocked.Increment(ref _locateUpdateVersion);
+        ClearLocatedRow();
+
+        if (!_attached || DataContext is not NoticePanelViewModel { LocatedTarget: { } target }) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_attached && version == Volatile.Read(ref _locateUpdateVersion))
+                ApplyLocatedRow(target, version, retryCount: 0);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void ApplyLocatedRow(NoticeLocationTarget target, int version, int retryCount)
+    {
+        if (DataContext is not NoticePanelViewModel vm || vm.LocatedTarget != target)
+        {
+            ClearLocatedRow();
+            return;
+        }
+
+        var itemsControl = this.FindControl<ItemsControl>("NoticeItems");
+        var scroll = this.FindControl<ScrollViewer>("NoticeScroll");
+        if (itemsControl is null || scroll is null) return;
+
+        var selectedTabIndex = vm.SelectedTab is null ? -1 : vm.Tabs.IndexOf(vm.SelectedTab);
+        if (selectedTabIndex != target.TabIndex || (uint)target.ItemIndex >= (uint)vm.Items.Count)
+        {
+            ClearLocatedRow();
+            return;
+        }
+
+        var row = itemsControl.ContainerFromIndex(target.ItemIndex) is { } container
+            ? container as Button ?? container.GetVisualDescendants().OfType<Button>().FirstOrDefault()
+            : null;
+
+        // 切回主页或退出沉浸期间容器尚未完成布局，采用有界重试而不强制同步布局。
+        if (!IsEffectivelyVisible || scroll.Viewport.Height <= 0 || row is null || row.Bounds.Height <= 0)
+        {
+            if (retryCount >= 25) return;
+
+            _locateRetry?.Dispose();
+            _locateRetry = DispatcherTimer.RunOnce(() =>
+            {
+                _locateRetry = null;
+                if (_attached && version == Volatile.Read(ref _locateUpdateVersion))
+                    ApplyLocatedRow(target, version, retryCount + 1);
+            }, TimeSpan.FromMilliseconds(20));
+            return;
+        }
+
+        ClearLocatedRow();
+        row.Classes.Set("located", true);
+        _locatedRow = row;
+        row.BringIntoView();
+        Dispatcher.UIThread.Post(UpdateBottomFade, DispatcherPriority.Render);
+    }
+
+    private void ClearLocatedRow()
+    {
+        _locatedRow?.Classes.Set("located", false);
+        _locatedRow = null;
     }
 
     private void QueueTabIndicatorUpdate()

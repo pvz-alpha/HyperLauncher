@@ -2,6 +2,7 @@ using System.Text.Json;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
+using HyperSDK.Selection;
 
 namespace HyperLauncher.Mcp;
 
@@ -16,9 +17,11 @@ public sealed class GameMcpStateReader(
 {
     public McpGame[] ListGames()
     {
-        var publisher = McpPublisher.Name(settings.Launcher.Publisher);
+        // 单次读取启动器设置快照，确保发行方与游戏排序来自同一状态。
+        var launcher = settings.Launcher;
+        var publisher = McpPublisher.Name(launcher.Publisher);
         var selected = selection.CurrentGame?.AppCode;
-        return [.. catalog.Current.Select(game =>
+        return [.. GameOrder.Sort(catalog.Current, launcher.GameOrder).Select(game =>
         {
             var active = registry.Find(game.AppCode)?.InstallPath;
             McpInstallation[] installations = [.. registry.FindAll(game.AppCode).Select(install =>

@@ -16,6 +16,10 @@ public static class GameMcpTools
         {"type":"object","properties":{"app_code":{"type":"string","description":"Game ID from list_games.","minLength":1,"maxLength":64},"install_path":{"type":["string","null"],"description":"Suggested directory for install_game, or the exact active installation path to guard other operations.","minLength":1,"maxLength":512}},"required":["app_code"],"additionalProperties":false}
         """);
 
+    private static readonly JsonElement OrderInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"app_codes":{"type":"array","description":"Every canonical app_code from list_games, listed once in the desired display order.","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}}},"required":["app_codes"],"additionalProperties":false}
+        """);
+
     private static readonly ToolAnnotations ReadOnly = new() { ReadOnlyHint = true, OpenWorldHint = false };
     private static readonly ToolAnnotations ReadRemote = new() { ReadOnlyHint = true, OpenWorldHint = true };
 
@@ -24,7 +28,7 @@ public static class GameMcpTools
         new JsonMcpTool(new Tool
         {
             Name = "list_games",
-            Description = "List supported games and their local installations for the active publisher.",
+            Description = "List supported games in display order and their local installations for the active publisher.",
             InputSchema = JsonMcpTool.EmptyInput,
             Annotations = ReadOnly,
         }, async (arguments, token) =>
@@ -45,6 +49,54 @@ public static class GameMcpTools
         CreateActionTool("launch_game",
             "Start the active registered installation with standard game launch options.", McpGameAction.Launch, operations),
     ];
+
+    public static McpServerTool CreateOrderTool(
+        IGameCatalogService catalog,
+        IGameSelectionService selection,
+        McpToolDispatch? dispatch = null)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(selection);
+
+        return new JsonMcpTool(new Tool
+        {
+            Name = "set_game_order",
+            Description = "Set the saved display order for all games in the active catalogue. Provide every canonical app_code from list_games once in the desired order.",
+            InputSchema = OrderInput,
+            Annotations = new ToolAnnotations
+            {
+                ReadOnlyHint = false,
+                DestructiveHint = false,
+                IdempotentHint = true,
+                OpenWorldHint = false,
+            },
+        }, async (arguments, token) =>
+        {
+            if (arguments is not { Count: 1 } || !arguments.TryGetValue("app_codes", out var value) ||
+                value.ValueKind != JsonValueKind.Array || value.GetArrayLength() == 0)
+            {
+                return JsonMcpTool.Error("invalid_arguments",
+                    "Provide app_codes as a non-empty array containing every canonical app_code from list_games once, with no other arguments.");
+            }
+
+            var remaining = catalog.Current.Select(static game => game.AppCode).ToHashSet(StringComparer.Ordinal);
+            if (value.GetArrayLength() != remaining.Count)
+                return JsonMcpTool.Error("invalid_arguments", "Include every canonical app_code from list_games exactly once.");
+
+            var ordered = new string[remaining.Count];
+            var index = 0;
+            foreach (var item in value.EnumerateArray())
+            {
+                if (ReadString(item, 64) is not { } appCode || !remaining.Remove(appCode))
+                    return JsonMcpTool.Error("invalid_arguments", "Use the exact app_codes from list_games with no duplicates.");
+
+                ordered[index++] = appCode;
+            }
+
+            await selection.ReorderAsync(ordered, token).ConfigureAwait(false);
+            return JsonMcpTool.Result(new McpOperationResult("ok"));
+        }, dispatch);
+    }
 
     public static McpServerTool CreatePauseTool(IGameCatalogService catalog, GameActionService actions) =>
         ForGame("pause_game_download", "Pause the active or queued main download for this game.",

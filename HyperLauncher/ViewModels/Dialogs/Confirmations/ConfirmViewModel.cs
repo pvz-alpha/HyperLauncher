@@ -12,6 +12,7 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     private readonly string? _confirmLabel;
     private readonly string? _cancelLabel;
     private readonly Action<bool> _answer;
+    private readonly object? _detail;
     private bool _answered;
 
     public ConfirmViewModel(
@@ -35,7 +36,7 @@ public sealed class ConfirmViewModel : DialogViewModelBase
         _answer = answer;
         IsDestructive = destructive;
         ShowCancel = showCancel;
-        Detail = detail;
+        _detail = detail;
 
         Accept = ReactiveCommand.Create(() => Answer(true),
             detail is InstallConfirmDetail install ? install.CanConfirm : Signal.Emit(canConfirm));
@@ -43,13 +44,13 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     }
 
     /// <summary>可选的结构化正文，由 ConfirmView 的数据模板呈现；为空时只显示 <see cref="Message"/>。</summary>
-    public object? Detail { get; }
+    public object? Detail => _detail is McpToolsDetail tools ? tools.Localize(Localization) : _detail;
 
-    public bool HasDetail => Detail is not null;
+    public bool HasDetail => _detail is not null;
 
-    public bool IsInstallConfirmation => Detail is InstallConfirmDetail;
+    public bool IsInstallConfirmation => _detail is InstallConfirmDetail;
 
-    public bool IsUpdateConfirmation => Detail is UpdateConfirmDetail;
+    public bool IsUpdateConfirmation => _detail is UpdateConfirmDetail;
 
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
 
@@ -65,7 +66,7 @@ public sealed class ConfirmViewModel : DialogViewModelBase
     {
     }
 
-    public override string Title => _title;
+    public override string Title => _detail is McpToolsDetail ? Tr(McpToolsDetail.TitleKey) : _title;
 
     public string Message { get; }
 
@@ -77,7 +78,9 @@ public sealed class ConfirmViewModel : DialogViewModelBase
 
     public int ConfirmColumnSpan => ShowCancel ? 1 : 2;
 
-    public string ConfirmLabel => string.IsNullOrEmpty(_confirmLabel) ? S["modal.confirm"] : _confirmLabel;
+    public string ConfirmLabel => _detail is McpToolsDetail
+        ? Tr("common.close")
+        : string.IsNullOrEmpty(_confirmLabel) ? S["modal.confirm"] : _confirmLabel;
 
     public string CancelLabel => string.IsNullOrEmpty(_cancelLabel) ? S["modal.cancel"] : _cancelLabel;
 

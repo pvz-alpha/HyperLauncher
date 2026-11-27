@@ -60,6 +60,7 @@ internal sealed class GuiMcpOperations(
     public IReadOnlyList<McpServerTool> CreateGuiTools() =>
     [
         CreateGuiTool("select_game", "Select the game in HyperLauncher and show its home page.", SelectGameAsync),
+        GameMcpTools.CreateOrderTool(catalog, selection, GuiMcpDispatch.InvokeAsync),
         GameMcpTools.CreatePauseTool(catalog, actions),
         CreateGuiTool("resume_game_download", "Resume a paused or interrupted main download for this game.",
             (appCode, token) => SubmitAsync(appCode, MainButtonAction.Resume, null, token)),

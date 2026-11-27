@@ -2,6 +2,7 @@ using System.Globalization;
 using HyperLauncher.Integrations.Mcp;
 using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Notifications;
+using HyperLauncher.ViewModels.Dialogs.Confirmations;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Content;
@@ -70,6 +71,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         ClearCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
         CopyMcpConfiguration = ReactiveCommand.CreateFromTask(CopyMcpConfigurationAsync);
         ApplyMcpConfiguration = ReactiveCommand.CreateFromTask(ApplyMcpConfigurationAsync);
+        ViewMcpTools = ReactiveCommand.CreateFromTask(ViewMcpToolsAsync);
     }
 
     public LauncherSettingsViewModel()
@@ -367,6 +369,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string McpLabel => S["settings.mcp.title"];
     public string McpCopyLabel => S["settings.mcp.copy"];
+    public string McpToolsLabel => S["settings.mcp.view_tools"];
     public string McpPortLabel => S["settings.mcp.port"];
     public string McpTokenLabel => S["settings.mcp.token"];
     public string McpTokenPlaceholder => S["settings.mcp.token_placeholder"];
@@ -420,6 +423,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> CopyMcpConfiguration { get; }
     public ReactiveCommand<RxVoid, RxVoid> ApplyMcpConfiguration { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ViewMcpTools { get; }
 
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
@@ -428,6 +432,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         ClearCache.ThrownExceptions,
         CopyMcpConfiguration.ThrownExceptions,
         ApplyMcpConfiguration.ThrownExceptions,
+        ViewMcpTools.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
@@ -543,6 +548,23 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         if (_mcp.GetClientConfiguration() is not { } configuration) return;
         await _platform.CopyToClipboardAsync(configuration);
         _toasts.Show(Tr("settings.mcp.copied"), ToastKind.Success);
+    }
+
+    private async Task ViewMcpToolsAsync()
+    {
+        // 工具名称来自监听器的注册列表，协议说明作为界面资源缺失时的后备文本。
+        IReadOnlyList<McpToolItem> tools =
+        [
+            .. _mcp.CreateTools()
+                .Select(static tool => new McpToolItem(tool.ProtocolTool.Name, tool.ProtocolTool.Description))
+                .OrderBy(static item => item.Name, StringComparer.Ordinal),
+        ];
+
+        await Dialogs.ConfirmAsync(new ConfirmRequest(
+            Title: Tr(McpToolsDetail.TitleKey),
+            Message: "",
+            Detail: new McpToolsDetail(tools),
+            ShowCancel: false)).ConfigureAwait(true);
     }
 
     private async Task ApplyRunAtLoginAsync(bool previous, bool value)

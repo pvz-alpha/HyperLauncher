@@ -13,6 +13,7 @@ using HyperLauncher.Services.Shell;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
+using HyperSDK.Selection;
 
 namespace HyperLauncher.ViewModels.Games;
 
@@ -507,7 +508,6 @@ public sealed class GameCatalogStrings
 public abstract class GameListViewModel : ViewModelBase
 {
     private readonly IGameSelectionService _selection;
-    private readonly ISettingsService _settings;
     private readonly INavigationService _navigation;
     private readonly GameActionService _actions;
     private readonly IPreDownloadService _preDownload;
@@ -536,7 +536,6 @@ public abstract class GameListViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(actions);
 
         _selection = selection;
-        _settings = settings;
         _navigation = navigation;
         _actions = actions;
         _preDownload = preDownload;
@@ -673,15 +672,12 @@ public abstract class GameListViewModel : ViewModelBase
         for (var i = 0; i < order.Length; i++) order[i] = Games[i].AppCode;
 
         _order = order;
-
         await _selection.ReorderAsync(order).ConfigureAwait(true);
-
-        await _settings.UpdateLauncherAsync(s => s with { GameOrder = order }).ConfigureAwait(true);
     }
 
     private void Sync()
     {
-        var ordered = Sort(_catalogue, _order);
+        var ordered = GameOrder.Sort(_catalogue, _order);
 
         for (var target = 0; target < ordered.Count; target++)
         {
@@ -733,30 +729,6 @@ public abstract class GameListViewModel : ViewModelBase
 
         return null;
     }
-
-    private static List<Game> Sort(IReadOnlyList<Game> games, IReadOnlyList<string> order)
-    {
-        var sorted = new List<Game>(games);
-        if (order.Count == 0 || sorted.Count < 2) return sorted;
-
-        var rank = new Dictionary<string, int>(order.Count, StringComparer.Ordinal);
-        for (var i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
-
-        var index = new Dictionary<string, int>(sorted.Count, StringComparer.Ordinal);
-        for (var i = 0; i < sorted.Count; i++) index.TryAdd(sorted[i].AppCode, i);
-
-        sorted.Sort((a, b) =>
-        {
-            var ra = rank.TryGetValue(a.AppCode, out var x) ? x : int.MaxValue;
-            var rb = rank.TryGetValue(b.AppCode, out var y) ? y : int.MaxValue;
-            if (ra != rb) return ra.CompareTo(rb);
-            return index.GetValueOrDefault(a.AppCode).CompareTo(index.GetValueOrDefault(b.AppCode));
-        });
-
-        return sorted;
-    }
-
-
 }
 
 internal static class CatalogPadding

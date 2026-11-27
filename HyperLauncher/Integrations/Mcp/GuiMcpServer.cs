@@ -62,6 +62,17 @@ internal sealed class GuiMcpServer(ISettingsService settings, GuiMcpOperations o
         return true;
     }
 
+    /// <summary>创建 GUI MCP 监听器实际注册的全部工具，供监听器构建与工具目录共用。</summary>
+    public IReadOnlyList<McpServerTool> CreateTools() =>
+    [
+        .. GameMcpTools.Create(operations),
+        .. operations.CreateGuiTools(),
+        .. presentationTools.Create(),
+        .. accountTools.Create(),
+        .. characterTools.Create(),
+        .. settingsTools.Create(),
+    ];
+
     public string? GetClientConfiguration()
     {
         var listener = Volatile.Read(ref _listener);
@@ -190,9 +201,7 @@ internal sealed class GuiMcpServer(ISettingsService settings, GuiMcpOperations o
         var mcp = builder.Services.AddMcpServer(options =>
             options.ServerInfo = new() { Name = "HyperLauncher", Version = version });
         mcp.WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.StatefulForInitializeClients);
-        foreach (var tool in GameMcpTools.Create(operations).Concat(operations.CreateGuiTools())
-                     .Concat(presentationTools.Create()).Concat(accountTools.Create()).Concat(characterTools.Create())
-                     .Concat(settingsTools.Create()))
+        foreach (var tool in CreateTools())
             builder.Services.AddSingleton<McpServerTool>(tool);
 
         var app = builder.Build();

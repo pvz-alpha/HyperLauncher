@@ -9,13 +9,20 @@ using ModelContextProtocol.Server;
 
 namespace HyperLauncher.Mcp;
 
-/// <summary>提供与宿主无关的游戏公告查询及可选打开工具。</summary>
+/// <summary>经 ID 校验后的公告定位目标，使用原始页签和条目索引避免同名或过滤行错位。</summary>
+public readonly record struct AnnouncementLocation(ContentUpdate Update, int TabIndex, int ItemIndex);
+
+/// <summary>提供与宿主无关的游戏公告查询及可选打开、定位工具。</summary>
 public static class AnnouncementMcpTools
 {
     private static readonly SearchValues<char> LowerHexDigits = SearchValues.Create("0123456789abcdef");
 
     private static readonly JsonElement OpenAnnouncementInput = JsonMcpTool.ParseSchema("""
         {"type":"object","properties":{"id":{"type":"string","description":"ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"}},"required":["id"],"additionalProperties":false}
+        """);
+
+    private static readonly JsonElement OpenOrLocateAnnouncementInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"id":{"type":"string","description":"ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"},"action":{"type":"string","enum":["open","locate"],"description":"Use 'open' (default) to open the item in the browser, or 'locate' to switch to its tab, scroll to it, and highlight it in the launcher."}},"required":["id"],"additionalProperties":false}
         """);
 
     private static readonly ToolAnnotations ListAnnotations = new()
@@ -35,7 +42,8 @@ public static class AnnouncementMcpTools
     public static IReadOnlyList<McpServerTool> Create(
         Func<CancellationToken, ValueTask<ContentUpdate>> readContent,
         Func<string, bool, CancellationToken, Task<bool>>? open = null,
-        McpToolDispatch? dispatch = null)
+        McpToolDispatch? dispatch = null,
+        Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate = null)
     {
         ArgumentNullException.ThrowIfNull(readContent);
 
@@ -43,7 +51,7 @@ public static class AnnouncementMcpTools
             new Tool
             {
                 Name = "list_announcements",
-                Description = "List the current game's announcements with IDs, titles, categories and dates.",
+                Description = "List the current game's announcements, news, and information from all tabs, with item IDs, titles, categories, and dates.",
                 InputSchema = JsonMcpTool.EmptyInput,
                 Annotations = ListAnnotations,
             },
@@ -51,15 +59,19 @@ public static class AnnouncementMcpTools
 
         if (open is null) return [listTool];
 
+        // 仅当宿主提供定位回调时公布 action=locate，保持无界面宿主协议简洁。
+        var supportsLocate = locate is not null;
         McpServerTool openTool = new JsonMcpTool(
             new Tool
             {
                 Name = "open_announcement",
-                Description = "Open the game's announcement in the browser using an ID from list_announcements.",
-                InputSchema = OpenAnnouncementInput,
+                Description = supportsLocate
+                    ? "Open an announcement, news story, or information item in the browser (action='open', default), or switch to its tab, scroll to it, and highlight it in the launcher (action='locate'), using its ID from list_announcements."
+                    : "Open an announcement, news story, or information item in the browser using its ID from list_announcements.",
+                InputSchema = supportsLocate ? OpenOrLocateAnnouncementInput : OpenAnnouncementInput,
                 Annotations = OpenAnnotations,
             },
-            (arguments, token) => OpenAnnouncementAsync(readContent, open, arguments, token), dispatch);
+            (arguments, token) => OpenAnnouncementAsync(readContent, open, locate, arguments, token), dispatch);
 
         return [listTool, openTool];
     }
@@ -84,13 +96,18 @@ public static class AnnouncementMcpTools
     private static async ValueTask<CallToolResult> OpenAnnouncementAsync(
         Func<CancellationToken, ValueTask<ContentUpdate>> readContent,
         Func<string, bool, CancellationToken, Task<bool>> open,
+        Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate,
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken token)
     {
-        if (GetSingleString(arguments, "id") is not { Length: 64 } id ||
-            id.AsSpan().ContainsAnyExcept(LowerHexDigits))
+        var allowLocate = locate is not null;
+        if (!TryParseOpenArguments(arguments, allowLocate, out var id, out var locateAction))
         {
-            return JsonMcpTool.Error("invalid_arguments", "Provide an announcement ID returned by list_announcements.");
+            return JsonMcpTool.Error(
+                "invalid_arguments",
+                allowLocate
+                    ? "Provide an item ID from list_announcements and an optional action ('open' or 'locate'), with no other arguments."
+                    : "Provide an item ID returned by list_announcements.");
         }
 
         var update = await readContent(token).ConfigureAwait(false);
@@ -99,12 +116,19 @@ public static class AnnouncementMcpTools
         {
             return JsonMcpTool.Error(
                 "not_found",
-                "Announcement is unavailable in the current game, publisher or language. Run list_announcements again.");
+                "Notice item is unavailable in the current game, publisher or language. Run list_announcements again.");
+        }
+
+        if (locateAction && locate is not null)
+        {
+            // 定位分支只传递当前快照与原始索引，不触发浏览器链接打开。
+            var result = await locate(new(update, notice.TabIndex, notice.ItemIndex), token).ConfigureAwait(false);
+            return JsonMcpTool.Result(result);
         }
 
         return await open(notice.Url, notice.NeedsToken, token).ConfigureAwait(false)
             ? JsonMcpTool.Result(new McpOperationResult("ok"))
-            : JsonMcpTool.Error("open_failed", "The browser could not open the announcement.");
+            : JsonMcpTool.Error("open_failed", "The browser could not open the selected item.");
     }
 
     private static IEnumerable<AnnouncementEntry> ReadAnnouncements(ContentUpdate update)
@@ -154,7 +178,7 @@ public static class AnnouncementMcpTools
                     ? notice.StartsAt?.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                     : null;
 
-                yield return new(new(id, title, category, date), url, notice.NeedToken is true);
+                yield return new(new(id, title, category, date), url, notice.NeedToken is true, tabIndex, index);
             }
         }
     }
@@ -166,14 +190,40 @@ public static class AnnouncementMcpTools
         (string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal) ||
          string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal));
 
-    private static string? GetSingleString(IReadOnlyDictionary<string, JsonElement>? arguments, string name) =>
-        arguments is { Count: 1 } &&
-        arguments.TryGetValue(name, out var value) &&
-        value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
+    private static bool TryParseOpenArguments(
+        IReadOnlyDictionary<string, JsonElement>? arguments,
+        bool allowLocate,
+        out string id,
+        out bool locateAction)
+    {
+        id = string.Empty;
+        locateAction = false;
+        if (arguments is not { Count: 1 or 2 } || !arguments.TryGetValue("id", out var value) ||
+            value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 64 } parsedId ||
+            parsedId.AsSpan().ContainsAnyExcept(LowerHexDigits))
+            return false;
 
-    private sealed record AnnouncementEntry(McpAnnouncementSummary Summary, string Url, bool NeedsToken);
+        if (arguments.Count == 2)
+        {
+            if (!allowLocate || !arguments.TryGetValue("action", out var choice) ||
+                choice.ValueKind != JsonValueKind.String)
+                return false;
+
+            var action = choice.GetString();
+            if (action is not ("open" or "locate")) return false;
+            locateAction = action == "locate";
+        }
+
+        id = parsedId;
+        return true;
+    }
+
+    private sealed record AnnouncementEntry(
+        McpAnnouncementSummary Summary,
+        string Url,
+        bool NeedsToken,
+        int TabIndex,
+        int ItemIndex);
 }
 
 internal sealed record McpAnnouncementSummary(string Id, string Title, string Tab, string? Date);

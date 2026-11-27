@@ -63,7 +63,9 @@ public sealed class GameSelectionService : IGameSelectionService, IDisposable
     public Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(appCodesInOrder);
-        return PersistAsync(s => s with { GameOrder = [.. appCodesInOrder] }, cancellationToken);
+        // 顺序更新直接走设置写入口并透传异常，避免 MCP 等调用方在写入失败时误判为成功。
+        string[] order = [.. appCodesInOrder];
+        return _settings.UpdateLauncherAsync(s => s with { GameOrder = order }, cancellationToken);
     }
 
     private void Reconcile(IReadOnlyList<Game> games)

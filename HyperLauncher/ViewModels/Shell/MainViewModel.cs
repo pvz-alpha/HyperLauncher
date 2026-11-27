@@ -20,6 +20,7 @@ public class MainViewModel : ViewModelBase
     private readonly ISettingsService _settings;
     private readonly IContentService _content;
     private readonly IGameSelectionService _selection;
+    private readonly IAccountService _account;
     private readonly IMicrocodeService _microcode;
     private readonly ILocalizationService _localization;
 
@@ -46,6 +47,7 @@ public class MainViewModel : ViewModelBase
         _settings = settings;
         _content = content;
         _selection = selection;
+        _account = account;
         _microcode = microcode;
         _localization = localization;
         ShowAccountEntry = bootstrap.Channel == LauncherChannel.Official;
@@ -105,11 +107,9 @@ public class MainViewModel : ViewModelBase
             await account.SignOutAsync();
         });
 
-        OpenTopUp = ReactiveCommand.CreateFromTask(async () =>
+        OpenTopUp = ReactiveCommand.CreateFromTask(async cancellationToken =>
         {
-            if (TopUpDestination is not { } destination) return;
-            var link = await account.CreateBrowserSignInLinkAsync(destination, localization.Language).ConfigureAwait(true);
-            SafeLink.Open(link);
+            await TryOpenTopUpAsync(cancellationToken).ConfigureAwait(true);
         });
 
         ShowMessageCenter = ReactiveCommand.Create(() =>
@@ -220,7 +220,9 @@ public class MainViewModel : ViewModelBase
             Signal.Merge(
                     _content.Updates.Select(_ => RxVoid.Default),
                     selection.Current.Select(_ => RxVoid.Default),
-                    navigation.Current.Select(_ => RxVoid.Default))
+                    navigation.Current.Select(_ => RxVoid.Default),
+                    localization.LanguageChanged.Select(_ => RxVoid.Default),
+                    settings.LauncherChanged.Select(static value => value.Publisher).DistinctUntilChanged().Select(_ => RxVoid.Default))
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(_ =>
                 {
@@ -310,7 +312,7 @@ public class MainViewModel : ViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> OpenTopUp { get; }
 
-    public bool HasTopUp => TopUpDestination is not null;
+    public bool HasTopUp => ReadTopUpContext() is not null;
 
     public bool HasAccountActions => ShowAccountEntry || HasTopUp;
 
@@ -387,24 +389,54 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    private Uri? TopUpDestination
+    /// <summary>
+    /// 打开当前游戏主页的官方充值中心。返回 true 表示浏览器分派成功，false 表示打开失败，null 表示无有效入口。
+    /// </summary>
+    internal async Task<bool?> TryOpenTopUpAsync(CancellationToken cancellationToken = default)
     {
-        get
-        {
-            var update = _content.CurrentUpdate;
-            if (_navigation.CurrentPage != AppPage.GameHome
-                || _selection.CurrentGame?.AppCode != update.AppCode
-                || _settings.Launcher.Publisher != update.Publisher
-                || !SafeLink.TryParse(update.Content?.UrlConfig?.PaymentUrl, out var uri)
-                || uri.Scheme != Uri.UriSchemeHttps
-                || uri.IdnHost != (update.Publisher == LauncherRegion.Global ? "user.gryphline.com" : "user.hypergryph.com")
-                || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
-            {
-                return null;
-            }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (ReadTopUpContext() is not { } initial) return null;
 
-            return uri;
+        var link = await _account.CreateBrowserSignInLinkAsync(initial.Destination, initial.Language, cancellationToken)
+            .ConfigureAwait(true);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 换码等待后若页面、游戏、发行方、语言或目标入口已变化，放弃打开旧链接。
+        if (ReadTopUpContext() is not { } current || !initial.Matches(current)) return null;
+
+        return SafeLink.Open(link);
+    }
+
+    private TopUpContext? ReadTopUpContext()
+    {
+        if (_navigation.CurrentPage != AppPage.GameHome
+            || _selection.CurrentGame is not { Show404Page: not true, AppCode: { Length: > 0 } appCode })
+            return null;
+
+        var publisher = _settings.Launcher.Publisher;
+        var language = _localization.Language;
+        var update = _content.CurrentUpdate;
+        if (!string.Equals(update.AppCode, appCode, StringComparison.Ordinal)
+            || update.Publisher != publisher
+            || !string.Equals(update.Language, language, StringComparison.OrdinalIgnoreCase)
+            || !SafeLink.TryParse(update.Content?.UrlConfig?.PaymentUrl, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || uri.IdnHost != (publisher == LauncherRegion.Global ? "user.gryphline.com" : "user.hypergryph.com")
+            || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
+        {
+            return null;
         }
+
+        return new(appCode, publisher, language, uri);
+    }
+
+    private readonly record struct TopUpContext(string AppCode, LauncherRegion Publisher, string Language, Uri Destination)
+    {
+        public bool Matches(TopUpContext other) =>
+            string.Equals(AppCode, other.AppCode, StringComparison.Ordinal)
+            && Publisher == other.Publisher
+            && string.Equals(Language, other.Language, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Destination.AbsoluteUri, other.Destination.AbsoluteUri, StringComparison.Ordinal);
     }
 }
 

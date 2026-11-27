@@ -163,16 +163,24 @@ var wallpaper = (await sdk.Content.PreloadAsync(appCode, "zh-CN"))?.Images;
 展开「连接设置」可修改起始端口和连接令牌，清空令牌后点击「应用」会生成新的令牌。页面显示实际端口，复制的连接配置包含实际
 Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问令牌，请按凭据保管。
 修改连接配置后，客户端需要使用重新复制的配置。缩进托盘时服务继续运行，关闭开关或退出进程会停止监听。
+「查看工具」可在服务关闭时打开，显示 GUI 宿主注册的全部工具和当前界面语言的说明。MCP 客户端继续接收原有协议说明。
 
 公共工具可列出游戏及渠道安装、读取状态、检查更新、请求安装或更新、启动游戏。GUI 还支持选择游戏、暂停及继续主下载、
-查看和切换页面、切换静态或动态壁纸，以及列出和打开当前游戏公告。`uninstall_game` 沿用游戏设置的卸载确认，
+查看和切换页面、切换静态或动态壁纸，以及打开当前游戏的公告、新闻、资讯和版本资讯。`uninstall_game` 沿用游戏设置的卸载确认，
 只处理当前活动安装。安装、更新和卸载的最近请求结果可从 `get_game_status` 的 `last_request` 查询，下载和安装进度见
 `main_progress`。更新、启动和卸载可通过 `install_path` 核对 `list_games` 返回的活动安装路径。
+`list_games` 按启动器当前顺序返回游戏。调用 `set_game_order` 时，把列表中每个游戏的 `app_code` 按所需顺序放入 `app_codes`。
+保存后，左侧栏与全部游戏页同步更新。
 
+- `open_top_up_center` 无需参数，在浏览器中打开当前游戏主页顶栏对应的充值中心。
+- `list_announcements` 返回公告、新闻和资讯各页签的条目，包含分类 `tab` 和条目 ID。`open_announcement` 接收所选条目的 `id`。
+  `action: "locate"` 在启动器中切到对应页签，滚动并高亮该条目。`action: "open"` 或省略 `action` 时直接在浏览器中打开。
+- `open_version_info` 无需参数，打开当前游戏主页版本标志下的版本资讯链接，使用当前静态或动态壁纸对应的入口。
 - `sign_in` 打开当前发行方的登录窗口，由用户在窗口中完成验证。`get_account_status` 返回登录状态及可用的账号 ID、昵称，
   `sign_out` 退出当前发行方。
-- `set_game_dashboard` 用 `open: true` 或 `open: false` 打开或关闭当前游戏的角色看板。`get_game_roles` 按 `app_code` 查询当前发行方的游戏角色，
-  返回 UID、角色 ID、昵称和服务器。`get_game_dashboard` 按 `app_code` 查询默认或已绑定角色的等级、理智和任务进度等看板数据。
+- `set_character_panel_visibility` 用 `open: true` 或 `open: false` 打开或关闭当前游戏的角色看板。
+- `get_game_roles` 按 `app_code` 查询当前发行方的游戏角色，返回 UID、角色 ID、昵称和服务器。
+  `get_game_dashboard` 按 `app_code` 查询默认或已绑定角色的等级、理智和任务进度等看板数据。
   国际服查询看板数据前须在启动器内绑定角色。
 - `set_immersion_mode` 用 `enabled: true` 或 `enabled: false` 进入或退出当前主页的沉浸模式。切换游戏或页面后恢复设置中的偏好。
   `get_launcher_view` 返回主页当前的 `immersion_mode` 和 `dashboard_open`。

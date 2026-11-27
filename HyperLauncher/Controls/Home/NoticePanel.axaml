@@ -142,6 +142,9 @@
     <Style Selector="Button.hl-notice-row:pointerover">
       <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
     </Style>
+    <Style Selector="Button.hl-notice-row.located">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay20Brush}" />
+    </Style>
 
     <Style Selector="Button.hl-notice-row:disabled">
       <Setter Property="Background" Value="Transparent" />
@@ -222,13 +225,12 @@
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto"
                         ScrollChanged="OnScrollChanged">
-            <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,6,0">
+            <ItemsControl Name="NoticeItems" ItemsSource="{Binding Items}" Margin="0,0,6,0">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:NoticeItem">
                   <Button Classes="hl-notice-row"
                           IsEnabled="{Binding CanOpen}"
                           Cursor="Hand"
-                          ToolTip.Tip="{Binding Timestamp}"
                           CommandParameter="{Binding}"
                           Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).OpenItem}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">

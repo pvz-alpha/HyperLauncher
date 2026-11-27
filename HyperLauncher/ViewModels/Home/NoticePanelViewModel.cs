@@ -18,8 +18,10 @@ public sealed class NoticePanelViewModel : ViewModelBase
     private readonly ILocalizationService _localization;
 
     private IReadOnlyList<AnnouncementTab> _source = [];
+    private ContentUpdate? _loadedUpdate;
     private NoticeTab? _selectedTab;
     private NoticeStrings _strings;
+    private int _locateSequence;
 
     public NoticePanelViewModel(IContentService content, ILocalizationService localization, ContentLinkService links)
     {
@@ -40,17 +42,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
             _content.Updates
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Where(update => update == _content.CurrentUpdate)
-                .Subscribe(update =>
-                {
-                    var tabs = update.Content?.AnnouncementTabs ?? [];
-                    if (_source.Count == tabs.Count && _source.Zip(tabs).All(static pair =>
-                        pair.First.TabId == pair.Second.TabId &&
-                        pair.First.TabName == pair.Second.TabName &&
-                        pair.First.AnnouncementsOrEmpty.SequenceEqual(pair.Second.AnnouncementsOrEmpty)))
-                        return;
-
-                    Load(tabs);
-                })
+                .Subscribe(ApplyUpdate)
                 .DisposeWith(disposables);
 
             _localization.LanguageChanged
@@ -100,6 +92,13 @@ public sealed class NoticePanelViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _strings, value);
     }
 
+    /// <summary>当前需要滚动并高亮的公告定位目标；切换页签或刷新内容时清空。</summary>
+    public NoticeLocationTarget? LocatedTarget
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     public void Load(IReadOnlyList<AnnouncementTab> tabs)
     {
         ArgumentNullException.ThrowIfNull(tabs);
@@ -108,11 +107,12 @@ public sealed class NoticePanelViewModel : ViewModelBase
         var previousId = _selectedTab?.Id;
 
         Tabs.Clear();
-        foreach (var tab in tabs)
+        for (var tabIndex = 0; tabIndex < tabs.Count; tabIndex++)
         {
+            var tab = tabs[tabIndex];
             var rows = BuildRows(tab);
-            if (rows.Count == 0) continue;  
-            Tabs.Add(new NoticeTab(tab.TabId ?? "", TabTitle(tab), rows));
+            if (rows.Count == 0) continue;
+            Tabs.Add(new NoticeTab(tab.TabId ?? "", TabTitle(tab), rows, tabIndex));
         }
 
         var restored = Tabs.FirstOrDefault(t => string.Equals(t.Id, previousId, StringComparison.Ordinal));
@@ -123,23 +123,76 @@ public sealed class NoticePanelViewModel : ViewModelBase
         this.RaisePropertyChanged(nameof(ShowTabStrip));
     }
 
+    /// <summary>按当前内容快照的原始页签与条目索引切换到目标页签并发布定位目标，避免空标题过滤或同名项错位。</summary>
+    internal bool TryLocate(ContentUpdate update, int sourceTabIndex, int sourceItemIndex)
+    {
+        if (update.Content is null || update != _content.CurrentUpdate) return false;
+
+        ApplyUpdate(update);
+
+        for (var tabIndex = 0; tabIndex < Tabs.Count; tabIndex++)
+        {
+            var tab = Tabs[tabIndex];
+            if (tab.SourceIndex != sourceTabIndex) continue;
+
+            for (var itemIndex = 0; itemIndex < tab.Items.Count; itemIndex++)
+            {
+                if (tab.Items[itemIndex].SourceIndex != sourceItemIndex) continue;
+
+                SelectTabCore(tab);
+                LocatedTarget = new(tabIndex, itemIndex, ++_locateSequence);
+                return true;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    private void ApplyUpdate(ContentUpdate update)
+    {
+        var tabs = update.Content?.AnnouncementTabs ?? [];
+        var sameContext = _loadedUpdate is { } loaded &&
+            string.Equals(loaded.AppCode, update.AppCode, StringComparison.Ordinal) &&
+            loaded.Publisher == update.Publisher &&
+            string.Equals(loaded.Language, update.Language, StringComparison.OrdinalIgnoreCase);
+
+        if (sameContext && HasSameTabs(_source, tabs))
+        {
+            _loadedUpdate = update;
+            return;
+        }
+
+        _loadedUpdate = update;
+        Load(tabs);
+    }
+
+    private static bool HasSameTabs(IReadOnlyList<AnnouncementTab> current, IReadOnlyList<AnnouncementTab> incoming) =>
+        current.Count == incoming.Count && current.Zip(incoming).All(static pair =>
+            pair.First.TabId == pair.Second.TabId &&
+            pair.First.TabName == pair.Second.TabName &&
+            pair.First.AnnouncementsOrEmpty.SequenceEqual(pair.Second.AnnouncementsOrEmpty));
+
     private static List<NoticeItem> BuildRows(AnnouncementTab tab)
     {
         var culture = CultureInfo.CurrentCulture;
-        var rows = new List<NoticeItem>(tab.AnnouncementsOrEmpty.Count);
+        var announcements = tab.AnnouncementsOrEmpty;
+        var rows = new List<NoticeItem>(announcements.Count);
 
-        foreach (var announcement in tab.AnnouncementsOrEmpty)
+        for (var itemIndex = 0; itemIndex < announcements.Count; itemIndex++)
         {
+            var announcement = announcements[itemIndex];
             var title = announcement.Content;
-            if (string.IsNullOrWhiteSpace(title)) continue;  
+            if (string.IsNullOrWhiteSpace(title)) continue;
 
             rows.Add(new NoticeItem(
                 title.Trim(),
                 announcement.JumpUrl,
-                announcement.StartsAt,
                 NoticeDates.Format(announcement.StartsAt, culture),
                 announcement.Pin ?? false,
-                announcement.NeedToken == true));
+                announcement.NeedToken == true,
+                itemIndex));
         }
 
         return rows;
@@ -162,6 +215,7 @@ public sealed class NoticePanelViewModel : ViewModelBase
 
     private void SelectTabCore(NoticeTab? tab)
     {
+        LocatedTarget = null;
         foreach (var candidate in Tabs) candidate.IsSelected = ReferenceEquals(candidate, tab);
         SelectedTab = tab;
     }
@@ -170,13 +224,15 @@ public sealed class NoticePanelViewModel : ViewModelBase
 }
 
 /// <summary>公告分类页签的可绑定状态。</summary>
-public sealed class NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items) : ReactiveObject
+public sealed class NoticeTab(string id, string title, IReadOnlyList<NoticeItem> items, int sourceIndex = -1) : ReactiveObject
 {
     public string Id { get; } = id;
 
     public string Title { get; } = title;
 
     public IReadOnlyList<NoticeItem> Items { get; } = items;
+
+    internal int SourceIndex { get; } = sourceIndex;
 
     public bool IsSelected
     {
@@ -188,17 +244,16 @@ public sealed class NoticeTab(string id, string title, IReadOnlyList<NoticeItem>
 public sealed record NoticeItem(
     string Title,
     string? JumpUrl,
-    DateTimeOffset? StartsAt,
     string DateText,
     bool IsPinned,
-    bool NeedsToken)
+    bool NeedsToken,
+    int SourceIndex = -1)
 {
     public bool CanOpen => SafeLink.IsAllowed(JumpUrl);
-
-    public string? Timestamp => StartsAt is { } ts
-        ? ts.ToLocalTime().ToString("f", CultureInfo.CurrentCulture)
-        : null;
 }
+
+/// <summary>待在公告列表中滚动显现并高亮的显示坐标与递增序号。</summary>
+public readonly record struct NoticeLocationTarget(int TabIndex, int ItemIndex, int Sequence);
 
 public sealed class NoticeStrings
 {

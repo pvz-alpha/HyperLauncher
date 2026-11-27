@@ -187,6 +187,32 @@
               </Border>
             </StackPanel>
           </DataTemplate>
+          <DataTemplate DataType="vm:McpToolsDetail">
+            <ScrollViewer MaxHeight="340" Focusable="True"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding Tools}" Margin="0,0,8,0">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:McpToolItem">
+                    <Border Classes="dialog-card" Padding="12,10">
+                      <StackPanel Spacing="4">
+                        <TextBlock Classes="dialog-mono"
+                                   FontSize="{DynamicResource HlFontSizeLabel}"
+                                   FontWeight="{DynamicResource HlFontWeightSemiBold}"
+                                   Foreground="{DynamicResource HlTextPrimaryBrush}"
+                                   Text="{Binding Name}" />
+                        <TextBlock Classes="dialog-hint"
+                                   IsVisible="{Binding HasDescription}"
+                                   Text="{Binding Description}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DataTemplate>
         </ContentControl.DataTemplates>
       </ContentControl>
     </StackPanel>

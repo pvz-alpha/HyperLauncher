@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using HyperLauncher.Services.Content;
+using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Shell;
 using HyperLauncher.Mcp;
 using HyperLauncher.ViewModels.Home;
@@ -18,8 +20,10 @@ internal sealed class GuiMcpPresentationTools(
     IContentService content,
     ILocalizationService localization,
     INavigationService navigation,
+    IDialogService dialogs,
     ContentLinkService links,
-    GameHomeViewModel home)
+    GameHomeViewModel home,
+    NoticePanelViewModel notices)
 {
     private static readonly JsonElement WallpaperInput = JsonMcpTool.ParseSchema("""
         {"type":"object","properties":{"mode":{"type":"string","enum":["static","dynamic"]}},"required":["mode"],"additionalProperties":false}
@@ -32,6 +36,8 @@ internal sealed class GuiMcpPresentationTools(
     private static readonly JsonElement ImmersionInput = JsonMcpTool.ParseSchema("""
         {"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"],"additionalProperties":false}
         """);
+
+    private int _noticeLocationRequest;
 
     public IReadOnlyList<McpServerTool> Create() =>
     [
@@ -50,8 +56,34 @@ internal sealed class GuiMcpPresentationTools(
             NavigateAsync),
         CreateTool("set_immersion_mode", "Enter or exit immersion mode on the current game home page for this visit.",
             ImmersionInput, (arguments, _) => ValueTask.FromResult(SetImmersion(arguments)), GuiMcpDispatch.InvokeAsync),
+        new JsonMcpTool(new Tool
+        {
+            Name = "open_top_up_center",
+            Description = "Open the official top-up center for the current game home page in the browser. This only opens the page.",
+            InputSchema = JsonMcpTool.EmptyInput,
+            Annotations = new ToolAnnotations
+            {
+                ReadOnlyHint = false,
+                DestructiveHint = false,
+                IdempotentHint = false,
+                OpenWorldHint = true,
+            },
+        }, OpenTopUpCenterAsync, GuiMcpDispatch.InvokeAsync),
+        new JsonMcpTool(new Tool
+        {
+            Name = "open_version_info",
+            Description = "Open the version information link below the version logo on the current game home page in the browser.",
+            InputSchema = JsonMcpTool.EmptyInput,
+            Annotations = new ToolAnnotations
+            {
+                ReadOnlyHint = false,
+                DestructiveHint = false,
+                IdempotentHint = false,
+                OpenWorldHint = true,
+            },
+        }, OpenVersionInfoAsync, GuiMcpDispatch.InvokeAsync),
         .. AnnouncementMcpTools.Create(_ => ValueTask.FromResult(ReadCurrentContent()),
-            links.TryOpenAsync, GuiMcpDispatch.InvokeAsync),
+            links.TryOpenAsync, GuiMcpDispatch.InvokeAsync, LocateAnnouncementAsync),
     ];
 
     private static McpServerTool CreateTool(string name, string description, JsonElement input,
@@ -118,6 +150,77 @@ internal sealed class GuiMcpPresentationTools(
 
         shell.SetImmersion(enabled.GetBoolean());
         return JsonMcpTool.Result(ReadLauncherView(), GuiMcpJsonContext.Default.LauncherViewPayload);
+    }
+
+    private async ValueTask<CallToolResult> OpenTopUpCenterAsync(
+        IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)
+    {
+        if (arguments is { Count: > 0 })
+            return JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.");
+        if (GuiMcpOperations.GetWindow()?.DataContext is not MainViewModel shell)
+            return JsonMcpTool.Error("unavailable", "The launcher window is unavailable.");
+        return await shell.TryOpenTopUpAsync(token).ConfigureAwait(false) switch
+        {
+            true => JsonMcpTool.Result(new McpOperationResult("ok")),
+            false => JsonMcpTool.Error("open_failed", "The launcher could not open the top-up center in the browser."),
+            null => JsonMcpTool.Error("unavailable", "The current game home page has no official top-up center link."),
+        };
+    }
+
+    private async ValueTask<CallToolResult> OpenVersionInfoAsync(
+        IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)
+    {
+        if (arguments is { Count: > 0 })
+            return JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.");
+        if (GuiMcpOperations.GetWindow()?.DataContext is not MainViewModel shell)
+            return JsonMcpTool.Error("unavailable", "The launcher window is unavailable.");
+        if (navigation.CurrentPage != AppPage.GameHome || shell.CurrentPage != AppPage.GameHome)
+            return JsonMcpTool.Error("unavailable", "Version info is only available on the game home page.");
+        if (shell.IsImmersion)
+            return JsonMcpTool.Error("unavailable", "Version info is hidden while immersion mode is active.");
+        return await home.TryOpenHotspotAsync(token).ConfigureAwait(false) switch
+        {
+            true => JsonMcpTool.Result(new McpOperationResult("ok")),
+            false => JsonMcpTool.Error("open_failed", "The launcher could not open the version info page in the browser."),
+            null => JsonMcpTool.Error("unavailable", "No version info link is available on the current game home page."),
+        };
+    }
+
+    private async Task<McpOperationResult> LocateAnnouncementAsync(AnnouncementLocation location, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (GuiMcpOperations.GetWindow() is not { DataContext: MainViewModel shell } window)
+            return new("unavailable", "The launcher window is unavailable.");
+        if (dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation)
+            return new("busy", "Close the current launcher dialog before locating an announcement.");
+        if (selection.CurrentGame is not { Show404Page: not true, AppCode.Length: > 0 })
+            return new("unavailable", "The notice panel is unavailable for the current game.");
+
+        var request = ++_noticeLocationRequest;
+        if (navigation.CurrentPage == AppPage.AllGames)
+            navigation.NavigateTo(AppPage.GameHome);
+
+        // 等全部游戏页的退场，以及主页恢复本次沉浸状态的通知完成，再定位。
+        for (var frame = 0; frame < 25 &&
+            (navigation.CurrentPage == AppPage.AllGames || shell.CurrentPage == AppPage.AllGames); frame++)
+            await Task.Delay(16, token).ConfigureAwait(true);
+
+        token.ThrowIfCancellationRequested();
+        if (request != _noticeLocationRequest)
+            return new("unavailable", "A newer announcement location request took precedence.");
+        if (ReadCurrentContent() != location.Update)
+            return new("not_found", "Notice item is unavailable in the current game, publisher or language. Run list_announcements again.");
+        if (navigation.CurrentPage != AppPage.GameHome || shell.CurrentPage != AppPage.GameHome)
+            return new("unavailable", "The game home page is unavailable.");
+        if (dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation)
+            return new("busy", "Close the current launcher dialog before locating an announcement.");
+        if (!notices.TryLocate(location.Update, location.TabIndex, location.ItemIndex))
+            return new("unavailable", "The selected notice item is not displayed in the notice panel.");
+
+        shell.SetImmersion(false);
+        if (!window.IsVisible || window.WindowState == WindowState.Minimized)
+            window.ShowAndActivate();
+        return new("ok");
     }
 
     private LauncherViewPayload ReadLauncherView()
