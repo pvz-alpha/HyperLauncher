@@ -5,10 +5,10 @@ using Avalonia.Threading;
 using HyperLauncher.Services.Content;
 using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Shell;
-using HyperLauncher.Mcp;
 using HyperLauncher.ViewModels.Home;
 using HyperLauncher.ViewModels.Shell;
 using HyperSDK.Abstractions;
+using HyperSDK.Mcp;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 

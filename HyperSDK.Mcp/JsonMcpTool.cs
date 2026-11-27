@@ -4,7 +4,7 @@ using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public delegate ValueTask<CallToolResult> McpToolDispatch(
     Func<ValueTask<CallToolResult>> invoke, CancellationToken cancellationToken);

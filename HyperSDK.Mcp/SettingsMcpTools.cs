@@ -6,7 +6,7 @@ using HyperSDK.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public sealed class SettingsMcpTools(
     ISettingsService settings, ILocalizationService localization, IGameCatalogService catalog, IGameSelectionService selection)

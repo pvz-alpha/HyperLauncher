@@ -6,7 +6,7 @@ using HyperSDK.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public sealed class AccountMcpTools(
     BootstrapContext bootstrap,

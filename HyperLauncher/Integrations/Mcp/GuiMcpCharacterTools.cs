@@ -1,5 +1,4 @@
 using System.Text.Json;
-using HyperLauncher.Mcp;
 using HyperLauncher.Services.Accounts;
 using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Shell;
@@ -7,6 +6,7 @@ using HyperLauncher.ViewModels.Home;
 using HyperLauncher.ViewModels.Shell;
 using HyperSDK.Abstractions;
 using HyperSDK.Games;
+using HyperSDK.Mcp;
 using HyperSDK.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;

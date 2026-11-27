@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 // 所有 MCP 工具输出均通过源生成上下文以 snake_case 序列化，避免触发反射与裁剪警告。
 [JsonSourceGenerationOptions(

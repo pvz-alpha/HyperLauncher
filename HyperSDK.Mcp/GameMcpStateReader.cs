@@ -4,7 +4,7 @@ using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Selection;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public sealed class GameMcpStateReader(
     IGameCatalogService catalog,

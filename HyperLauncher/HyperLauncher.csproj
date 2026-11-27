@@ -50,7 +50,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\HyperLauncher.Mcp\HyperLauncher.Mcp.csproj" />
+    <ProjectReference Include="..\HyperSDK.Mcp\HyperSDK.Mcp.csproj" />
     <ProjectReference Include="..\HyperSDK\HyperSDK.csproj" />
   </ItemGroup>
 

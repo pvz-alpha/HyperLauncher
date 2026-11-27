@@ -1,7 +1,7 @@
-using HyperLauncher.Mcp;
 using HyperLauncher.Services.Accounts;
 using HyperLauncher.Services.Dialogs;
 using HyperSDK.Abstractions;
+using HyperSDK.Mcp;
 using HyperSDK.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;

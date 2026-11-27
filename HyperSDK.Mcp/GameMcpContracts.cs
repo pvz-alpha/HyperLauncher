@@ -1,4 +1,4 @@
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public interface IGameMcpOperations
 {

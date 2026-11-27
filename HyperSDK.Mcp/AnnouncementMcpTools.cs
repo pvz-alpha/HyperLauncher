@@ -7,7 +7,7 @@ using HyperSDK.Abstractions;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 /// <summary>经 ID 校验后的公告定位目标，使用原始页签和条目索引避免同名或过滤行错位。</summary>
 public readonly record struct AnnouncementLocation(ContentUpdate Update, int TabIndex, int ItemIndex);

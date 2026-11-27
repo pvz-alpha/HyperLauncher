@@ -1,6 +1,6 @@
 using HyperSDK.Models;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 internal static class McpPublisher
 {

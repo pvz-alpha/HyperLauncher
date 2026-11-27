@@ -4,7 +4,7 @@ using HyperSDK.Orchestration;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace HyperLauncher.Mcp;
+namespace HyperSDK.Mcp;
 
 public static class GameMcpTools
 {

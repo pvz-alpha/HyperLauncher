@@ -1,5 +1,4 @@
 using HyperLauncher.Integrations.Mcp;
-using HyperLauncher.Mcp;
 using HyperLauncher.Services.Accounts;
 using HyperLauncher.Services.Content;
 using HyperLauncher.Services.Dialogs;
@@ -15,6 +14,7 @@ using HyperSDK.Content;
 using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Localization;
+using HyperSDK.Mcp;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Platform;

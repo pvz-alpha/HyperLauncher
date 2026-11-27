@@ -192,7 +192,7 @@ Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问�
   `remove_injection_dll_ids`（`injection_dlls` 中的 ID）配置或移除 DLL 注入条目。使用 `open_game_settings` 的 `page: "development"`
   可直接进入 DLL 注入页。
 
-共享工具库 `HyperLauncher.Mcp` 复用 HyperSDK，可由其他应用注册游戏状态与暂停下载、账号与角色查询、公告和通用设置工具。
+共享工具库 `HyperSDK.Mcp` 复用 HyperSDK，可由其他应用注册游戏状态与暂停下载、账号与角色查询、公告和通用设置工具。
 GUI 在同一组服务实例上处理工具请求，下载、账号和设置的变更沿用现有通知更新窗口。登录、看板和设置窗口的打开、
 安装与卸载确认、公告跳转及 HTTP 监听由 GUI 宿主接入。CLI 当前仍使用原命令行入口。
 
@@ -200,7 +200,7 @@ GUI 在同一组服务实例上处理工具请求，下载、账号和设置的�
 
 - `HyperLauncher` 使用 Avalonia 和 ReactiveUI 实现 MVVM。视图、控件和 ViewModel 各自按功能分组，GUI 的 MCP 宿主和工具放在 `Integrations/Mcp`。
 - `HyperSDK` 提供游戏、账号、设置等共享模型以及对应业务服务。GUI、CLI 和其他调用方可以直接使用这些模型，页面专用状态随相关 ViewModel 定义。
-- `HyperLauncher.Mcp` 提供跨应用复用的协议类型、游戏、账号、公告与通用设置工具。`HyperLauncher.Cli` 提供独立命令行入口。
+- `HyperSDK.Mcp` 提供跨应用复用的协议类型、游戏、账号、公告与通用设置工具。`HyperLauncher.Cli` 提供独立命令行入口。
 - `HyperSDK.Tests` 存放回归测试及其专用的测试替身。
 
 ## 技术栈
