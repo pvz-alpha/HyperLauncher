@@ -143,7 +143,7 @@ public static class AppHost
             return host;
         });
 
-        services.AddSingleton<IGameContentResolver>(sp => new LiveGameContentResolver(
+        services.AddSingleton(sp => new LiveGameContentResolver(
             sp.GetRequiredService<HttpClient>(),
             sp.GetRequiredService<IGameCatalogService>(),
             sp.GetRequiredService<IGameRegistry>(),
@@ -151,6 +151,7 @@ public static class AppHost
             sp.GetRequiredService<BootstrapContext>(),
             sp.GetRequiredService<ITelemetry>(),
             sp.GetRequiredService<ISettingsService>()));
+        services.AddSingleton<IGameContentResolver>(sp => sp.GetRequiredService<LiveGameContentResolver>());
 
         services.AddSingleton<IGameCatalogSource>(sp => new OfficialGameCatalogSource(
             sp.GetRequiredService<LauncherApiClient>(), bootstrap, sp.GetRequiredService<IGameRegistry>(),
@@ -188,6 +189,7 @@ public static class AppHost
         services.AddSingleton<LauncherShortcutService>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<GameMcpStateReader>();
+        services.AddSingleton<GameMcpToolset>();
         services.AddSingleton<GuiMcpOperations>();
         services.AddSingleton<GuiMcpPresentationTools>();
         services.AddSingleton(sp => new AccountMcpTools(bootstrap, sp.GetRequiredService<ISettingsService>(),

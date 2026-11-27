@@ -9,26 +9,30 @@ namespace HyperSDK.Mcp;
 public static class GameMcpTools
 {
     private static readonly JsonElement GameInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"app_code":{"type":"string","description":"Game ID from list_games.","minLength":1,"maxLength":64}},"required":["app_code"],"additionalProperties":false}
+        {"type":"object","properties":{"app_code":{"type":"string","description":"Canonical game app_code from list_games.","minLength":1,"maxLength":64}},"required":["app_code"],"additionalProperties":false}
+        """);
+
+    private static readonly JsonElement StatusInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"app_code":{"type":"string","description":"Canonical game app_code from list_games.","minLength":1,"maxLength":64},"refresh":{"type":"boolean","description":"Set true to refresh remote update and pre-download availability before reading state. Defaults to false (local state only)."}},"required":["app_code"],"additionalProperties":false}
         """);
 
     private static readonly JsonElement InstallInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"app_code":{"type":"string","description":"Game ID from list_games.","minLength":1,"maxLength":64},"install_path":{"type":["string","null"],"description":"Suggested directory for install_game, or the exact active installation path to guard other operations.","minLength":1,"maxLength":512}},"required":["app_code"],"additionalProperties":false}
+        {"type":"object","properties":{"app_code":{"type":"string","description":"Canonical game app_code from list_games.","minLength":1,"maxLength":64},"install_path":{"type":["string","null"],"description":"Suggested directory for install_game, or the exact active installation path from list_games to guard other operations.","minLength":1,"maxLength":512}},"required":["app_code"],"additionalProperties":false}
         """);
 
     private static readonly JsonElement OrderInput = JsonMcpTool.ParseSchema("""
         {"type":"object","properties":{"app_codes":{"type":"array","description":"Every canonical app_code from list_games, listed once in the desired display order.","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}}},"required":["app_codes"],"additionalProperties":false}
         """);
 
-    private static readonly ToolAnnotations ReadOnly = new() { ReadOnlyHint = true, OpenWorldHint = false };
-    private static readonly ToolAnnotations ReadRemote = new() { ReadOnlyHint = true, OpenWorldHint = true };
+    private static readonly ToolAnnotations ReadOnly = new() { ReadOnlyHint = true, IdempotentHint = true, OpenWorldHint = false };
+    private static readonly ToolAnnotations ReadRemote = new() { ReadOnlyHint = true, IdempotentHint = true, OpenWorldHint = true };
 
     public static IReadOnlyList<McpServerTool> Create(IGameMcpOperations operations) =>
     [
         new JsonMcpTool(new Tool
         {
             Name = "list_games",
-            Description = "List supported games in display order and their local installations for the active publisher.",
+            Description = "List supported games in display order for the active publisher, including each game's canonical app_code, product_name (such as 'Arknights', 'Endfield', 'POPUCOM'), localized display name, selection flag, and local installations. Call this first to discover app_code values required by other game tools.",
             InputSchema = JsonMcpTool.EmptyInput,
             Annotations = ReadOnly,
         }, async (arguments, token) =>
@@ -38,17 +42,29 @@ public static class GameMcpTools
             var games = await operations.ListGamesAsync(token).ConfigureAwait(false);
             return JsonMcpTool.Result(new McpGameListPayload(games), GameMcpInternalJsonContext.Default.McpGameListPayload);
         }),
-        CreateStatusTool("get_game_status",
-            "Read the game's current state, progress and most recent launcher request.", refresh: false, operations),
-        CreateStatusTool("check_game_update",
-            "Check whether the active installation has an update and return its current status.", refresh: true, operations),
+        CreateStatusTool(operations),
         CreateActionTool("install_game",
-            "Request a new installation. HyperLauncher may ask the user to confirm the installation directory and space.", McpGameAction.Install, operations),
+            "Request a new installation for app_code from list_games (optional install_path suggests the target directory). HyperLauncher may prompt the user to confirm the directory and disk space. Use get_game_status to track main_progress and last_request.", McpGameAction.Install, operations),
         CreateActionTool("update_game",
-            "Request an update of the active installation. HyperLauncher may ask the user to confirm.", McpGameAction.Update, operations),
+            "Request the released update for app_code's active installation (optional install_path guards the expected path). Reuses compatible cached pre-download volumes and downloads missing or damaged volumes; HyperLauncher may ask the user to confirm. Use get_game_status to track progress.", McpGameAction.Update, operations),
         CreateActionTool("launch_game",
-            "Start the active registered installation with standard game launch options.", McpGameAction.Launch, operations),
+            "Start the active registered installation for app_code (optional install_path guards the expected path). A playable game can still be launched while its pre-download is in progress. Use get_game_status to check last_request.", McpGameAction.Launch, operations),
     ];
+
+    public static McpServerTool CreatePreDownloadTool(IGameMcpOperations operations) =>
+        CreateActionTool("pre_download_game",
+            "Start or resume the offered pre-download for app_code's active installation and keep encrypted patch volumes cached (optional install_path guards the expected path). Use pause_game_pre_download to pause, get_game_status to track pre_download_progress, and update_game after release to apply compatible cached volumes.",
+            McpGameAction.PreDownload, operations);
+
+    public static McpServerTool CreateResumeTool(IGameMcpOperations operations) =>
+        ForGame("resume_game_download",
+            "Resume a paused or interrupted main game download (install or update) for app_code. Use get_game_status to track main_progress, or pre_download_game to resume a pre-download.",
+            new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = false, IdempotentHint = false, OpenWorldHint = true },
+            async (appCode, _, token) =>
+            {
+                var result = await operations.StartAsync(appCode, McpGameAction.ResumeDownload, null, token).ConfigureAwait(false);
+                return JsonMcpTool.Result(result);
+            });
 
     public static McpServerTool CreateOrderTool(
         IGameCatalogService catalog,
@@ -61,7 +77,7 @@ public static class GameMcpTools
         return new JsonMcpTool(new Tool
         {
             Name = "set_game_order",
-            Description = "Set the saved display order for all games in the active catalogue. Provide every canonical app_code from list_games once in the desired order.",
+            Description = "Set the saved display order for all games in the active catalogue. Provide app_codes containing every canonical app_code from list_games exactly once in the desired order.",
             InputSchema = OrderInput,
             Annotations = new ToolAnnotations
             {
@@ -99,15 +115,26 @@ public static class GameMcpTools
     }
 
     public static McpServerTool CreatePauseTool(IGameCatalogService catalog, GameActionService actions) =>
-        ForGame("pause_game_download", "Pause the active or queued main download for this game.",
-            new ToolAnnotations { ReadOnlyHint = false }, async (appCode, _, token) =>
+        CreatePauseTool("pause_game_download",
+            "Pause an active or queued main game download (install or update) for app_code. Use resume_game_download to resume, or pause_game_pre_download to pause a pre-download.",
+            catalog, actions.PauseGameAsync, "Only queued or actively downloading main tasks can be paused.");
+
+    public static McpServerTool CreatePausePreDownloadTool(IGameCatalogService catalog, PreDownloadService preDownload) =>
+        CreatePauseTool("pause_game_pre_download",
+            "Pause an active or queued pre-download for app_code and retain its downloaded data. Use pre_download_game to resume it.",
+            catalog, preDownload.PauseGameAsync, "Only queued or actively downloading pre-download tasks can be paused.");
+
+    private static McpServerTool CreatePauseTool(string name, string description, IGameCatalogService catalog,
+        Func<string, CancellationToken, Task<bool>> pause, string invalidState) =>
+        ForGame(name, description, new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = false, IdempotentHint = true, OpenWorldHint = false },
+            async (appCode, _, token) =>
             {
                 if (catalog.Find(appCode) is not { } game)
                     return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.");
 
-                return await actions.PauseGameAsync(game.AppCode, token).ConfigureAwait(false)
+                return await pause(game.AppCode, token).ConfigureAwait(false)
                     ? JsonMcpTool.Result(new McpOperationResult("paused"))
-                    : JsonMcpTool.Error("invalid_state", "Only queued or actively downloading main tasks can be paused.");
+                    : JsonMcpTool.Error("invalid_state", invalidState);
             });
 
     public static bool SameInstallPath(string? left, string? right) =>
@@ -149,12 +176,38 @@ public static class GameMcpTools
             return invoke(appCode, installPath, token);
         }, dispatch);
 
-    private static McpServerTool CreateStatusTool(
-        string name, string description, bool refresh, IGameMcpOperations operations) =>
-        ForGame(name, description, refresh ? ReadRemote : ReadOnly, async (appCode, _, token) =>
+    private static McpServerTool CreateStatusTool(IGameMcpOperations operations) =>
+        new JsonMcpTool(new Tool
         {
+            Name = "get_game_status",
+            Description = "Read a game's installation, running, update, and download state, including separate main_progress, pre_download_progress, and last_request. Set refresh=true to check remote update and pre-download availability first. Use this after submitting an async game operation to track progress, and use get_game_versions for exact version numbers, download links, or archive extraction passwords.",
+            InputSchema = StatusInput,
+            Annotations = ReadRemote,
+        }, async (arguments, token) =>
+        {
+            if (arguments is not { Count: 1 or 2 } || !arguments.TryGetValue("app_code", out var code) ||
+                ReadString(code, 64) is not { } appCode)
+            {
+                return JsonMcpTool.Error("invalid_arguments",
+                    "Provide an app_code from list_games and an optional boolean refresh.");
+            }
+
+            var refresh = false;
+            if (arguments.Count == 2)
+            {
+                if (!arguments.TryGetValue("refresh", out var refreshValue) ||
+                    refreshValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return JsonMcpTool.Error("invalid_arguments",
+                        "Provide only app_code and an optional boolean refresh.");
+                }
+
+                refresh = refreshValue.GetBoolean();
+            }
+
             var state = await operations.GetGameStateAsync(appCode, refresh, token).ConfigureAwait(false);
-            return state is null ? JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.")
+            return state is null
+                ? JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.")
                 : JsonMcpTool.Result(state, McpToolJsonContext.Default.McpGameState);
         });
 
@@ -164,6 +217,8 @@ public static class GameMcpTools
         {
             ReadOnlyHint = false,
             DestructiveHint = action == McpGameAction.Update,
+            IdempotentHint = false,
+            OpenWorldHint = action != McpGameAction.Launch,
         }, async (appCode, installPath, token) =>
         {
             var result = await operations.StartAsync(appCode, action, installPath, token).ConfigureAwait(false);
@@ -173,5 +228,4 @@ public static class GameMcpTools
     internal static string? ReadString(JsonElement value, int maxLength) =>
         value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text &&
         text.Length <= maxLength && !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) ? text : null;
-
 }

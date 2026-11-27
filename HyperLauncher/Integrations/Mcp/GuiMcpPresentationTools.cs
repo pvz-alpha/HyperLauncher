@@ -14,27 +14,26 @@ using ModelContextProtocol.Server;
 
 namespace HyperLauncher.Integrations.Mcp;
 
+/// <summary>注册 GUI 窗口展示、导航、当前主页跳转与公告定位相关 MCP 工具。</summary>
 internal sealed class GuiMcpPresentationTools(
     ISettingsService settings,
+    IGameCatalogService catalog,
     IGameSelectionService selection,
     IContentService content,
     ILocalizationService localization,
     INavigationService navigation,
     IDialogService dialogs,
     ContentLinkService links,
+    GuiMcpOperations operations,
     GameHomeViewModel home,
     NoticePanelViewModel notices)
 {
-    private static readonly JsonElement WallpaperInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"mode":{"type":"string","enum":["static","dynamic"]}},"required":["mode"],"additionalProperties":false}
-        """);
-
     private static readonly JsonElement NavigationInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"page":{"type":"string","enum":["game_home","all_games"]}},"required":["page"],"additionalProperties":false}
+        {"type":"object","properties":{"page":{"type":"string","enum":["game_home","all_games"],"description":"Target launcher page: 'game_home' or 'all_games'."}},"required":["page"],"additionalProperties":false}
         """);
 
     private static readonly JsonElement ImmersionInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"],"additionalProperties":false}
+        {"type":"object","properties":{"enabled":{"type":"boolean","description":"Set true to enter immersion mode or false to exit it for this visit."}},"required":["enabled"],"additionalProperties":false}
         """);
 
     private int _noticeLocationRequest;
@@ -44,22 +43,30 @@ internal sealed class GuiMcpPresentationTools(
         new JsonMcpTool(new Tool
         {
             Name = "get_launcher_view",
-            Description = "Get the active page and game, wallpaper state, and whether immersion mode and the character dashboard are active.",
+            Description = "Get the current HyperLauncher window state: active page ('game_home', 'all_games', or 'not_available'), selected game app_code, wallpaper mode, whether dynamic wallpaper is available for the selected game, and whether immersion mode or the character dashboard panel is currently open.",
             InputSchema = JsonMcpTool.EmptyInput,
-            Annotations = new ToolAnnotations { ReadOnlyHint = true, OpenWorldHint = false },
+            Annotations = new ToolAnnotations { ReadOnlyHint = true, IdempotentHint = true, OpenWorldHint = false },
         }, (arguments, _) => ValueTask.FromResult(arguments is { Count: > 0 }
             ? JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.")
             : JsonMcpTool.Result(ReadLauncherView(), GuiMcpJsonContext.Default.LauncherViewPayload)), GuiMcpDispatch.InvokeAsync),
-        CreateTool("set_wallpaper_mode", "Set the launcher's wallpaper preference to static or dynamic.", WallpaperInput,
-            SetWallpaperAsync),
-        CreateTool("navigate_launcher", "Show the game home page or the all-games catalogue.", NavigationInput,
+        GameMcpTools.ForGame("select_game",
+            "Select a game by app_code from list_games and show its home page in HyperLauncher. Call this before tools that operate on the currently displayed game home page (such as open_top_up_center, open_version_info, set_immersion_mode, or set_character_panel_visibility).",
+            new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = false, IdempotentHint = true, OpenWorldHint = false },
+            (appCode, _, token) => SelectGameAsync(appCode, token),
+            dispatch: GuiMcpDispatch.InvokeAsync),
+        CreateTool("navigate_launcher",
+            "Switch the HyperLauncher window between the currently selected game's home page ('game_home') and the all-games catalogue ('all_games') without changing which game is selected.",
+            NavigationInput,
             NavigateAsync),
-        CreateTool("set_immersion_mode", "Enter or exit immersion mode on the current game home page for this visit.",
-            ImmersionInput, (arguments, _) => ValueTask.FromResult(SetImmersion(arguments)), GuiMcpDispatch.InvokeAsync),
+        CreateTool("set_immersion_mode",
+            "Temporarily enter or exit immersion mode on the currently displayed game home page for this visit (resets to the saved preference when switching games or pages). To change the persistent preference, use set_launcher_settings.",
+            ImmersionInput,
+            (arguments, _) => ValueTask.FromResult(SetImmersion(arguments)),
+            GuiMcpDispatch.InvokeAsync),
         new JsonMcpTool(new Tool
         {
             Name = "open_top_up_center",
-            Description = "Open the official top-up center for the current game home page in the browser. This only opens the page.",
+            Description = "Open the official top-up center for the currently displayed game home page in the user's browser, reusing launcher sign-in handoff when available. This only opens the page and never returns URLs or tokens. Call select_game first if targeting another game.",
             InputSchema = JsonMcpTool.EmptyInput,
             Annotations = new ToolAnnotations
             {
@@ -72,7 +79,7 @@ internal sealed class GuiMcpPresentationTools(
         new JsonMcpTool(new Tool
         {
             Name = "open_version_info",
-            Description = "Open the version information link below the version logo on the current game home page in the browser.",
+            Description = "Open the version information link below the version logo on the currently displayed game home page in the user's browser, using the active static or dynamic wallpaper layer. Unavailable while immersion mode is active. Call select_game first if targeting another game.",
             InputSchema = JsonMcpTool.EmptyInput,
             Annotations = new ToolAnnotations
             {
@@ -82,7 +89,7 @@ internal sealed class GuiMcpPresentationTools(
                 OpenWorldHint = true,
             },
         }, OpenVersionInfoAsync, GuiMcpDispatch.InvokeAsync),
-        .. AnnouncementMcpTools.Create(_ => ValueTask.FromResult(ReadCurrentContent()),
+        .. AnnouncementMcpTools.Create(catalog, selection, settings, localization, content,
             links.TryOpenAsync, GuiMcpDispatch.InvokeAsync, LocateAnnouncementAsync),
     ];
 
@@ -103,22 +110,16 @@ internal sealed class GuiMcpPresentationTools(
             },
         }, handler, dispatch);
 
-    private async ValueTask<CallToolResult> SetWallpaperAsync(
-        IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)
+    private async ValueTask<CallToolResult> SelectGameAsync(string appCode, CancellationToken token)
     {
-        var mode = GetString(arguments, "mode");
-        if (mode is not ("dynamic" or "static"))
-            return JsonMcpTool.Error("invalid_arguments", "Provide mode as 'static' or 'dynamic'.");
+        if (catalog.Find(appCode) is not { } game)
+            return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.");
+        if (operations.IsSubmissionBlocked)
+            return JsonMcpTool.Error("busy", "The launcher is processing another action or has a dialog open.");
 
-        var dynamicWallpaper = mode == "dynamic";
-        // 沿用设置通知，主页使用原有动画并保留没有视频的游戏的静态背景。
-        var update = await OnUiAsync(() =>
-            settings.Launcher.DynamicWallpaper == dynamicWallpaper ? Task.CompletedTask :
-            settings.UpdateLauncherAsync(value => value with { DynamicWallpaper = dynamicWallpaper }, token), token)
-            .ConfigureAwait(false);
-        await update.ConfigureAwait(false);
-        var view = await OnUiAsync(ReadLauncherView, token).ConfigureAwait(false);
-        return JsonMcpTool.Result(view, GuiMcpJsonContext.Default.LauncherViewPayload);
+        await selection.SelectAsync(game.AppCode, token);
+        navigation.NavigateTo(AppPage.GameHome);
+        return JsonMcpTool.Result(new McpOperationResult("ok"));
     }
 
     private async ValueTask<CallToolResult> NavigateAsync(
@@ -208,7 +209,7 @@ internal sealed class GuiMcpPresentationTools(
         token.ThrowIfCancellationRequested();
         if (request != _noticeLocationRequest)
             return new("unavailable", "A newer announcement location request took precedence.");
-        if (ReadCurrentContent() != location.Update)
+        if (McpContentSnapshot.ReadCurrent(selection, settings, localization, content) != location.Update)
             return new("not_found", "Notice item is unavailable in the current game, publisher or language. Run list_announcements again.");
         if (navigation.CurrentPage != AppPage.GameHome || shell.CurrentPage != AppPage.GameHome)
             return new("unavailable", "The game home page is unavailable.");
@@ -225,7 +226,7 @@ internal sealed class GuiMcpPresentationTools(
 
     private LauncherViewPayload ReadLauncherView()
     {
-        var update = ReadCurrentContent();
+        var update = McpContentSnapshot.ReadCurrent(selection, settings, localization, content);
         var page = navigation.CurrentPage;
         var shell = GuiMcpOperations.GetWindow()?.DataContext as MainViewModel;
         var isHome = page == AppPage.GameHome && shell?.CurrentPage == AppPage.GameHome;
@@ -233,18 +234,6 @@ internal sealed class GuiMcpPresentationTools(
             settings.Launcher.DynamicWallpaper ? "dynamic" : "static",
             update.Content?.Images.BackgroundVideo is not null,
             isHome && shell?.IsImmersion == true, isHome && home.IsDashboardPanelVisible);
-    }
-
-    private ContentUpdate ReadCurrentContent()
-    {
-        var selected = selection.CurrentGame?.AppCode ?? string.Empty;
-        var publisher = settings.Launcher.Publisher;
-        var language = localization.Language;
-        var update = content.CurrentUpdate;
-        return update.AppCode == selected && update.Publisher == publisher &&
-               string.Equals(update.Language, language, StringComparison.OrdinalIgnoreCase)
-            ? update
-            : new(selected, language, null, publisher);
     }
 
     private static string? GetString(IReadOnlyDictionary<string, JsonElement>? arguments, string name) =>

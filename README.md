@@ -165,16 +165,24 @@ Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问�
 修改连接配置后，客户端需要使用重新复制的配置。缩进托盘时服务继续运行，关闭开关或退出进程会停止监听。
 「查看工具」可在服务关闭时打开，显示 GUI 宿主注册的全部工具和当前界面语言的说明。MCP 客户端继续接收原有协议说明。
 
-公共工具可列出游戏及渠道安装、读取状态、检查更新、请求安装或更新、启动游戏。GUI 还支持选择游戏、暂停及继续主下载、
-查看和切换页面、切换静态或动态壁纸，以及打开当前游戏的公告、新闻、资讯和版本资讯。`uninstall_game` 沿用游戏设置的卸载确认，
-只处理当前活动安装。安装、更新和卸载的最近请求结果可从 `get_game_status` 的 `last_request` 查询，下载和安装进度见
-`main_progress`。更新、启动和卸载可通过 `install_path` 核对 `list_games` 返回的活动安装路径。
-`list_games` 按启动器当前顺序返回游戏。调用 `set_game_order` 时，把列表中每个游戏的 `app_code` 按所需顺序放入 `app_codes`。
-保存后，左侧栏与全部游戏页同步更新。
+公共工具可列出游戏及渠道安装（含 `product_name` 与规范 `app_code`）、读取及按需刷新状态、查询版本与单文件清单、请求安装/更新/校验/卸载或启动游戏，以及暂停、继续主下载和预下载。`get_game_status` 支持可选 `refresh: true` 刷新远端更新与预下载可用性。GUI 还支持选择游戏、查看和切换页面、切换本次主页沉浸态，以及打开当前游戏的公告、新闻、资讯、充值中心和版本资讯。`uninstall_game` 沿用游戏设置的卸载确认，只处理当前活动安装。安装、更新、校验和卸载的最近请求结果可从 `get_game_status` 的 `last_request` 查询，下载和安装进度见 `main_progress`。更新、启动、校验和卸载可通过 `install_path` 核对 `list_games` 返回的活动安装路径。`list_games` 按启动器当前顺序返回游戏。调用 `set_game_order` 时，把列表中每个游戏的 `app_code` 按所需顺序放入 `app_codes`。保存后，左侧栏与全部游戏页同步更新。
 
 - `open_top_up_center` 无需参数，在浏览器中打开当前游戏主页顶栏对应的充值中心。
-- `list_announcements` 返回公告、新闻和资讯各页签的条目，包含分类 `tab` 和条目 ID。`open_announcement` 接收所选条目的 `id`。
-  `action: "locate"` 在启动器中切到对应页签，滚动并高亮该条目。`action: "open"` 或省略 `action` 时直接在浏览器中打开。
+- `get_game_versions` 按 `app_code` 查询当前发行方和活动安装（或未安装时的当前发行方）的版本信息，包括已安装、最新正式、可更新和预下载版本。
+  完整安装、正式更新和预下载分别返回官方提供的 ZIP、分卷和逐文件下载前缀。单包和分卷是服务端提供的归档信息，签名链接过期后可重新查询。
+  正式更新的 `cd_key` 仅在服务端发布时返回，用于解密对应归档。预下载阶段通常没有此密码。
+- `search_game_files` 接收 `app_code`、`query` 和可选 `limit`，在已解密的当前正式版本 `game_files` 清单中按文件名、路径后缀或路径片段检索文件，返回排序后的精确相对路径、大小、MD5 和下一步提示；未安装游戏也可查询。
+- `get_game_file_download` 接收 `app_code` 和 `file_path`（支持精确相对路径，或在未知目录时直接传文件名/路径后缀，例如 `GameAssembly.dll`），从当前正式版本的 `game_files` 返回该文件的官方直链、大小和 MD5。同名不唯一时返回 `ambiguous_file` 与候选相对路径，未找到时返回 `file_not_found`、相近建议和下一步引导。
+- `verify_game_integrity` 使用 `app_code` 校验活动安装，可选 `install_path` 用于核对目标。确认后，启动器会校验文件并修复缺失或损坏的文件。
+  提交结果和校验进度见 `get_game_status` 的 `last_request` 与 `main_progress`。
+- `create_game_desktop_shortcut` 使用游戏显示名和图标创建快捷方式，打开启动器中的对应游戏主页。传入 `app_code` 即可。
+- `get_game_home_content` 查询当前游戏的主页内容，也可用 `app_code` 查询同一发行方的其他游戏。结果包含静态壁纸图、动态壁纸视频、公告轮播图、媒体栏二维码和子链接，以及公告页签、问卷和充值链接。
+  `version_hotspots` 分别返回静态和动态壁纸的版本标志、按钮、悬停图和跳转地址。官方未下发的热点层会省略。公告文章和定位 ID 通过 `list_announcements` 查询。
+- `pre_download_game` 可开始或继续当前安装的预下载，支持用 `install_path` 核对活动安装，进度见 `get_game_status` 的 `pre_download_progress`。
+  `pause_game_pre_download` 按 `app_code` 暂停正在进行或排队的预下载，保留暂存数据。游戏可启动时，预下载期间可继续使用 `launch_game`。
+  正式更新发布后调用 `update_game`，启动器会校验并应用匹配的缓存分卷，缺失或损坏的卷使用正式更新链接下载。
+- `list_announcements` 返回当前或指定游戏（可选 `app_code`）公告、新闻和资讯各页签的条目，包含分类 `tab` 和条目 ID。`open_announcement` 接收所选条目的 `id` 及可选 `app_code`。
+  `action: "locate"` 在启动器中切到对应页签，滚动并高亮当前选中游戏的条目。`action: "open"` 或省略 `action` 时直接在浏览器中打开。
 - `open_version_info` 无需参数，打开当前游戏主页版本标志下的版本资讯链接，使用当前静态或动态壁纸对应的入口。
 - `sign_in` 打开当前发行方的登录窗口，由用户在窗口中完成验证。`get_account_status` 返回登录状态及可用的账号 ID、昵称，
   `sign_out` 退出当前发行方。
@@ -182,19 +190,19 @@ Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问�
 - `get_game_roles` 按 `app_code` 查询当前发行方的游戏角色，返回 UID、角色 ID、昵称和服务器。
   `get_game_dashboard` 按 `app_code` 查询默认或已绑定角色的等级、理智和任务进度等看板数据。
   国际服查询看板数据前须在启动器内绑定角色。
-- `set_immersion_mode` 用 `enabled: true` 或 `enabled: false` 进入或退出当前主页的沉浸模式。切换游戏或页面后恢复设置中的偏好。
-  `get_launcher_view` 返回主页当前的 `immersion_mode` 和 `dashboard_open`。
-- `get_launcher_settings` 和 `set_launcher_settings` 支持界面语言、发行方、下载并发与限速、关闭行为、沉浸模式、减少动效、
-  `audit_mode` 和 `dev_mode`。切换发行方要求审计模式开启，可随发行方一起提交。两边账号会话各自保留。
+- `set_immersion_mode` 用 `enabled: true` 或 `enabled: false` 进入或退出当前主页本次访问的沉浸模式。切换游戏或页面后恢复设置中的偏好。
+  `get_launcher_view` 返回主页当前的 `immersion_mode`、`wallpaper_mode`、`dynamic_wallpaper_available` 和 `dashboard_open`。
+- `get_launcher_settings` 和 `set_launcher_settings` 支持界面语言、发行方、下载并发与限速、关闭行为、沉浸模式、减少动效、动态壁纸（`dynamic_wallpaper`）、
+  `audit_mode` 和 GUI 的 `dev_mode`。切换发行方要求审计模式开启，可随发行方一起提交。两边账号会话各自保留。
 - `get_game_settings` 和 `set_game_settings` 支持修改启动参数，以及适用游戏的渲染模式和游戏异常排查模式。
-  双模式开启后，MCP 可以查看注入状态、注入方式与 DLL 名称，并通过 `set_game_settings` 的 `injection_enabled`、
+  GUI 宿主在 `audit_mode` 与 `dev_mode` 双模式开启后，MCP 可以查看注入状态、注入方式与 DLL 名称，并通过 `set_game_settings` 的 `injection_enabled`、
   `injection_method`（`remote_thread` / `thread_context`）、`add_injection_dll_paths`（本地绝对 `.dll` 路径）和
   `remove_injection_dll_ids`（`injection_dlls` 中的 ID）配置或移除 DLL 注入条目。使用 `open_game_settings` 的 `page: "development"`
   可直接进入 DLL 注入页。
 
-共享工具库 `HyperSDK.Mcp` 复用 HyperSDK，可由其他应用注册游戏状态与暂停下载、账号与角色查询、公告和通用设置工具。
-GUI 在同一组服务实例上处理工具请求，下载、账号和设置的变更沿用现有通知更新窗口。登录、看板和设置窗口的打开、
-安装与卸载确认、公告跳转及 HTTP 监听由 GUI 宿主接入。CLI 当前仍使用原命令行入口。
+共享工具库 `HyperSDK.Mcp` 通过 `GameMcpToolset`、`AnnouncementMcpTools`、`AccountMcpTools` 和 `SettingsMcpTools` 复用 HyperSDK，可由其他应用注册游戏状态、版本与清单文件检索/直链、维护操作、预下载与暂停/恢复、账号与角色查询、主页内容、公告和通用设置工具。
+GUI 在同一组服务实例上处理工具请求，下载、账号和设置的变更沿用现有通知更新窗口。窗口视图与导航、登录/看板/设置弹窗、开发模式与 DLL 注入门禁、
+安装与卸载确认、公告定位与浏览器跳转及 HTTP 监听由 GUI 宿主接入。CLI 当前仍使用原命令行入口。
 
 ## 项目结构
 

@@ -606,18 +606,9 @@ public sealed class PrimaryActionViewModel : ViewModelBase, IDisposable
             cleared ? ToastKind.Success : ToastKind.Warning);
     }
 
-    private async Task CreateShortcutAsync()
-    {
-        var appCode = CurrentAppCode;
-        if (appCode.Length == 0) return;
-
-        var created = await _shortcuts
-            .CreateAsync(appCode)
-            .ConfigureAwait(true);
-        _toasts.Show(
-            _localization[created ? "webdata.create_game_shortcut_successful" : "mainBtn.toast.shortcutFailed"],
-            created ? ToastKind.Success : ToastKind.Warning);
-    }
+    private Task CreateShortcutAsync() => CurrentAppCode is { Length: > 0 } appCode
+        ? _shortcuts.CreateWithFeedbackAsync(appCode)
+        : Task.CompletedTask;
 }
 
 public static class ActionPolicy

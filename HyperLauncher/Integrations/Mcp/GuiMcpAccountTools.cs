@@ -19,9 +19,9 @@ internal sealed class GuiMcpAccountTools(RegionalAccountService accounts, IDialo
         new JsonMcpTool(new Tool
         {
             Name = "sign_in",
-            Description = "Open the active publisher's sign-in dialog in HyperLauncher. The user completes sign-in in that window.",
+            Description = "Open the active publisher's sign-in dialog in HyperLauncher so the user can sign in interactively. Call get_account_status afterward to check whether sign-in completed.",
             InputSchema = JsonMcpTool.EmptyInput,
-            Annotations = new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = false, IdempotentHint = true },
+            Annotations = new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = false, IdempotentHint = true, OpenWorldHint = true },
         }, (arguments, _) => ValueTask.FromResult(arguments is { Count: > 0 }
             ? JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.")
             : SignIn()), GuiMcpDispatch.InvokeAsync),

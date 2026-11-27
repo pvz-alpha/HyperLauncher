@@ -82,19 +82,30 @@ public sealed class GamePrimaryActionFlow(
         }
     }
 
-    public async Task InvokePreDownloadAsync()
+    public async Task InvokePreDownloadAsync() => await InvokePreDownloadCoreAsync();
+
+    internal Task<bool> InvokeRequestedPreDownloadAsync(InstalledGame expected) => InvokePreDownloadCoreAsync(expected);
+
+    private async Task<bool> InvokePreDownloadCoreAsync(InstalledGame? expected = null)
     {
-        if (selection.CurrentGame is not { } game) return;
+        if (selection.CurrentGame is not { } game || !MatchesInstallation(game.AppCode)) return false;
 
         var state = preDownload.CurrentState;
         var publisher = settings.Launcher.Publisher;
-        if (state is PreDownloadState.DownloadGame or PreDownloadState.ContinueDownload or PreDownloadState.DownloadPaused
-                or PreDownloadState.DownloadExcept &&
-            !await protocol.ConfirmAsync(game.AppCode))
-            return;
-        if (selection.CurrentGame?.AppCode == game.AppCode && preDownload.CurrentState == state &&
-            settings.Launcher.Publisher == publisher)
-            await preDownload.InvokeAsync();
+        var startsDownload = PreDownloadStateMachine.ActionFor(state) is MainButtonAction.Install or MainButtonAction.Resume;
+        if (expected is not null && !startsDownload) return false;
+        if (startsDownload && !await protocol.ConfirmAsync(game.AppCode)) return false;
+        if (selection.CurrentGame?.AppCode != game.AppCode || preDownload.CurrentState != state ||
+            settings.Launcher.Publisher != publisher || !MatchesInstallation(game.AppCode)) return false;
+
+        if (expected is not null)
+            return !actions.IsBusyFor(game.AppCode) && await preDownload.StartForInstallationAsync(expected);
+
+        await preDownload.InvokeAsync();
+        return true;
+
+        bool MatchesInstallation(string appCode) => expected is null ||
+            (expected.AppCode == appCode && registry.Find(appCode) is { } current && current.HasSameIdentity(expected));
     }
 
     private async Task<bool> InstallAsync(Game game, LauncherRegion publisher, string? installRoot)

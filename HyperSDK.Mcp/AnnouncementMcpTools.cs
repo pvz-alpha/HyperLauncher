@@ -17,18 +17,31 @@ public static class AnnouncementMcpTools
 {
     private static readonly SearchValues<char> LowerHexDigits = SearchValues.Create("0123456789abcdef");
 
+    private static readonly JsonElement ListWithAppCodeInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"app_code":{"type":"string","description":"Canonical game app_code from list_games. Omit to use the currently selected game.","minLength":1,"maxLength":64}},"additionalProperties":false}
+        """);
+
     private static readonly JsonElement OpenAnnouncementInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"id":{"type":"string","description":"ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"}},"required":["id"],"additionalProperties":false}
+        {"type":"object","properties":{"id":{"type":"string","description":"Item ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"}},"required":["id"],"additionalProperties":false}
         """);
 
     private static readonly JsonElement OpenOrLocateAnnouncementInput = JsonMcpTool.ParseSchema("""
-        {"type":"object","properties":{"id":{"type":"string","description":"ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"},"action":{"type":"string","enum":["open","locate"],"description":"Use 'open' (default) to open the item in the browser, or 'locate' to switch to its tab, scroll to it, and highlight it in the launcher."}},"required":["id"],"additionalProperties":false}
+        {"type":"object","properties":{"id":{"type":"string","description":"Item ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"},"action":{"type":"string","enum":["open","locate"],"description":"Use 'open' (default) to open the item in the browser, or 'locate' to switch to its tab, scroll to it, and highlight it in the launcher."}},"required":["id"],"additionalProperties":false}
+        """);
+
+    private static readonly JsonElement OpenAnnouncementWithAppCodeInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"id":{"type":"string","description":"Item ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"},"app_code":{"type":"string","description":"Optional game app_code from list_games when opening an item listed for a non-selected game. Omit for the currently selected game.","minLength":1,"maxLength":64}},"required":["id"],"additionalProperties":false}
+        """);
+
+    private static readonly JsonElement OpenOrLocateAnnouncementWithAppCodeInput = JsonMcpTool.ParseSchema("""
+        {"type":"object","properties":{"id":{"type":"string","description":"Item ID returned by list_announcements.","pattern":"^[0-9a-f]{64}$"},"action":{"type":"string","enum":["open","locate"],"description":"Use 'open' (default) to open the item in the browser, or 'locate' to switch to its tab, scroll to it, and highlight it in the launcher."},"app_code":{"type":"string","description":"Optional game app_code from list_games when opening an item listed for a non-selected game. Omit for the currently selected game; action='locate' requires the game to be selected.","minLength":1,"maxLength":64}},"required":["id"],"additionalProperties":false}
         """);
 
     private static readonly ToolAnnotations ListAnnotations = new()
     {
         ReadOnlyHint = true,
-        OpenWorldHint = false,
+        IdempotentHint = true,
+        OpenWorldHint = true,
     };
 
     private static readonly ToolAnnotations OpenAnnotations = new()
@@ -39,6 +52,32 @@ public static class AnnouncementMcpTools
         OpenWorldHint = true,
     };
 
+    /// <summary>基于 SDK 服务创建公告查询、打开与可选定位工具；支持通过可选 app_code 查询非当前选中游戏。</summary>
+    public static IReadOnlyList<McpServerTool> Create(
+        IGameCatalogService catalog,
+        IGameSelectionService selection,
+        ISettingsService settings,
+        ILocalizationService localization,
+        IContentService content,
+        Func<string, bool, CancellationToken, Task<bool>>? open = null,
+        McpToolDispatch? dispatch = null,
+        Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate = null)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(localization);
+        ArgumentNullException.ThrowIfNull(content);
+
+        return CreateCore(
+            readContent: (requestedAppCode, locateOnly, token) =>
+                ReadFromServicesAsync(catalog, selection, settings, localization, content, requestedAppCode, locateOnly, token),
+            allowAppCode: true,
+            open: open,
+            dispatch: dispatch,
+            locate: locate);
+    }
+
     public static IReadOnlyList<McpServerTool> Create(
         Func<CancellationToken, ValueTask<ContentUpdate>> readContent,
         Func<string, bool, CancellationToken, Task<bool>>? open = null,
@@ -47,44 +86,119 @@ public static class AnnouncementMcpTools
     {
         ArgumentNullException.ThrowIfNull(readContent);
 
+        return CreateCore(
+            readContent: async (_, _, token) => (await readContent(token).ConfigureAwait(false), null),
+            allowAppCode: false,
+            open: open,
+            dispatch: dispatch,
+            locate: locate);
+    }
+
+    private static IReadOnlyList<McpServerTool> CreateCore(
+        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        bool allowAppCode,
+        Func<string, bool, CancellationToken, Task<bool>>? open,
+        McpToolDispatch? dispatch,
+        Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate)
+    {
         McpServerTool listTool = new JsonMcpTool(
             new Tool
             {
                 Name = "list_announcements",
-                Description = "List the current game's announcements, news, and information from all tabs, with item IDs, titles, categories, and dates.",
-                InputSchema = JsonMcpTool.EmptyInput,
+                Description = allowAppCode
+                    ? "List announcements, news, and information items from all tabs for the selected or specified game (optional app_code from list_games), returning opaque item IDs, titles, tab names, and dates. Pass an item's id to open_announcement."
+                    : "List the current game's announcements, news, and information from all tabs, with item IDs, titles, tab names, and dates. Pass an item's id to open_announcement.",
+                InputSchema = allowAppCode ? ListWithAppCodeInput : JsonMcpTool.EmptyInput,
                 Annotations = ListAnnotations,
             },
-            (arguments, token) => ListAnnouncementsAsync(readContent, arguments, token), dispatch);
+            (arguments, token) => ListAnnouncementsAsync(readContent, allowAppCode, arguments, token), dispatch);
 
         if (open is null) return [listTool];
 
         // 仅当宿主提供定位回调时公布 action=locate，保持无界面宿主协议简洁。
         var supportsLocate = locate is not null;
+        var openSchema = (allowAppCode, supportsLocate) switch
+        {
+            (true, true) => OpenOrLocateAnnouncementWithAppCodeInput,
+            (true, false) => OpenAnnouncementWithAppCodeInput,
+            (false, true) => OpenOrLocateAnnouncementInput,
+            (false, false) => OpenAnnouncementInput,
+        };
+        var openDescription = (allowAppCode, supportsLocate) switch
+        {
+            (true, true) => "Open an announcement, news story, or information item in the user's browser (action='open', default), or switch to its tab, scroll to it, and highlight it in the launcher's notice panel (action='locate'), using its id from list_announcements. For items from a non-selected game, pass app_code with action='open', or call select_game first before action='locate'.",
+            (true, false) => "Open an announcement, news story, or information item in the user's browser using its id from list_announcements. Pass optional app_code if the item was listed for a non-selected game.",
+            (false, true) => "Open an announcement, news story, or information item in the browser (action='open', default), or switch to its tab, scroll to it, and highlight it in the launcher (action='locate'), using its id from list_announcements.",
+            (false, false) => "Open an announcement, news story, or information item in the browser using its id from list_announcements.",
+        };
+
         McpServerTool openTool = new JsonMcpTool(
             new Tool
             {
                 Name = "open_announcement",
-                Description = supportsLocate
-                    ? "Open an announcement, news story, or information item in the browser (action='open', default), or switch to its tab, scroll to it, and highlight it in the launcher (action='locate'), using its ID from list_announcements."
-                    : "Open an announcement, news story, or information item in the browser using its ID from list_announcements.",
-                InputSchema = supportsLocate ? OpenOrLocateAnnouncementInput : OpenAnnouncementInput,
+                Description = openDescription,
+                InputSchema = openSchema,
                 Annotations = OpenAnnotations,
             },
-            (arguments, token) => OpenAnnouncementAsync(readContent, open, locate, arguments, token), dispatch);
+            (arguments, token) => OpenAnnouncementAsync(readContent, allowAppCode, open, locate, arguments, token), dispatch);
 
         return [listTool, openTool];
     }
 
+    private static async ValueTask<(ContentUpdate? Update, CallToolResult? Error)> ReadFromServicesAsync(
+        IGameCatalogService catalog,
+        IGameSelectionService selection,
+        ISettingsService settings,
+        ILocalizationService localization,
+        IContentService content,
+        string? requestedAppCode,
+        bool locateOnly,
+        CancellationToken token)
+    {
+        if (locateOnly)
+        {
+            if (requestedAppCode is not null)
+            {
+                if (catalog.Find(requestedAppCode) is not { } requestedGame)
+                    return (null, JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games for the active publisher."));
+                if (!string.Equals(selection.CurrentGame?.AppCode, requestedGame.AppCode, StringComparison.Ordinal))
+                {
+                    return (null, JsonMcpTool.Error("not_selected",
+                        "Locating an announcement in the launcher requires that game to be selected. Call select_game first, or use action='open' with app_code to open it in the browser."));
+                }
+            }
+
+            return (McpContentSnapshot.ReadCurrent(selection, settings, localization, content), null);
+        }
+
+        return await McpContentSnapshot.LoadAsync(
+            catalog, selection, settings, localization, content, requestedAppCode, token, requireContent: false)
+            .ConfigureAwait(false);
+    }
+
     private static async ValueTask<CallToolResult> ListAnnouncementsAsync(
-        Func<CancellationToken, ValueTask<ContentUpdate>> readContent,
+        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        bool allowAppCode,
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken token)
     {
+        string? requestedAppCode = null;
         if (arguments is { Count: > 0 })
-            return JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.");
+        {
+            if (!allowAppCode || arguments.Count != 1 ||
+                !arguments.TryGetValue("app_code", out var value) ||
+                (requestedAppCode = GameMcpTools.ReadString(value, 64)) is null)
+            {
+                return JsonMcpTool.Error("invalid_arguments",
+                    allowAppCode
+                        ? "Provide only an optional app_code from list_games."
+                        : "This tool takes no arguments.");
+            }
+        }
 
-        var update = await readContent(token).ConfigureAwait(false);
+        var (loaded, error) = await readContent(requestedAppCode, false, token).ConfigureAwait(false);
+        if (error is not null || loaded is not { } update) return error!;
+
         var payload = new McpAnnouncementList(
             update.AppCode ?? string.Empty,
             McpPublisher.Name(update.Publisher),
@@ -94,29 +208,38 @@ public static class AnnouncementMcpTools
     }
 
     private static async ValueTask<CallToolResult> OpenAnnouncementAsync(
-        Func<CancellationToken, ValueTask<ContentUpdate>> readContent,
+        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        bool allowAppCode,
         Func<string, bool, CancellationToken, Task<bool>> open,
         Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate,
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken token)
     {
         var allowLocate = locate is not null;
-        if (!TryParseOpenArguments(arguments, allowLocate, out var id, out var locateAction))
+        if (!TryParseOpenArguments(arguments, allowLocate, allowAppCode, out var id, out var locateAction, out var requestedAppCode))
         {
             return JsonMcpTool.Error(
                 "invalid_arguments",
-                allowLocate
-                    ? "Provide an item ID from list_announcements and an optional action ('open' or 'locate'), with no other arguments."
-                    : "Provide an item ID returned by list_announcements.");
+                (allowLocate, allowAppCode) switch
+                {
+                    (true, true) => "Provide an item id from list_announcements, optional action ('open' or 'locate'), and optional app_code, with no other arguments.",
+                    (true, false) => "Provide an item ID from list_announcements and an optional action ('open' or 'locate'), with no other arguments.",
+                    (false, true) => "Provide an item id from list_announcements and an optional app_code, with no other arguments.",
+                    (false, false) => "Provide an item ID returned by list_announcements.",
+                });
         }
 
-        var update = await readContent(token).ConfigureAwait(false);
+        var (loaded, error) = await readContent(requestedAppCode, locateAction, token).ConfigureAwait(false);
+        if (error is not null || loaded is not { } update) return error!;
+
         var notice = ReadAnnouncements(update).FirstOrDefault(item => item.Summary.Id == id);
         if (notice is null)
         {
             return JsonMcpTool.Error(
                 "not_found",
-                "Notice item is unavailable in the current game, publisher or language. Run list_announcements again.");
+                allowAppCode
+                    ? "Notice item is unavailable in the requested game, publisher, or language. Run list_announcements again (or pass app_code with action='open' if the item belongs to another game)."
+                    : "Notice item is unavailable in the current game, publisher or language. Run list_announcements again.");
         }
 
         if (locateAction && locate is not null)
@@ -193,29 +316,40 @@ public static class AnnouncementMcpTools
     private static bool TryParseOpenArguments(
         IReadOnlyDictionary<string, JsonElement>? arguments,
         bool allowLocate,
+        bool allowAppCode,
         out string id,
-        out bool locateAction)
+        out bool locateAction,
+        out string? appCode)
     {
         id = string.Empty;
         locateAction = false;
-        if (arguments is not { Count: 1 or 2 } || !arguments.TryGetValue("id", out var value) ||
-            value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 64 } parsedId ||
-            parsedId.AsSpan().ContainsAnyExcept(LowerHexDigits))
-            return false;
+        appCode = null;
+        if (arguments is null or { Count: 0 }) return false;
 
-        if (arguments.Count == 2)
+        var hasId = false;
+        foreach (var (key, value) in arguments)
         {
-            if (!allowLocate || !arguments.TryGetValue("action", out var choice) ||
-                choice.ValueKind != JsonValueKind.String)
-                return false;
-
-            var action = choice.GetString();
-            if (action is not ("open" or "locate")) return false;
-            locateAction = action == "locate";
+            switch (key)
+            {
+                case "id" when value.ValueKind == JsonValueKind.String &&
+                               value.GetString() is { Length: 64 } parsedId &&
+                               !parsedId.AsSpan().ContainsAnyExcept(LowerHexDigits):
+                    id = parsedId;
+                    hasId = true;
+                    break;
+                case "action" when allowLocate && value.ValueKind == JsonValueKind.String &&
+                                   value.GetString() is "open" or "locate":
+                    locateAction = value.GetString() == "locate";
+                    break;
+                case "app_code" when allowAppCode && GameMcpTools.ReadString(value, 64) is { } parsedAppCode:
+                    appCode = parsedAppCode;
+                    break;
+                default:
+                    return false;
+            }
         }
 
-        id = parsedId;
-        return true;
+        return hasId;
     }
 
     private sealed record AnnouncementEntry(

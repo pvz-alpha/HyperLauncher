@@ -203,6 +203,8 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
     }
 
+    public Task<bool> StartForInstallationAsync(InstalledGame expected) => StartAsync(expected.AppCode, expected);
+
     private bool AcceptClick()
     {
         var window = _host.Options.ClickDebounce;
@@ -220,16 +222,19 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         return true;
     }
 
-    public async Task PauseAsync(CancellationToken cancellationToken = default)
+    public Task PauseAsync(CancellationToken cancellationToken = default) =>
+        _selectedAppCode is { } appCode ? PauseGameAsync(appCode, cancellationToken) : Task.CompletedTask;
+
+    public async Task<bool> PauseGameAsync(string appCode, CancellationToken cancellationToken = default)
     {
         Job? job;
         bool waiting;
         lock (_gate)
         {
-            job = SelectedJob();
-            if (job is not { IsBusy: true }) return;
+            job = _jobs.GetValueOrDefault(appCode);
+            if (job is not { IsBusy: true }) return false;
             waiting = job.Status == OperationStatus.Queued;
-            if (!waiting && job.Phase != DownloadPhase.Download) return;
+            if (!waiting && job.Phase != DownloadPhase.Download) return false;
 
             job.Intent = StopIntent.Pause;
         }
@@ -239,6 +244,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         _telemetry?.Event("pre_download_pause", new Dictionary<string, string> { ["app_code"] = job.AppCode });
 
         if (job.Task is { } stopping) await stopping.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return job.Status == OperationStatus.Paused;
     }
 
     public async Task CancelAsync(CancellationToken cancellationToken = default)
@@ -325,17 +331,21 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
         }
     }
 
-    private async Task StartAsync(string appCode)
+    private async Task<bool> StartAsync(string appCode, InstalledGame? expected = null)
     {
 
         await DrainStoppingJobAsync(appCode).ConfigureAwait(false);
 
-        if (!GameAvailability.FromCatalog(_catalog?.Find(appCode)).AllowsDownload) return;
+        if (!GameAvailability.FromCatalog(_catalog?.Find(appCode)).AllowsDownload) return false;
+        var installed = _registry.Find(appCode);
+        if (expected is not null && (installed is null || !installed.HasSameIdentity(expected) ||
+            PreDownloadStateMachine.ActionFor(GetStatus(appCode).State) is not (MainButtonAction.Install or MainButtonAction.Resume)))
+            return false;
 
         var job = BeginJob(appCode);
-        if (job is null) return;
-        job.InstallRoot = ResolveRoot(appCode);
-        job.SourceVersion = _registry.Find(appCode)?.Version;
+        if (job is null) return false;
+        job.InstallRoot = expected?.InstallPath ?? ResolveRoot(appCode);
+        job.SourceVersion = installed?.Version;
 
         var task = RunDetachedAsync(job);
         lock (_gate)
@@ -343,6 +353,7 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
             job.Task = task;
             _lastOperation = task;
         }
+        return true;
     }
 
     private async Task RunDetachedAsync(Job job)

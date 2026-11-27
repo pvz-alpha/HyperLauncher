@@ -7,131 +7,153 @@ using HyperLauncher.Services.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Games;
 using HyperSDK.Mcp;
-using HyperSDK.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace HyperLauncher.Integrations.Mcp;
 
+/// <summary>在共享设置工具之上保留 GUI 专用的开发模式、DLL 注入门禁和游戏设置弹窗入口。</summary>
 internal sealed class GuiMcpSettingsTools(
-    ISettingsService settings, ILocalizationService localization, IGameSelectionService selection,
-    IGameCatalogService catalog, IDialogService dialogs, SettingsMcpTools shared)
+    ISettingsService settings,
+    ILocalizationService localization,
+    IGameSelectionService selection,
+    IGameCatalogService catalog,
+    IDialogService dialogs,
+    SettingsMcpTools shared)
 {
     private const int MaxInjectionDllItems = 64;
     private const int MaxDllPathLength = 512;
     private static readonly SearchValues<char> LowerHexChars = SearchValues.Create("0123456789abcdef");
 
+    private static readonly JsonElement SetLauncherSchema = JsonMcpTool.ParseSchema("""
+        {
+          "type":"object",
+          "properties":{
+            "language":{"type":"string","description":"Language tag from get_launcher_settings.available_languages.","minLength":1,"maxLength":32},
+            "publisher":{"type":"string","enum":["hypergryph","gryphline"],"description":"Active publisher. Requires audit_mode=true (can be enabled in the same call)."},
+            "max_parallel_downloads":{"type":"integer","minimum":1,"maximum":16,"description":"Shared maximum concurrent downloads (1-16)."},
+            "download_speed_limit_kib":{"type":"integer","anyOf":[{"const":0},{"minimum":100,"maximum":20480}],"description":"Shared download speed limit in KiB/s (100-20480), or 0 for unlimited."},
+            "close_to_tray":{"type":"boolean","description":"Minimize to system tray when closing the launcher window (true) or exit (false)."},
+            "immersion_mode":{"type":"boolean","description":"Persistent default immersion mode preference for game home pages."},
+            "reduce_motion":{"type":"boolean","description":"Reduce non-essential launcher motion while preserving fades and wallpaper video."},
+            "dynamic_wallpaper":{"type":"boolean","description":"Use animated video wallpaper when available (true) or static wallpaper (false)."},
+            "audit_mode":{"type":"boolean","description":"Enable publisher switching and channel management features."},
+            "dev_mode":{"type":"boolean","description":"Development settings (such as DLL injection) are visible and editable when audit_mode is also true."}
+          },
+          "minProperties":1,"additionalProperties":false
+        }
+        """);
+
+    private static readonly JsonElement SetGameSchema = JsonMcpTool.ParseSchema("""
+        {
+          "type":"object",
+          "properties":{
+            "app_code":{"type":"string","description":"Canonical game app_code from list_games.","minLength":1,"maxLength":64},
+            "render_mode":{"type":"string","enum":["vulkan","directx11"],"description":"Graphics API for games that support render mode (such as Endfield)."},
+            "deep_profiler":{"type":"boolean","description":"Enable troubleshooting profiler arguments for supported games."},
+            "launch_arguments":{"type":["string","null"],"maxLength":500,"description":"Custom command-line arguments for a manual launch in HyperLauncher, or null to clear."},
+            "injection_enabled":{"type":"boolean","description":"Enable or disable DLL injection while both audit_mode and dev_mode are enabled."},
+            "injection_method":{"type":"string","enum":["remote_thread","thread_context"],"description":"DLL injection method while both audit_mode and dev_mode are enabled."},
+            "add_injection_dll_paths":{
+              "type":"array",
+              "minItems":1,
+              "maxItems":64,
+              "items":{"type":"string","minLength":5,"maxLength":512},
+              "description":"Add existing local absolute .dll file paths while both audit_mode and dev_mode are enabled."
+            },
+            "remove_injection_dll_ids":{
+              "type":"array",
+              "minItems":1,
+              "items":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+              "description":"Remove previously configured DLL entries by opaque ID from get_game_settings while both audit_mode and dev_mode are enabled."
+            }
+          },
+          "required":["app_code"],"minProperties":2,"additionalProperties":false
+        }
+        """);
+
+    private static readonly JsonElement OpenGameSettingsSchema = JsonMcpTool.ParseSchema("""
+        {
+          "type":"object",
+          "properties":{
+            "app_code":{"type":"string","description":"Canonical game app_code from list_games. Omit to use the currently selected game.","minLength":1,"maxLength":64},
+            "page":{"type":"string","enum":["management","advanced","logs","development"],"description":"Settings tab to open (default 'management'). 'development' requires both audit_mode and dev_mode; 'logs' requires a game with log support."}
+          },
+          "additionalProperties":false
+        }
+        """);
+
     public IReadOnlyList<McpServerTool> Create() =>
     [
-        Tool("get_launcher_settings", "Get the language, available languages, publisher, and launcher preferences.",
-            JsonMcpTool.EmptyInput, true, (arguments, _) => Task.FromResult(arguments is { Count: > 0 }
+        SettingsMcpTools.CreateTool("get_launcher_settings",
+            "Get persistent launcher settings, including active language, available language tags, active publisher ('hypergryph' or 'gryphline'), download concurrency and speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, audit_mode, and dev_mode.",
+            JsonMcpTool.EmptyInput, readOnly: true,
+            (arguments, _) => ValueTask.FromResult(arguments is { Count: > 0 }
                 ? JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.")
-                : ReadLauncherSettings())),
-        Tool("set_launcher_settings", "Change one or more launcher preferences. Publisher changes require audit mode.",
-            JsonMcpTool.ParseSchema("""
-                {
-                  "type":"object",
-                  "properties":{
-                    "language":{"type":"string","description":"A language tag from get_launcher_settings.","minLength":1,"maxLength":32},
-                    "publisher":{"type":"string","enum":["hypergryph","gryphline"]},
-                    "max_parallel_downloads":{"type":"integer","minimum":1,"maximum":16},
-                    "download_speed_limit_kib":{"type":"integer","anyOf":[{"const":0},{"minimum":100,"maximum":20480}],"description":"KiB/s, or 0 for unlimited."},
-                    "close_to_tray":{"type":"boolean"},
-                    "immersion_mode":{"type":"boolean"},
-                    "reduce_motion":{"type":"boolean"},
-                    "audit_mode":{"type":"boolean"},
-                    "dev_mode":{"type":"boolean","description":"Development settings are visible when audit mode is also on."}
-                  },
-                  "minProperties":1,"additionalProperties":false
-                }
-                """), false, SetLauncherSettingsAsync),
-        Tool("get_game_settings", "Get settings for the given or currently selected game, including development status when the development tab is available.",
-            JsonMcpTool.ParseSchema("""
-                {"type":"object","properties":{"app_code":{"type":"string","minLength":1,"maxLength":64}},"additionalProperties":false}
-                """), true, (arguments, _) => Task.FromResult(GetGameSettings(arguments))),
-        Tool("set_game_settings", "Change game settings. Use open_game_settings for settings that need the launcher window.",
-            JsonMcpTool.ParseSchema("""
-                {
-                  "type":"object",
-                  "properties":{
-                    "app_code":{"type":"string","description":"Game ID from list_games.","minLength":1,"maxLength":64},
-                    "render_mode":{"type":"string","enum":["vulkan","directx11"]},
-                    "deep_profiler":{"type":"boolean"},
-                    "launch_arguments":{"type":["string","null"],"maxLength":500,"description":"Custom arguments for a manual launch in HyperLauncher, or null to clear."},
-                    "injection_enabled":{"type":"boolean","description":"Enable or disable DLL injection while audit and development modes are enabled."},
-                    "injection_method":{"type":"string","enum":["remote_thread","thread_context"],"description":"DLL injection method while audit and development modes are enabled."},
-                    "add_injection_dll_paths":{
-                      "type":"array",
-                      "minItems":1,
-                      "maxItems":64,
-                      "items":{"type":"string","minLength":5,"maxLength":512},
-                      "description":"Add existing local absolute .dll file paths while audit and development modes are enabled."
-                    },
-                    "remove_injection_dll_ids":{
-                      "type":"array",
-                      "minItems":1,
-                      "items":{"type":"string","pattern":"^[0-9a-f]{64}$"},
-                      "description":"Remove previously configured DLL entries by opaque ID from get_game_settings while audit and development modes are enabled."
-                    }
-                  },
-                  "required":["app_code"],"minProperties":2,"additionalProperties":false
-                }
-                """), false, SetGameSettingsAsync),
-        Tool("open_game_settings", "Open a settings page for the given or currently selected game in HyperLauncher.",
-            JsonMcpTool.ParseSchema("""
-                {
-                  "type":"object",
-                  "properties":{
-                    "app_code":{"type":"string","minLength":1,"maxLength":64},
-                    "page":{"type":"string","enum":["management","advanced","logs","development"]}
-                  },
-                  "additionalProperties":false
-                }
-                """), false, (arguments, _) => Task.FromResult(OpenGameSettings(arguments))),
+                : ReadLauncherSettings()),
+            GuiMcpDispatch.InvokeAsync),
+        SettingsMcpTools.CreateTool("set_launcher_settings",
+            "Change one or more persistent launcher preferences (language, publisher, download concurrency/speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, audit_mode, dev_mode). Changing publisher requires audit_mode=true (can be enabled in the same call). Returns the updated launcher settings.",
+            SetLauncherSchema, readOnly: false,
+            SetLauncherSettingsAsync,
+            GuiMcpDispatch.InvokeAsync),
+        SettingsMcpTools.CreateTool("get_game_settings",
+            "Get settings for the specified or currently selected game (render mode, deep profiler state, custom launch arguments, and—when both audit_mode and dev_mode are enabled—DLL injection status, method, and configured DLL entries with opaque IDs).",
+            SettingsMcpTools.GetGameSchema, readOnly: true,
+            (arguments, _) => ValueTask.FromResult(GetGameSettings(arguments)),
+            GuiMcpDispatch.InvokeAsync),
+        SettingsMcpTools.CreateTool("set_game_settings",
+            "Change per-game settings for app_code from list_games (render_mode and deep_profiler where supported, custom launch_arguments, and DLL injection settings while both audit_mode and dev_mode are enabled). Use open_game_settings to open settings pages in HyperLauncher.",
+            SetGameSchema, readOnly: false,
+            SetGameSettingsAsync,
+            GuiMcpDispatch.InvokeAsync),
+        SettingsMcpTools.CreateTool("open_game_settings",
+            "Open a settings tab ('management', 'advanced', 'logs', or 'development') for the specified or currently selected game in HyperLauncher. The 'development' tab requires both audit_mode and dev_mode.",
+            OpenGameSettingsSchema, readOnly: false,
+            (arguments, _) => ValueTask.FromResult(OpenGameSettings(arguments)),
+            GuiMcpDispatch.InvokeAsync),
     ];
 
     private CallToolResult ReadLauncherSettings()
     {
         var current = settings.Launcher;
         var preferences = shared.ReadLauncher(current);
-        var payload = new McpLauncherSettings(preferences.Language, preferences.AvailableLanguages, preferences.Publisher,
-            preferences.AuditMode, current.DevMode, preferences.MaxParallelDownloads, preferences.DownloadSpeedLimitKib,
-            current.CloseToTray, current.ImmersionMode, current.ReduceMotion, current.DynamicWallpaper);
+        var payload = new McpLauncherSettings(
+            preferences.Language,
+            preferences.AvailableLanguages,
+            preferences.Publisher,
+            preferences.AuditMode,
+            current.DevMode,
+            preferences.MaxParallelDownloads,
+            preferences.DownloadSpeedLimitKib,
+            preferences.CloseToTray,
+            preferences.ImmersionMode,
+            preferences.ReduceMotion,
+            preferences.DynamicWallpaper);
         return JsonMcpTool.Result(payload, GuiMcpSettingsJsonContext.Default.McpLauncherSettings);
     }
 
-    private async Task<CallToolResult> SetLauncherSettingsAsync(
+    private async ValueTask<CallToolResult> SetLauncherSettingsAsync(
         IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)
     {
         if (arguments is not { Count: > 0 })
             return JsonMcpTool.Error("invalid_arguments", "Provide at least one launcher setting.");
 
         var patch = new SettingsMcpTools.LauncherPatch();
-        bool? closeToTray = null, immersion = null, reduceMotion = null;
         bool? devMode = null;
 
         foreach (var (key, value) in arguments)
         {
             if (patch.TryRead(key, value, localization)) continue;
-            var boolean = value.ValueKind is JsonValueKind.True or JsonValueKind.False;
             switch (key)
             {
                 case "language" when ReadString(value, 32) is not null:
                     return JsonMcpTool.Error("invalid_arguments", "Use a language tag from get_launcher_settings.");
-                case "close_to_tray" when boolean:
-                    closeToTray = value.GetBoolean();
-                    break;
-                case "immersion_mode" when boolean:
-                    immersion = value.GetBoolean();
-                    break;
-                case "reduce_motion" when boolean:
-                    reduceMotion = value.GetBoolean();
-                    break;
-                case "dev_mode" when boolean:
+                case "dev_mode" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                     devMode = value.GetBoolean();
                     break;
                 default:
-                    return InvalidSetting(key);
+                    return SettingsMcpTools.InvalidSetting(key);
             }
         }
 
@@ -139,38 +161,27 @@ internal sealed class GuiMcpSettingsTools(
             (dialogs.HasPendingConfirmation || dialogs.CurrentRequest is not (null or DialogRequest.LauncherSettings)))
             return JsonMcpTool.Error("busy", "Close the active launcher dialog before changing publisher or mode.");
 
-        var applied = await shared.UpdateLauncherAsync(patch, token, current => current with
-        {
-            DevMode = devMode ?? current.DevMode,
-            CloseToTrayPreference = closeToTray ?? current.CloseToTrayPreference,
-            ImmersionMode = immersion ?? current.ImmersionMode,
-            ReduceMotion = reduceMotion ?? current.ReduceMotion,
-        });
-        return applied ? ReadLauncherSettings()
+        var applied = await shared.UpdateLauncherAsync(patch, token,
+            current => current with { DevMode = devMode ?? current.DevMode });
+        return applied
+            ? ReadLauncherSettings()
             : JsonMcpTool.Error("audit_mode_required", "Set audit_mode to true to change publisher.");
     }
 
-    private CallToolResult GetGameSettings(IReadOnlyDictionary<string, JsonElement>? arguments)
-    {
-        if (arguments is null or { Count: 0 })
-            return selection.CurrentGame is { } current ? ReadGameSettings(current.AppCode) : UnknownGame();
-        if (arguments.Count != 1 || !arguments.TryGetValue("app_code", out var code) || ReadString(code, 64) is not { } id)
-            return InvalidSetting("app_code");
+    private CallToolResult GetGameSettings(IReadOnlyDictionary<string, JsonElement>? arguments) =>
+        shared.TryResolveGameForRead(arguments, out var appCode, out var error)
+            ? ReadGameSettings(appCode)
+            : error!;
 
-        return catalog.Find(id) is { } game ? ReadGameSettings(game.AppCode) : UnknownGame();
-    }
-
-    private async Task<CallToolResult> SetGameSettingsAsync(
+    private async ValueTask<CallToolResult> SetGameSettingsAsync(
         IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)
     {
         if (arguments is not { Count: > 1 } || !arguments.TryGetValue("app_code", out var code) ||
             ReadString(code, 64) is not { } id)
             return JsonMcpTool.Error("invalid_arguments", "Provide app_code and at least one game setting.");
-        if (catalog.Find(id) is not { } game) return UnknownGame();
+        if (catalog.Find(id) is not { } game) return SettingsMcpTools.UnknownGame();
 
         var patch = new SettingsMcpTools.GamePatch();
-        string? launchArguments = null;
-        var setLaunchArguments = false;
         bool? injectionEnabled = null;
         InjectionMethod? injectionMethod = null;
         List<string>? addDllPaths = null;
@@ -181,14 +192,6 @@ internal sealed class GuiMcpSettingsTools(
             switch (key)
             {
                 case "app_code":
-                    break;
-                case "launch_arguments" when value.ValueKind == JsonValueKind.Null:
-                    setLaunchArguments = true;
-                    break;
-                case "launch_arguments" when value.ValueKind == JsonValueKind.String && value.GetString() is { } args &&
-                                             args.Length <= GameLaunchProfile.Default.MaxUserArgumentLength && !args.Any(char.IsControl):
-                    launchArguments = args;
-                    setLaunchArguments = true;
                     break;
                 case "injection_enabled" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                     injectionEnabled = value.GetBoolean();
@@ -205,7 +208,7 @@ internal sealed class GuiMcpSettingsTools(
                     removeDllIds = ids;
                     break;
                 default:
-                    return InvalidSetting(key);
+                    return SettingsMcpTools.InvalidSetting(key);
             }
         }
 
@@ -214,7 +217,7 @@ internal sealed class GuiMcpSettingsTools(
         var mutatesInjection = injectionEnabled is not null || injectionMethod is not null ||
                                addDllPaths is not null || removeDllIds is not null;
         if (mutatesInjection && !DevelopmentAvailable) return DevelopmentRequired();
-        if (addDllPaths is not null && addDllPaths.Any(path => !File.Exists(path)))
+        if (addDllPaths is not null && addDllPaths.Any(static path => !File.Exists(path)))
             return JsonMcpTool.Error("not_found", "One or more DLL files do not exist.");
 
         var developmentDenied = false;
@@ -285,11 +288,7 @@ internal sealed class GuiMcpSettingsTools(
             if (injectionMethod is { } method)
                 injection = (injection ?? new()) with { Method = method };
 
-            return patch.Apply(current) with
-            {
-                LaunchArguments = setLaunchArguments ? launchArguments : current.LaunchArguments,
-                Injection = injection,
-            };
+            return patch.Apply(current) with { Injection = injection };
         }, token);
         if (developmentDenied) return DevelopmentRequired();
         if (missingDllId)
@@ -312,9 +311,17 @@ internal sealed class GuiMcpSettingsTools(
             ? [.. (current.Injection?.DllPaths ?? []).Select(path =>
                 new McpInjectionDll(InjectionDllId(appCode, path), Path.GetFileName(path ?? "")))]
             : null;
-        var payload = new McpGameSettings(appCode, preferences.SupportsRenderMode, preferences.RenderMode,
-            preferences.SupportsDeepProfiler, preferences.DeepProfiler, preferences.DeepProfilerLaunchCount,
-            current.LaunchArguments, showDev ? current.Injection?.Enabled == true : null, injectionMethod, injectionDlls);
+        var payload = new McpGameSettings(
+            appCode,
+            preferences.SupportsRenderMode,
+            preferences.RenderMode,
+            preferences.SupportsDeepProfiler,
+            preferences.DeepProfiler,
+            preferences.DeepProfilerLaunchCount,
+            preferences.LaunchArguments,
+            showDev ? current.Injection?.Enabled == true : null,
+            injectionMethod,
+            injectionDlls);
         return JsonMcpTool.Result(payload, GuiMcpSettingsJsonContext.Default.McpGameSettings);
     }
 
@@ -341,12 +348,12 @@ internal sealed class GuiMcpSettingsTools(
                         };
                         break;
                     default:
-                        return InvalidSetting(key);
+                        return SettingsMcpTools.InvalidSetting(key);
                 }
             }
         }
 
-        if (game is null) return UnknownGame();
+        if (game is null) return SettingsMcpTools.UnknownGame();
         if (page == GameSettingsPage.Development && !DevelopmentAvailable) return DevelopmentRequired();
         if (page == GameSettingsPage.Logs && KnownGames.ByIdentifier(game.AppCode)?.SupportsDeepProfiler != true)
             return JsonMcpTool.Error("unsupported", "The logs page is unavailable for this game.");
@@ -366,19 +373,6 @@ internal sealed class GuiMcpSettingsTools(
 
     private static CallToolResult DevelopmentRequired() =>
         JsonMcpTool.Error("development_mode_required", "Enable both audit_mode and dev_mode in launcher settings.");
-
-    private static McpServerTool Tool(string name, string description, JsonElement input, bool readOnly,
-        Func<IReadOnlyDictionary<string, JsonElement>?, CancellationToken, Task<CallToolResult>> callback) =>
-        new JsonMcpTool(new Tool
-        {
-            Name = name,
-            Description = description,
-            InputSchema = input,
-            Annotations = new ToolAnnotations
-            {
-                ReadOnlyHint = readOnly, DestructiveHint = false, IdempotentHint = true, OpenWorldHint = false,
-            },
-        }, (arguments, token) => new(callback(arguments, token)), GuiMcpDispatch.InvokeAsync);
 
     private static string? ReadString(JsonElement value, int maxLength) =>
         value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text &&
@@ -448,26 +442,38 @@ internal sealed class GuiMcpSettingsTools(
         SHA256.HashData(Encoding.UTF8.GetBytes($"{appCode}\0{storedPath}"), hash);
         return Convert.ToHexStringLower(hash);
     }
-
-    private static CallToolResult InvalidSetting(string key) =>
-        JsonMcpTool.Error("invalid_arguments", $"Unsupported argument or invalid value for '{key}'. See this tool's input schema.");
-
-    private static CallToolResult UnknownGame() =>
-        JsonMcpTool.Error("game_not_found", "Use an app_code from list_games.");
 }
 
-internal sealed record McpLauncherSettings(string Language, string[] AvailableLanguages, string Publisher,
-    bool AuditMode, bool DevMode, int MaxParallelDownloads, long DownloadSpeedLimitKib, bool CloseToTray,
-    bool ImmersionMode, bool ReduceMotion, bool DynamicWallpaper);
+internal sealed record McpLauncherSettings(
+    string Language,
+    string[] AvailableLanguages,
+    string Publisher,
+    bool AuditMode,
+    bool DevMode,
+    int MaxParallelDownloads,
+    long DownloadSpeedLimitKib,
+    bool CloseToTray,
+    bool ImmersionMode,
+    bool ReduceMotion,
+    bool DynamicWallpaper);
 
 internal sealed record McpInjectionDll(string Id, string Name);
 
-internal sealed record McpGameSettings(string AppCode, bool SupportsRenderMode, string? RenderMode,
-    bool SupportsDeepProfiler, bool? DeepProfiler, int? DeepProfilerLaunchCount, string? LaunchArguments,
-    bool? InjectionEnabled, string? InjectionMethod, McpInjectionDll[]? InjectionDlls);
+internal sealed record McpGameSettings(
+    string AppCode,
+    bool SupportsRenderMode,
+    string? RenderMode,
+    bool SupportsDeepProfiler,
+    bool? DeepProfiler,
+    int? DeepProfilerLaunchCount,
+    string? LaunchArguments,
+    bool? InjectionEnabled,
+    string? InjectionMethod,
+    McpInjectionDll[]? InjectionDlls);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(McpLauncherSettings))]
 [JsonSerializable(typeof(McpGameSettings))]
+[JsonSerializable(typeof(McpInjectionDll))]
 internal sealed partial class GuiMcpSettingsJsonContext : JsonSerializerContext;

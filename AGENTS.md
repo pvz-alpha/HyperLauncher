@@ -59,6 +59,13 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 
 对 UI 的判断必须来自实际窗口截图和交互，不要只读 XAML。至少检查 `1312 x 754` 窗口中的正常态、悬停态、动态背景和弹层边界。
 
+### Gemini 协作
+
+- 优先续用同一 Antigravity CLI 会话。开启交互会话时传入 `--remote-control`，已打开的会话用 `/remote-control`。确认远程查看入口可用后，发给用户跟踪进度。
+- 功能开发由 Gemini 主开发。优先把能独立验收的完整功能交给它，允许沿调用链修改功能所需的各层代码。派发时交代用户目标、项目约束、验收条件和双方分工，由 Gemini 自行读代码、选方案和确定改动范围。
+- Codex 主审核并负责验收，小范围修正由 Codex 直接处理。可以并行处理边界清楚的独立任务，再核对 Gemini 的实现是否覆盖正常路径、失败分支和用户实际操作。按改动风险做针对性验证，复用现有测试和验证环境。
+- 等 Gemini 明确完成或停止后，再审查和接手其负责的文件。CLI 等待超时只代表本地等待结束。
+
 ## 3. 架构与主要入口
 
 ### CLI
@@ -87,7 +94,7 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperLauncher/Controls/Home/SidebarFlyout.*`、`MediaRail.*`：右侧媒体栏及跨窗口弹层。
 - `HyperLauncher/Views/Dialogs/` 和 `HyperLauncher/ViewModels/Dialogs/` 按账号、设置、通知和确认提示分组。
 - `HyperLauncher/Integrations/Mcp/`：GUI 的 MCP 监听器、窗口交互和 UI 调度。共享协议、游戏状态及暂停下载、账号与角色查询、
-  公告和通用设置工具在 `HyperSDK.Mcp/`。GUI 使用现有 SDK 服务实例的通知更新界面，宿主专用设置和普通设置应在同一次写入中发布。
+  主页内容、公告和通用设置工具在 `HyperSDK.Mcp/`。GUI 使用现有 SDK 服务实例的通知更新界面，宿主专用设置和普通设置应在同一次写入中发布。
 
 ### 业务层
 
@@ -321,6 +328,12 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 
 - 「启动器设置」与「关于」是同一模态弹窗的两页，各页只滚动右侧内容，外部点击被拦截，关闭按钮和 Escape 可退出。关于页提供已实现的版本、协议、设备信息、复制、本地日志和许可证入口。
 - MCP 设置的「查看工具」从 GUI 监听器共用的注册入口读取工具名称，说明使用 `settings.mcp.tool.<工具名>` 界面资源，协议说明独立。服务关闭时也可查看，关闭清单后回到原设置位置。
+- MCP `list_games` 返回 `product_name` 与规范 `app_code`。`get_game_status` 支持可选 `refresh: true` 刷新远端更新与预下载状态。使用 `set_launcher_settings` 的 `dynamic_wallpaper` 字段更新壁纸偏好。通用游戏操作（含 `resume_game_download`、`uninstall_game`）、`GameMcpToolset`、`McpContentSnapshot` 及通用设置补丁在 `HyperSDK.Mcp/`，GUI 的 `dev_mode` 与 DLL 注入配置及双模式门禁留在 `GuiMcpSettingsTools`。
+- MCP `get_game_versions` 用现有版本解析器获取当前发行方和活动安装（或未安装时的当前发行方）的官方响应。`search_game_files` 在已解密的正式 `game_files` 清单中按文件名、后缀或路径片段搜索并给出下一步提示。`get_game_file_download` 支持精确相对路径以及唯一的文件名/路径后缀直接定位并按 SDK 规则拼接直链，同名不唯一返回 `ambiguous_file` 候选路径，缺失返回 `file_not_found` 与相近建议。只返回正式补丁响应已下发的归档密码。
+- MCP `get_game_home_content` 与 `list_announcements` 按当前发行方和界面语言查询主页媒体和公告。均可指定可选 `app_code`，通过共享 `McpContentSnapshot` 预取其他游戏，不切换界面选择。静态和动态版本热点独立返回，空层保持缺失。链接只提供服务端下发的公开地址及登录态提示。
+- MCP `verify_game_integrity` 复用游戏菜单的一键修复确认、安装身份校验与进度。`create_game_desktop_shortcut` 复用菜单的快捷方式规则与结果提示。
+- MCP `pre_download_game` 复用 GUI 协议确认与 SDK 预下载调度，`pause_game_pre_download` 按游戏暂停并保留暂存数据。
+  `launch_game` 在预下载进行时仍按游戏主按钮状态判断是否可启动。正式更新通过 `update_game` 应用匹配的官方暂存分卷。
 - MCP `set_game_order` 使用 `list_games` 的完整游戏 ID 列表，通过拖动排序所用的设置入口持久化，左栏和全部游戏页响应同一份设置通知。
 - 默认游戏下载根目录统一由 `InstallLocations.DefaultParentRoot` 定义，为 `AppContext.BaseDirectory/games`。设置页显示、游戏下载、预下载、校验与缓存扫描不得各自定义其他回退目录。
 - `DownloadHost.BindSettings` 把 `MaxParallelDownloads` 与 `DownloadSpeedLimit` 接入所有真实下载器共享的总预算；两项设置都会实时约束运行中和后续创建的传输。

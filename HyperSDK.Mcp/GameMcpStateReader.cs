@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Selection;
@@ -28,9 +29,16 @@ public sealed class GameMcpStateReader(
                 new McpInstallation(install.InstallPath, install.Version, install.ChannelId,
                     GameMcpTools.SameInstallPath(active, install.InstallPath)))];
             return new McpGame(game.AppCode, game.DisplayName ?? game.GameName ?? game.AppCode,
-                publisher, game.AppCode == selected, installations);
+                publisher, game.AppCode == selected, installations)
+            {
+                ProductName = KnownGames.ByAppCode(game.AppCode)?.ProductName,
+            };
         })];
     }
+
+    /// <summary>并行刷新指定游戏的正式更新与预下载可用性，供跨宿主状态查询复用。</summary>
+    public Task RefreshGameAsync(string appCode, CancellationToken cancellationToken) =>
+        Task.WhenAll(actions.RefreshAsync(appCode, cancellationToken), preDownload.RefreshAsync(appCode, cancellationToken));
 
     public McpGameState? ReadGameState(string appCode, McpOperationResult? lastRequest = null)
     {

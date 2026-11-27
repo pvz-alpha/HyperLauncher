@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HyperSDK\HyperSDK.csproj" />
+    <ProjectReference Include="..\HyperSDK.Mcp\HyperSDK.Mcp.csproj" />
   </ItemGroup>
 
 </Project>

@@ -15,7 +15,7 @@ public sealed class AccountMcpTools(
     IGameCatalogService catalog,
     IContentService content)
 {
-    private static readonly ToolAnnotations ReadRemote = new() { ReadOnlyHint = true, OpenWorldHint = true };
+    private static readonly ToolAnnotations ReadRemote = new() { ReadOnlyHint = true, IdempotentHint = true, OpenWorldHint = true };
     private int _signingOut;
 
     public bool IsSigningOut => Volatile.Read(ref _signingOut) != 0;
@@ -25,18 +25,20 @@ public sealed class AccountMcpTools(
         Func<bool>? isSignInDialogOpen = null,
         Func<bool>? isSignOutBlocked = null) =>
     [
-        WithoutArguments("get_account_status", "Get the sign-in status, account ID and nickname for the active publisher.",
-            new ToolAnnotations { ReadOnlyHint = true, OpenWorldHint = false },
+        WithoutArguments("get_account_status",
+            "Get the sign-in status, account availability, sign-in dialog state, account ID, and nickname for the active publisher.",
+            new ToolAnnotations { ReadOnlyHint = true, IdempotentHint = true, OpenWorldHint = false },
             _ => ValueTask.FromResult(JsonMcpTool.Result(ReadStatus(isSignInDialogOpen?.Invoke() == true),
                 AccountMcpJsonContext.Default.McpAccountStatus)), dispatch),
-        WithoutArguments("sign_out", "Sign out of the active publisher's account.",
+        WithoutArguments("sign_out",
+            "Sign out of the active publisher's account. Does not affect the other publisher's saved session.",
             new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = true, IdempotentHint = true, OpenWorldHint = false },
             token => SignOutAsync(isSignOutBlocked, token), dispatch),
         GameMcpTools.ForGame("get_game_roles",
-            "List the signed-in account's characters for a game, including UID, role ID, nickname and server.",
+            "List the signed-in account's characters for app_code from list_games under the active publisher, including UID, role ID, nickname, and server. Requires an active sign-in.",
             ReadRemote, (appCode, _, token) => QueryAsync(appCode, ReadRolesAsync, token), dispatch: dispatch),
         GameMcpTools.ForGame("get_game_dashboard",
-            "Get the default or bound character's dashboard, including level, sanity and task progress where available.",
+            "Get character dashboard stats (such as level, Sanity, and daily/weekly mission progress) for a supported game (app_code from list_games) under the active publisher. Requires sign-in; GRYPHLINE also requires a bound character. To show or hide the dashboard panel in the launcher window, use set_character_panel_visibility.",
             ReadRemote, (appCode, _, token) => QueryAsync(appCode, ReadDashboardAsync, token), dispatch: dispatch),
     ];
 

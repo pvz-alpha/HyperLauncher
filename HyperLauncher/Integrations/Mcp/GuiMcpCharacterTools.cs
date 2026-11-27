@@ -31,7 +31,7 @@ internal sealed class GuiMcpCharacterTools(
         new JsonMcpTool(new Tool
         {
             Name = "set_character_panel_visibility",
-            Description = "Show or hide the selected game's character panel in the launcher window. Opening it shows the game home page. Use get_game_dashboard to retrieve character stats.",
+            Description = "Show or hide the currently selected game's character dashboard panel in the HyperLauncher window (opening it shows the game home page). Requires sign-in and non-immersion mode. Call select_game first if targeting another game, or use get_game_dashboard to read character stats as data.",
             InputSchema = DashboardInput,
             Annotations = new ToolAnnotations
             {

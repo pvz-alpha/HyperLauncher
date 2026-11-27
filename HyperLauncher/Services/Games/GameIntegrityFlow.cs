@@ -5,23 +5,34 @@ using HyperSDK.Orchestration;
 namespace HyperLauncher.Services.Games;
 
 public sealed class GameIntegrityFlow(
-    IGameActionService actions, PreDownloadService preDownload, IDialogService dialogs,
-    ILocalizationService localization)
+    GameActionService actions, PreDownloadService preDownload, IDialogService dialogs,
+    ILocalizationService localization, IGameRegistry registry, ISettingsService settings)
 {
     public async Task StartAsync(string appCode)
     {
-        if (!CanStart(appCode)) return;
+        if (appCode.Length != 0 && registry.Find(appCode) is { } installation)
+            await StartForInstallationAsync(installation);
+    }
+
+    internal async Task<bool> StartForInstallationAsync(InstalledGame installation)
+    {
+        var appCode = installation.AppCode;
+        var publisher = settings.Launcher.Publisher;
+        if (!IsCurrent() || !CanStart(appCode)) return false;
 
         var confirmed = await dialogs.ConfirmAsync(
             localization["game.one_click_repair_reminder"],
             localization["game.scan_currently_installed_game_performed_confirm_missing"],
             localization["game.start_repair"],
             localization["modal.cancel"]);
-        if (!confirmed || !CanStart(appCode)) return;
+        if (!confirmed || !IsCurrent() || !CanStart(appCode)) return false;
 
-        await actions.StartIntegrityCheckAsync(appCode);
+        return await actions.StartIntegrityCheckForInstallationAsync(installation);
+
+        bool IsCurrent() => settings.Launcher.Publisher == publisher &&
+                            registry.Find(appCode) is { } current && installation.HasSameIdentity(current);
     }
 
-    private bool CanStart(string appCode) => appCode.Length != 0 && actions.CanStartIntegrityCheck(appCode) &&
+    internal bool CanStart(string appCode) => actions.CanStartIntegrityCheck(appCode) &&
         !preDownload.IsBusyFor(appCode);
 }

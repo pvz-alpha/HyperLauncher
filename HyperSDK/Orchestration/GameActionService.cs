@@ -638,6 +638,8 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         if (!inputs.Availability.AllowsDownload) return false;
         if (requiresUpdateState && (_selectedAppCode != appCode ||
             MainButtonStateMachine.Resolve(inputs) != MainButtonState.UpdateGame)) return false;
+        if (operation == LauncherOperation.Verify && MainButtonStateMachine.Resolve(inputs) != MainButtonState.StartGame)
+            return false;
         var installed = _registry.Find(appCode);
         if (expected is not null && (installed is null || !installed.HasSameIdentity(expected))) return false;
 
@@ -660,12 +662,18 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
     public bool CanStartIntegrityCheck(string appCode) =>
         MainButtonStateMachine.Resolve(BuildInputs(appCode)) == MainButtonState.StartGame;
 
-    public async Task<bool> StartIntegrityCheckAsync(string appCode, CancellationToken cancellationToken = default)
+    public Task<bool> StartIntegrityCheckAsync(string appCode, CancellationToken cancellationToken = default) =>
+        StartIntegrityCheckCoreAsync(appCode, expected: null, cancellationToken);
+
+    public Task<bool> StartIntegrityCheckForInstallationAsync(InstalledGame expected, CancellationToken cancellationToken = default) =>
+        StartIntegrityCheckCoreAsync(expected.AppCode, expected, cancellationToken);
+
+    private async Task<bool> StartIntegrityCheckCoreAsync(string appCode, InstalledGame? expected, CancellationToken cancellationToken)
     {
         if (_integrity is null || !CanStartIntegrityCheck(appCode) ||
             await IsGameRunningAsync(appCode, cancellationToken).ConfigureAwait(false)) return false;
 
-        return await StartAsync(appCode, LauncherOperation.Verify, cancellationToken).ConfigureAwait(false);
+        return await StartAsync(appCode, LauncherOperation.Verify, cancellationToken, expected: expected).ConfigureAwait(false);
     }
 
     private async Task RunDetachedAsync(Job job)

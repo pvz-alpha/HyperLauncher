@@ -11,11 +11,10 @@ using HyperSDK.Abstractions;
 using HyperSDK.Mcp;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
-using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 
 namespace HyperLauncher.Integrations.Mcp;
 
+/// <summary>GUI 宿主的游戏操作实现：把共享 MCP 协议动作接入主窗口确认弹窗、下载调度与桌面快捷方式反馈。</summary>
 internal sealed class GuiMcpOperations(
     IGameCatalogService catalog,
     IGameRegistry registry,
@@ -24,14 +23,17 @@ internal sealed class GuiMcpOperations(
     GameActionService actions,
     PreDownloadService preDownload,
     GamePrimaryActionFlow primaryFlow,
+    GameIntegrityFlow integrityFlow,
     GameUninstallFlow uninstallFlow,
+    LauncherShortcutService shortcuts,
     INavigationService navigation,
     IDialogService dialogs,
     GameMcpStateReader gameStates) : IGameMcpOperations
 {
     private readonly Dictionary<(LauncherRegion Publisher, string AppCode), McpOperationResult> _lastRequests = [];
     private bool _submitting;
-    private bool IsSubmissionBlocked => _submitting || dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation;
+
+    internal bool IsSubmissionBlocked => _submitting || dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation;
 
     public Task<McpGame[]> ListGamesAsync(CancellationToken cancellationToken) =>
         OnUi(gameStates.ListGames, cancellationToken);
@@ -40,68 +42,43 @@ internal sealed class GuiMcpOperations(
     {
         if (catalog.Find(appCode) is not { } game) return null;
         appCode = game.AppCode;
-        if (refresh) await actions.RefreshAsync(appCode, cancellationToken).ConfigureAwait(false);
+        if (refresh)
+            await gameStates.RefreshGameAsync(appCode, cancellationToken).ConfigureAwait(false);
         return await OnUi(() =>
             gameStates.ReadGameState(appCode, _lastRequests.GetValueOrDefault((settings.Launcher.Publisher, appCode))),
             cancellationToken).ConfigureAwait(false);
     }
 
-
     public Task<McpOperationResult> StartAsync(
         string appCode, McpGameAction action, string? installPath, CancellationToken cancellationToken) =>
-        SubmitAsync(appCode, action switch
-        {
-            McpGameAction.Install => MainButtonAction.Install,
-            McpGameAction.Update => MainButtonAction.Update,
-            McpGameAction.Launch => MainButtonAction.Launch,
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
-        }, installPath, cancellationToken);
+        action == McpGameAction.Uninstall
+            ? OnUi(() => SubmitUninstall(appCode, installPath), cancellationToken)
+            : SubmitAsync(appCode, action, installPath, cancellationToken);
 
-    public IReadOnlyList<McpServerTool> CreateGuiTools() =>
-    [
-        CreateGuiTool("select_game", "Select the game in HyperLauncher and show its home page.", SelectGameAsync),
-        GameMcpTools.CreateOrderTool(catalog, selection, GuiMcpDispatch.InvokeAsync),
-        GameMcpTools.CreatePauseTool(catalog, actions),
-        CreateGuiTool("resume_game_download", "Resume a paused or interrupted main download for this game.",
-            (appCode, token) => SubmitAsync(appCode, MainButtonAction.Resume, null, token)),
-        GameMcpTools.ForGame("uninstall_game",
-            "Request removal of the active installation. The user must confirm the installation path in HyperLauncher.",
-            new ToolAnnotations { ReadOnlyHint = false, DestructiveHint = true },
-            async (appCode, installPath, token) => JsonMcpTool.Result(
-                await OnUi(() => SubmitUninstall(appCode, installPath), token).ConfigureAwait(false)), allowInstallPath: true),
-    ];
-
-    private static McpServerTool CreateGuiTool(
-        string name, string description, Func<string, CancellationToken, Task<McpOperationResult>> action) =>
-        GameMcpTools.ForGame(name, description, new ToolAnnotations { ReadOnlyHint = false },
-            async (appCode, _, token) => JsonMcpTool.Result(await action(appCode, token).ConfigureAwait(false)));
-
-    private async Task<McpOperationResult> SelectGameAsync(string appCode, CancellationToken cancellationToken) =>
+    internal async Task<McpOperationResult> CreateShortcutAsync(string appCode, CancellationToken cancellationToken) =>
         await await OnUi(async () =>
         {
             if (catalog.Find(appCode) is not { } game) return UnknownGame();
-            if (IsSubmissionBlocked) return Busy();
-            await selection.SelectAsync(game.AppCode, cancellationToken);
-            navigation.NavigateTo(AppPage.GameHome);
-            return new McpOperationResult("ok");
+            return await shortcuts.CreateWithFeedbackAsync(game.AppCode, cancellationToken)
+                ? new McpOperationResult("ok")
+                : new("shortcut_failed", "The launcher could not create the desktop shortcut.");
         }, cancellationToken);
 
     private async Task<McpOperationResult> SubmitAsync(
-        string appCode, MainButtonAction action, string? installPath, CancellationToken cancellationToken) =>
+        string appCode, McpGameAction action, string? installPath, CancellationToken cancellationToken) =>
         await await OnUi(() => SubmitOnUiAsync(appCode, action, installPath, cancellationToken), cancellationToken);
 
     private async Task<McpOperationResult> SubmitOnUiAsync(
-        string appCode, MainButtonAction action, string? installPath, CancellationToken cancellationToken)
+        string appCode, McpGameAction action, string? installPath, CancellationToken cancellationToken)
     {
         if (catalog.Find(appCode) is not { } game) return UnknownGame();
         appCode = game.AppCode;
-        if (IsSubmissionBlocked || actions.IsBusyFor(appCode) ||
-            preDownload.IsBusyFor(appCode)) return Busy();
+        if (IsSubmissionBlocked || IsGameBusy()) return Busy();
 
         string? requestedPath = null;
         if (installPath is not null && (requestedPath = GameMcpTools.NormalizeInstallPath(installPath)) is null)
             return new("invalid_install_path", "Provide a fully qualified Windows installation directory.");
-        if (action == MainButtonAction.Install && requestedPath is not null &&
+        if (action == McpGameAction.Install && requestedPath is not null &&
             (requestedPath.Length < 3 || !char.IsAsciiLetter(requestedPath[0]) || requestedPath[1] != ':'))
             return new("invalid_install_path", "Choose a local drive for a new installation.");
 
@@ -110,19 +87,31 @@ internal sealed class GuiMcpOperations(
         try
         {
             var publisher = settings.Launcher.Publisher;
-            await actions.RefreshAsync(appCode, cancellationToken);
+            if (action == McpGameAction.PreDownload) await preDownload.RefreshAsync(appCode, cancellationToken);
+            else await actions.RefreshAsync(appCode, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var installed = registry.Find(appCode);
             var state = actions.GetStatus(appCode).State;
             if (settings.Launcher.Publisher != publisher || catalog.Find(appCode) is null)
                 return new("state_changed", "The active publisher changed. Query list_games again.");
-            if (action != MainButtonAction.Install && requestedPath is not null && !GameMcpTools.SameInstallPath(installed?.InstallPath, requestedPath))
+            if (action != McpGameAction.Install && requestedPath is not null && !GameMcpTools.SameInstallPath(installed?.InstallPath, requestedPath))
                 return new("installation_changed", "The active installation does not match the requested path.");
-            if (MainButtonStateMachine.ActionFor(state) != action)
-                return new("invalid_state", $"The game state is {GameMcpStateReader.StateName(state)}. Query get_game_status before retrying.");
-            if (action is MainButtonAction.Launch or MainButtonAction.Update && installed is null)
+            if (installed is null && action is McpGameAction.Launch or McpGameAction.Update or
+                McpGameAction.PreDownload or McpGameAction.VerifyIntegrity)
                 return new("invalid_state", "An active installed copy is required.");
-            if (dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation) return Busy();
+            if (action == McpGameAction.PreDownload)
+            {
+                var preState = preDownload.GetStatus(appCode).State;
+                if (PreDownloadStateMachine.ActionFor(preState) is not (MainButtonAction.Install or MainButtonAction.Resume))
+                    return new("invalid_state", $"The pre-download state is {GameMcpStateReader.StateName(preState)}. Query get_game_status before retrying.");
+            }
+            else if (action == McpGameAction.VerifyIntegrity
+                ? !integrityFlow.CanStart(appCode)
+                : MainButtonStateMachine.ActionFor(state) != PrimaryActionFor(action))
+            {
+                return new("invalid_state", $"The game state is {GameMcpStateReader.StateName(state)}. Query get_game_status before retrying.");
+            }
+            if (dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation || IsGameBusy()) return Busy();
             if (GetWindow() is not { } window)
                 return new("unavailable", "The launcher window is unavailable.");
 
@@ -140,25 +129,42 @@ internal sealed class GuiMcpOperations(
             var target = (publisher, appCode);
             _lastRequests[target] = accepted;
             handedOff = true;
-            _ = CompleteRequestAsync(game, state, installed, requestedPath, target, requestId);
+            _ = CompleteRequestAsync(game, action, state, installed, requestedPath, target, requestId);
             return accepted;
         }
         finally
         {
             if (!handedOff) _submitting = false;
         }
+
+        bool IsGameBusy() => actions.IsBusyFor(appCode) ||
+            (action != McpGameAction.Launch && preDownload.IsBusyFor(appCode));
     }
 
-    private async Task CompleteRequestAsync(Game game, MainButtonState state, InstalledGame? installation,
+    private static MainButtonAction PrimaryActionFor(McpGameAction action) => action switch
+    {
+        McpGameAction.Install => MainButtonAction.Install,
+        McpGameAction.Update => MainButtonAction.Update,
+        McpGameAction.Launch => MainButtonAction.Launch,
+        McpGameAction.ResumeDownload => MainButtonAction.Resume,
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
+    };
+
+    private async Task CompleteRequestAsync(Game game, McpGameAction action, MainButtonState state, InstalledGame? installation,
         string? installPath, (LauncherRegion, string) target, string requestId)
     {
         try
         {
             // 请求提交后沿用窗口确认；客户端断开时已排入的 GUI 任务仍由启动器管理。
-            var submitted = await primaryFlow.InvokeRequestedAsync(game, state, installation, installPath);
+            var submitted = action switch
+            {
+                McpGameAction.PreDownload => installation is not null && await primaryFlow.InvokeRequestedPreDownloadAsync(installation),
+                McpGameAction.VerifyIntegrity => installation is not null && await integrityFlow.StartForInstallationAsync(installation),
+                _ => await primaryFlow.InvokeRequestedAsync(game, state, installation, installPath),
+            };
             _lastRequests[target] = (submitted, dialogs.CurrentRequest) switch
             {
-                (true, _) => new(state == MainButtonState.StartGame ? "started" : "submitted", OperationId: requestId),
+                (true, _) => new(action == McpGameAction.Launch ? "started" : "submitted", OperationId: requestId),
                 (false, DialogRequest.Login) => new("requires_sign_in", "Sign in from the launcher window and retry.", requestId),
                 _ => new("not_started", "The launcher did not start the operation. Check its state or any on-screen notice.", requestId),
             };
@@ -178,6 +184,8 @@ internal sealed class GuiMcpOperations(
     {
         if (catalog.Find(appCode) is not { } game) return UnknownGame();
         if (IsSubmissionBlocked) return Busy();
+        if (installPath is not null && GameMcpTools.NormalizeInstallPath(installPath) is null)
+            return new("invalid_install_path", "Provide a fully qualified Windows installation directory.");
         if (registry.Find(game.AppCode) is not { } installation)
             return new("invalid_state", "An active installed copy is required.");
         if (installPath is not null && !GameMcpTools.SameInstallPath(installation.InstallPath, installPath))

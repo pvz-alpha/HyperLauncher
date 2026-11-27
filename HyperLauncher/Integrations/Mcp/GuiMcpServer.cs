@@ -28,7 +28,7 @@ internal enum McpListenerState
 
 internal readonly record struct McpListenerStatus(McpListenerState State, int Port = 0);
 
-internal sealed class GuiMcpServer(ISettingsService settings, GuiMcpOperations operations,
+internal sealed class GuiMcpServer(ISettingsService settings, GameMcpToolset sharedGames, GuiMcpOperations operations,
     GuiMcpPresentationTools presentationTools, GuiMcpAccountTools accountTools, GuiMcpCharacterTools characterTools,
     GuiMcpSettingsTools settingsTools) : IDisposable
 {
@@ -65,8 +65,7 @@ internal sealed class GuiMcpServer(ISettingsService settings, GuiMcpOperations o
     /// <summary>创建 GUI MCP 监听器实际注册的全部工具，供监听器构建与工具目录共用。</summary>
     public IReadOnlyList<McpServerTool> CreateTools() =>
     [
-        .. GameMcpTools.Create(operations),
-        .. operations.CreateGuiTools(),
+        .. sharedGames.Create(operations, GuiMcpDispatch.InvokeAsync, operations.CreateShortcutAsync),
         .. presentationTools.Create(),
         .. accountTools.Create(),
         .. characterTools.Create(),

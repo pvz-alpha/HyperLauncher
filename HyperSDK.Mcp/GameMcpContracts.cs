@@ -18,6 +18,10 @@ public enum McpGameAction
     Install,
     Update,
     Launch,
+    ResumeDownload,
+    PreDownload,
+    VerifyIntegrity,
+    Uninstall,
 }
 
 public sealed record McpGame(
@@ -25,7 +29,11 @@ public sealed record McpGame(
     string Name,
     string Publisher,
     bool IsSelected,
-    McpInstallation[] Installations);
+    McpInstallation[] Installations)
+{
+    /// <summary>跨语言稳定的英文产品名，便于 AI 在任意界面语言下识别游戏。</summary>
+    public string? ProductName { get; init; }
+}
 
 public sealed record McpInstallation(
     string Path,

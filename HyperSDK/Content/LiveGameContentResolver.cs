@@ -273,6 +273,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
     public Task<GameBuild?> GetBuildAsync(string appCode, CancellationToken cancellationToken = default) =>
         GetBuildAsync(appCode, forceRefresh: false, cancellationToken);
 
+    public Task<GameBuild?> RefreshBuildAsync(string appCode, CancellationToken cancellationToken = default) =>
+        GetBuildAsync(appCode, forceRefresh: true, cancellationToken);
+
     public async Task<GameVersionInfo?> RefreshAsync(
         GameVersionInfo stale, CancellationToken cancellationToken = default)
     {
@@ -552,8 +555,9 @@ public sealed class LiveGameContentResolver : IGameContentResolver
         return new RequestContext(options, bootstrap, diskType);
     }
 
-    internal GameVersionInfo? ToVersionInfo(GameBuild build)
+    public GameVersionInfo? ToVersionInfo(GameBuild build)
     {
+        ArgumentNullException.ThrowIfNull(build);
         var response = build.Response;
         var version = Trimmed(response.Version) ?? Trimmed(response.ClientVersion);
         if (version is null) return null;
