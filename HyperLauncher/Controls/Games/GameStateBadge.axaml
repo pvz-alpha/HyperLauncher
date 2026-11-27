@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels.Games"
+             xmlns:controls="using:HyperLauncher.Controls.Games"
+             x:Class="HyperLauncher.Controls.Games.GameStateBadge"
+             x:DataType="vm:GameTileViewModel"
+             x:CompileBindings="True">
+
+  <Panel>
+
+    <Border IsVisible="{Binding $parent[controls:GameStateBadge].Compact}"
+            MinWidth="20" Height="20"
+            Padding="3,0"
+            CornerRadius="10"
+            BorderThickness="{StaticResource HlBorderThicknessRing}"
+            BorderBrush="{DynamicResource HlSurfaceBrush}"
+            Background="{DynamicResource HlSurfaceStrongBrush}">
+      <Panel>
+        <Viewbox Width="11" Height="11"
+                 Stretch="Uniform"
+                 IsVisible="{Binding !HasProgress}">
+          <Path Data="{Binding BadgeIcon}"
+                Fill="{Binding BadgeFill}"
+                Stroke="{Binding BadgeStroke}"
+                StrokeThickness="{Binding BadgeStrokeThickness}"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                Stretch="None" />
+        </Viewbox>
+        <TextBlock Theme="{StaticResource HlTextMicro}"
+                   FontSize="9"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{Binding Accent}"
+                   Text="{Binding ProgressText}"
+                   IsVisible="{Binding HasProgress}" />
+      </Panel>
+    </Border>
+
+    <StackPanel IsVisible="{Binding $parent[controls:GameStateBadge].Expanded}"
+                Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+      <Panel Width="14" Height="16" VerticalAlignment="Center">
+        <Viewbox MaxWidth="12" MaxHeight="12" Stretch="Uniform"
+                 HorizontalAlignment="Center" VerticalAlignment="Center">
+          <!-- 保留原路径坐标，以图形包围盒居中，避免把画布偏移算入缩放。 -->
+          <Path Data="{Binding BadgeIcon}"
+                Fill="{Binding BadgeFill}"
+                Stroke="{Binding BadgeStroke}"
+                StrokeThickness="{Binding BadgeStrokeThickness}"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                Stretch="Uniform" />
+        </Viewbox>
+      </Panel>
+      <TextBlock Theme="{StaticResource HlTextCaption}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource HlTextSubtleBrush}"
+                 Text="{Binding BadgeLabel}"
+                 IsVisible="{Binding HasBadgeLabel}" />
+      <TextBlock Theme="{StaticResource HlTextCaption}"
+                 VerticalAlignment="Center"
+                 Foreground="{Binding Accent}"
+                 Text="{Binding ProgressText}"
+                 IsVisible="{Binding HasProgress}" />
+    </StackPanel>
+  </Panel>
+</UserControl>

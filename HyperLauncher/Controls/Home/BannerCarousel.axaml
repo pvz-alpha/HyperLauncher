@@ -1,0 +1,183 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels.Home"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="260" d:DesignHeight="146"
+             x:Class="HyperLauncher.Controls.Home.BannerCarousel"
+             x:DataType="vm:BannerCarouselViewModel"
+             x:CompileBindings="True"
+             Width="{StaticResource HlBannerBlockWidth}"
+             Height="{StaticResource HlBannerBlockHeight}">
+
+  <UserControl.Resources>
+    <DrawingImage x:Key="CarouselArrowIcon">
+      <DrawingGroup>
+        <!-- 保留官方内联 SVG 的 16×16 画布，避免按图形边界重新居中。 -->
+        <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+        <GeometryDrawing Brush="White" Geometry="F1 M4.58008 12.8149L5.99414 14.229L9.17285 11.0513L7.75781 9.63623L4.58008 12.8149ZM4.5918 3.64014L9.17285 8.22021L9.17188 8.22217L10.5859 9.63623L12 8.22217L11.1855 7.40576L6.00586 2.22607L4.5918 3.64014Z" />
+      </DrawingGroup>
+    </DrawingImage>
+
+    <ControlTheme x:Key="CarouselArrowButton" TargetType="Button">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="#8C18171A" />
+      <Setter Property="BorderBrush" Value="#1AFFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}" />
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="#C718171A" />
+      </Style>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Border.hl-carousel-dot">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Background" Value="{DynamicResource HlOverlay55Brush}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.3" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.hl-carousel-dot.current">
+      <Setter Property="Background" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="Panel#NavigationControls">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+    </Style>
+    <Style Selector="Panel#NavigationControls.motion">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity"
+                            Duration="{StaticResource HlDurationNormal}"
+                            Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.hl-carousel:pointerover Panel#NavigationControls">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
+    </Style>
+    <Style Selector="Panel#NavigationControls.motion Button.hl-carousel-arrow">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background"
+                           Duration="{StaticResource HlDurationFast}"
+                           Easing="{StaticResource HlEaseStandard}" />
+        </Transitions>
+      </Setter>
+    </Style>
+  </UserControl.Styles>
+
+  <Border Name="Frame"
+          Classes="hl-carousel"
+          Background="{DynamicResource HlPanelBrush}"
+          ClipToBounds="True"
+          PointerEntered="OnPointerEntered"
+          PointerExited="OnPointerExited">
+
+    <Panel>
+
+      <StackPanel IsVisible="{Binding IsEmpty}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="{StaticResource HlSpacing8}">
+        <Border Width="34" Height="24"
+                HorizontalAlignment="Center"
+                CornerRadius="{StaticResource HlCornerRadiusSmall}"
+                BorderThickness="{StaticResource HlBorderThicknessThin}"
+                BorderBrush="{DynamicResource HlBorderStrongBrush}" />
+        <TextBlock Theme="{StaticResource HlTextCaption}"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource HlTextTertiaryBrush}"
+                   Text="{Binding Strings.Empty}" />
+      </StackPanel>
+
+      <TransitioningContentControl Name="Stage"
+                                   Content="{Binding CurrentFrame}"
+                                   IsTransitionReversed="{Binding IsTransitionReversed}"
+                                   IsVisible="{Binding HasSlides}"
+                                   Cursor="Hand"
+                                   PointerPressed="OnSlidePressed">
+        <TransitioningContentControl.ContentTemplate>
+          <DataTemplate x:DataType="vm:BannerFrame">
+            <Image Source="{Binding Image}"
+                   Stretch="UniformToFill" />
+          </DataTemplate>
+        </TransitioningContentControl.ContentTemplate>
+      </TransitioningContentControl>
+
+      <Panel Name="NavigationControls"
+             Classes.motion="{Binding AllowMotion}"
+             IsVisible="{Binding CanCycle}">
+        <Button Classes="hl-carousel-arrow"
+                Theme="{StaticResource CarouselArrowButton}"
+                HorizontalAlignment="Left"
+                Margin="8,0,0,0"
+                Command="{Binding Previous}"
+                AutomationProperties.Name="{Binding Strings.Previous}">
+          <Image Source="{StaticResource CarouselArrowIcon}" Width="16" Height="16" RenderTransform="rotate(180deg)" />
+        </Button>
+
+        <Button Classes="hl-carousel-arrow"
+                Theme="{StaticResource CarouselArrowButton}"
+                HorizontalAlignment="Right"
+                Margin="0,0,8,0"
+                Command="{Binding Next}"
+                AutomationProperties.Name="{Binding Strings.Next}">
+          <Image Source="{StaticResource CarouselArrowIcon}" Width="16" Height="16" />
+        </Button>
+
+        <ItemsControl ItemsSource="{Binding Slides}"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Bottom"
+                      Margin="0,0,10,9">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BannerSlide">
+
+              <Button Width="14" Height="14"
+                      MinWidth="0" MinHeight="0"
+                      Padding="0"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      Cursor="Hand"
+                      CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((vm:BannerCarouselViewModel)DataContext).Select}">
+                <Border Classes="hl-carousel-dot" Classes.current="{Binding IsCurrent}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Panel>
+
+    </Panel>
+  </Border>
+</UserControl>

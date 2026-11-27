@@ -1,0 +1,176 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="using:Avalonia.Data.Converters"
+             xmlns:controls="using:HyperLauncher.Controls.Rendering"
+             xmlns:homeControls="using:HyperLauncher.Controls.Home"
+             xmlns:overlays="using:HyperLauncher.Controls.Overlays"
+             xmlns:panels="using:HyperLauncher.Views.Panels"
+             xmlns:vm="using:HyperLauncher.ViewModels.Home"
+             x:Class="HyperLauncher.Controls.Home.MediaRail"
+             x:DataType="vm:GameHomeViewModel"
+             x:CompileBindings="True"
+             Name="RailControl"
+             ClipToBounds="False"
+             HorizontalAlignment="Right"
+             VerticalAlignment="Center"
+             Width="{StaticResource HlMediaRailWidth}"
+             IsVisible="{Binding IsMediaRailVisible}">
+
+  <UserControl.Resources>
+    <ControlTheme x:Key="MediaRailButtonTheme" TargetType="Button">
+      <Setter Property="Width" Value="54" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="ToolTip.Placement" Value="Left" />
+      <Setter Property="ToolTip.HorizontalOffset" Value="20" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel Background="Transparent">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Panel#SurveyDot.animated Ellipse#SurveyRipple">
+      <Style.Animations>
+        <Animation Duration="0:0:1" IterationCount="Infinite">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="ScaleTransform.ScaleX" Value="1" />
+            <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="ScaleTransform.ScaleX" Value="3.333" />
+            <Setter Property="ScaleTransform.ScaleY" Value="3.333" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <controls:BackdropBlur BlurRadius="6" CornerRadius="{StaticResource HlCornerRadiusRailLeft}"
+                           IsHitTestVisible="False" />
+    <!-- OuterBorderEdge 使用几何路径绘制描边，Avalonia 的这条路径不绘制 BoxShadow。 -->
+    <Border CornerRadius="{StaticResource HlCornerRadiusRailLeft}" BackgroundSizing="CenterBorder"
+            BoxShadow="0 2 12.12 0 #A6000000" IsHitTestVisible="False" />
+    <Border CornerRadius="{StaticResource HlCornerRadiusRailLeft}"
+            Background="#4D000000" BackgroundSizing="OuterBorderEdge"
+            BorderBrush="{StaticResource HlBorderBrush}" BorderThickness="1" />
+    <homeControls:MediaRailHighlight Name="HoverHighlight" Margin="1" ClipToBounds="False"
+                                 IsHitTestVisible="False" />
+    <StackPanel Margin="1,13" Spacing="9">
+        <ItemsControl ItemsSource="{Binding MediaLinks}" IsVisible="{Binding HasMediaLinks}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:MediaLink">
+              <Grid Name="MediaTarget"
+                    Height="30"
+                    Background="Transparent"
+                    PointerEntered="OnMediaPointerEntered"
+                    PointerExited="OnMediaPointerExited">
+                <Button Theme="{StaticResource MediaRailButtonTheme}"
+                        HorizontalAlignment="Right"
+                        PointerEntered="OnButtonPointerEntered" PointerExited="OnButtonPointerExited"
+                        Command="{Binding $parent[homeControls:MediaRail].((vm:GameHomeViewModel)DataContext).OpenLink}"
+                        CommandParameter="{Binding}">
+                  <Grid Width="{StaticResource HlIconSizeRail}" Height="{StaticResource HlIconSizeRail}">
+                    <Image Source="{Binding IconKey, Converter={x:Static panels:ThemeIcons.Image}}"
+                           IsVisible="{Binding HasIcon}" />
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource HlTextSecondaryBrush}"
+                               Text="{Binding Monogram}"
+                               IsVisible="{Binding !HasIcon}" />
+                  </Grid>
+                </Button>
+
+                <overlays:HoverPopup PlacementTarget="{Binding #MediaTarget}"
+                       Placement="LeftEdgeAlignedTop"
+                       FadeDuration="{StaticResource HlDurationNormal}"
+                       IsShown="{Binding IsFlyoutOpen, Mode=TwoWay}">
+                  <Grid ColumnDefinitions="Auto,10"
+                        Background="Transparent"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        PointerEntered="OnFlyoutPointerEntered"
+                        PointerExited="OnFlyoutPointerExited">
+                    <homeControls:SidebarFlyout Grid.Column="0"
+                                            Item="{Binding Item}" />
+                    <Border Grid.Column="1" Background="Transparent" />
+                  </Grid>
+                </overlays:HoverPopup>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Panel>
+          <Panel.IsVisible>
+            <MultiBinding Converter="{x:Static converters:BoolConverters.Or}">
+              <Binding Path="Dashboard.IsAvailable" />
+              <Binding Path="Survey.IsVisible" />
+            </MultiBinding>
+          </Panel.IsVisible>
+          <!-- 分隔线占用两组按钮之间的间距，Avalonia 会把负的期望高度钳到 0。 -->
+          <Rectangle Width="18" Height="1" Margin="0,-5,0,0"
+                     HorizontalAlignment="Center" VerticalAlignment="Top"
+                     Fill="#66FFFFFF" IsHitTestVisible="False"
+                     IsVisible="{Binding ShowDashboardSeparator}" />
+          <StackPanel Spacing="10">
+            <Button Theme="{StaticResource MediaRailButtonTheme}" Classes="utility"
+                    HorizontalAlignment="Right"
+                    PointerEntered="OnButtonPointerEntered" PointerExited="OnButtonPointerExited"
+                    Command="{Binding ToggleDashboard}"
+                    ToolTip.Tip="{Binding DashboardToggleLabel}"
+                    IsVisible="{Binding Dashboard.IsAvailable}">
+              <Image Width="{StaticResource HlIconSizeRail}"
+                     Height="{StaticResource HlIconSizeRail}"
+                     Source="{StaticResource IconDashboardToggle}" />
+            </Button>
+
+            <Panel IsVisible="{Binding Survey.IsVisible}">
+              <Button Theme="{StaticResource MediaRailButtonTheme}" Classes="utility"
+                      HorizontalAlignment="Right"
+                      PointerEntered="OnButtonPointerEntered" PointerExited="OnButtonPointerExited"
+                      Command="{Binding Survey.Open}"
+                      AutomationProperties.Name="{Binding SurveyLabel}"
+                      ToolTip.Tip="{Binding SurveyLabel}">
+                <Canvas Width="30" Height="30">
+                  <Path Data="{StaticResource IconSidebarSurveyClipboard}" Stroke="White" StrokeThickness="1.77778" />
+                </Canvas>
+              </Button>
+              <Panel Name="SurveyDot"
+                     Classes.animated="{Binding !IsMotionReduced}"
+                     IsVisible="{Binding Survey.IsNew}"
+                     IsHitTestVisible="False"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Top"
+                     Margin="0,3,15,0"
+                     Width="6" Height="6">
+                <Ellipse Name="SurveyRipple" Fill="#F96F68" IsVisible="{Binding !IsMotionReduced}"
+                         PropertyChanged="OnSurveyRipplePropertyChanged">
+                  <Ellipse.RenderTransform>
+                    <ScaleTransform />
+                  </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse Fill="#F96F68" />
+              </Panel>
+            </Panel>
+          </StackPanel>
+        </Panel>
+    </StackPanel>
+  </Panel>
+</UserControl>

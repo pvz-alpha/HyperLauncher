@@ -1,6 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:controls="using:HyperLauncher.Controls.Overlays"
              x:Class="HyperLauncher.App"
              RequestedThemeVariant="Dark">
 

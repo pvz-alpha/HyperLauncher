@@ -1,0 +1,155 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels.Home"
+             x:Class="HyperLauncher.Controls.Home.HotspotPanel"
+             x:DataType="vm:GameHomeViewModel"
+             x:CompileBindings="True"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Top">
+
+  <UserControl.Styles>
+    <Style Selector="Button.hotspot-art">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.hotspot-art /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.hotspot-art Image.hotspot-button-layer">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="0.4,0,0.2,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hotspot-art Image.hotspot-button-layer.hover">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.hotspot-art.has-hover:pointerover Image.hotspot-button-layer.normal">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.hotspot-art.has-hover:pointerover Image.hotspot-button-layer.hover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <!-- 两层热点按官方 800ms 交叉淡化；减少动态效果时直接切换。
+         官方热点用 Tailwind 的 ease-in-out 类，编译后是 cubic-bezier(.4,0,.2,1)，起步下降很快；
+         视频用内联 CSS 的标准 ease-in-out (.42,0,.58,1)。两者不能混用，否则旧热点淡出拖沓。 -->
+    <Style Selector="StackPanel.hotspot-layer">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <!-- 隐藏层也不能通过 Tab 获得焦点。 -->
+      <Setter Property="IsEnabled" Value="False" />
+    </Style>
+    <Style Selector="StackPanel.hotspot-layer.active">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="IsEnabled" Value="True" />
+    </Style>
+    <Style Selector="Grid.motion > StackPanel.hotspot-layer">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.8" Easing="0.4,0,0.2,1" />
+        </Transitions>
+      </Setter>
+    </Style>
+
+    <Style Selector="Button.hotspot-text">
+      <Setter Property="Height" Value="{StaticResource HlButtonHeightCompact}" />
+      <Setter Property="Padding" Value="{StaticResource HlButtonPadding}" />
+      <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusPillSmall}" />
+      <Setter Property="Background" Value="{DynamicResource HlOverlay15Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource HlBorderThicknessThin}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="FontSize" Value="{StaticResource HlFontSizeLabel}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.hotspot-text:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay25Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderSelectedBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- 官方 0.2.15 把静态热点（single_ent）和动态热点（video_single_ent）叠在同一格中，
+       按壁纸模式切换透明度；未激活层不可点击。动态热点为空时视频下不显示任何热点。 -->
+  <Grid Classes.motion="{Binding !IsMotionReduced}">
+
+    <StackPanel Classes="hotspot-layer"
+                Classes.active="{Binding IsStaticHotspotActive}"
+                Spacing="16"
+                MaxWidth="580">
+      <Image Source="{Binding StaticHotspot.Art}"
+             IsVisible="{Binding StaticHotspot.HasArt}"
+             MaxWidth="580"
+             MaxHeight="180"
+             HorizontalAlignment="Left"
+             Stretch="Uniform" />
+      <Button Classes="hotspot-art"
+              Classes.has-hover="{Binding StaticHotspot.HasButtonHover}"
+              Margin="40,0,0,0"
+              HorizontalAlignment="Left"
+              Command="{Binding OpenHotspot}"
+              IsVisible="{Binding StaticHotspot.HasButtonArt}">
+        <Panel>
+          <Image Name="HotspotButtonNormal"
+                 Classes="hotspot-button-layer normal"
+                 Source="{Binding StaticHotspot.Button}"
+                 MaxHeight="40"
+                 Stretch="Uniform" />
+          <Image Name="HotspotButtonHover"
+                 Classes="hotspot-button-layer hover"
+                 Source="{Binding StaticHotspot.ButtonHover}"
+                 MaxHeight="40"
+                 Stretch="Uniform" />
+        </Panel>
+      </Button>
+      <Button Classes="hotspot-text"
+              Margin="17,0,0,0"
+              HorizontalAlignment="Left"
+              Command="{Binding OpenHotspot}"
+              Content="{Binding StaticHotspot.CallToAction}"
+              IsVisible="{Binding StaticHotspot.HasTextButton}" />
+    </StackPanel>
+
+    <StackPanel Classes="hotspot-layer"
+                Classes.active="{Binding IsVideoHotspotActive}"
+                Spacing="16"
+                MaxWidth="580">
+      <Image Source="{Binding VideoHotspot.Art}"
+             IsVisible="{Binding VideoHotspot.HasArt}"
+             MaxWidth="580"
+             MaxHeight="180"
+             HorizontalAlignment="Left"
+             Stretch="Uniform" />
+      <Button Classes="hotspot-art"
+              Classes.has-hover="{Binding VideoHotspot.HasButtonHover}"
+              Margin="40,0,0,0"
+              HorizontalAlignment="Left"
+              Command="{Binding OpenHotspot}"
+              IsVisible="{Binding VideoHotspot.HasButtonArt}">
+        <Panel>
+          <Image Name="VideoHotspotButtonNormal"
+                 Classes="hotspot-button-layer normal"
+                 Source="{Binding VideoHotspot.Button}"
+                 MaxHeight="40"
+                 Stretch="Uniform" />
+          <Image Name="VideoHotspotButtonHover"
+                 Classes="hotspot-button-layer hover"
+                 Source="{Binding VideoHotspot.ButtonHover}"
+                 MaxHeight="40"
+                 Stretch="Uniform" />
+        </Panel>
+      </Button>
+      <Button Classes="hotspot-text"
+              Margin="17,0,0,0"
+              HorizontalAlignment="Left"
+              Command="{Binding OpenHotspot}"
+              Content="{Binding VideoHotspot.CallToAction}"
+              IsVisible="{Binding VideoHotspot.HasTextButton}" />
+    </StackPanel>
+
+  </Grid>
+</UserControl>

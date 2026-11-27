@@ -70,34 +70,36 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 
 - `HyperLauncher/Program.cs`：FFmpeg 初始化、单实例门禁和 Avalonia 启动。
 - `HyperLauncher/App.axaml.cs`：构建服务、加载设置、创建主窗口、初始化托盘并触发账号/游戏刷新。
-- `HyperLauncher/Services/TrayLifecycleService.cs`：关闭到托盘、托盘菜单、双击恢复和第二实例唤醒。
+- `HyperLauncher/Services/Shell/TrayLifecycleService.cs`：关闭到托盘、托盘菜单、双击恢复和第二实例唤醒。
 - `HyperLauncher/Composition/LauncherBootstrap.cs`：数据目录、设备 ID、渠道和启动器身份。
 - `HyperLauncher/Composition/AppHost.cs`：服务和 ViewModel 的 DI 注册（`AddServices` 与 `AddViewModels` 分开）。
 
-`AppHost` 目前注册真实服务，不要因为 `HyperSDK/Fakes/` 仍存在就误判运行时使用假数据。设计时和个别样例可以使用 Fake，实现代码仍应保持可替换接口。
+`AppHost` 注册实际运行服务。测试专用替身放在 `HyperSDK.Tests` 中，生产项目不包含这些替身。
 
 ### 界面
 
 - `HyperLauncher/Views/MainWindow.axaml`：固定窗口、外框、左右分栏和顶栏按钮。
-- `HyperLauncher/Controls/GameRail.*`：左侧游戏栏以及共享的 `ReorderGesture`。
+- `HyperLauncher/Controls/Games/GameRail.*`：左侧游戏栏以及共享的 `ReorderGesture`。
 - `HyperLauncher/Views/Pages/GameHomeView.*`：游戏主页。
 - `HyperLauncher/Views/Pages/AllGamesView.*`：全部游戏页和卡片网格。
-- `HyperLauncher/ViewModels/GameHomeViewModel.cs`：远程主页内容、背景、公告和侧栏状态。
-- `HyperLauncher/ViewModels/GameRailViewModel.cs`：游戏列表、顺序、选择和快捷操作。
-- `HyperLauncher/Controls/SidebarFlyout.*`、`MediaRail.*`：右侧媒体栏及跨窗口弹层。
-- `HyperLauncher/Views/Dialogs/`：登录、设置、个人中心、消息、完整性检查等对话框。
+- `HyperLauncher/ViewModels/Home/GameHomeViewModel.cs`：远程主页内容、背景、公告和侧栏状态。
+- `HyperLauncher/ViewModels/Games/GameRailViewModel.cs`：游戏列表、顺序、选择和快捷操作。
+- `HyperLauncher/Controls/Home/SidebarFlyout.*`、`MediaRail.*`：右侧媒体栏及跨窗口弹层。
+- `HyperLauncher/Views/Dialogs/` 和 `HyperLauncher/ViewModels/Dialogs/` 按账号、设置、通知和确认提示分组。
+- `HyperLauncher/Integrations/Mcp/`：GUI 的 MCP 监听器、工具和界面适配。共享协议和游戏工具在 `HyperLauncher.Mcp/`。
 
 ### 业务层
 
 - `HyperSDK/Api/`：启动器生产 HTTP API、DTO、源生成 JSON 和缓存键。
 - `HyperSDK/Content/`：接口响应缓存、媒体文件缓存及主页内容解析。
-- `HyperSDK/Session/`：国服密码、短信、扫码、浏览器会话换码和 DPAPI 存储。极验网页宿主位于 `HyperLauncher/Views/Dialogs/AccountVerificationWindow.cs`。
+- `HyperSDK/Session/`：国服密码、短信、扫码、浏览器会话换码和 DPAPI 存储。极验网页宿主位于 `HyperLauncher/Views/Dialogs/Accounts/AccountVerificationWindow.cs`。
 - `HyperSDK/Games/`：官方安装探测、游戏注册、进程启动和 Windows DLL 注入。
 - `HyperSDK/Download/`：分块下载、恢复、限速及任务状态。
 - `HyperSDK/Install/`：清单解析、安装、更新、校验和文件提交。
 - `HyperSDK/Orchestration/`：主按钮、预下载、校验及 UI 状态编排。
 - `HyperSDK/Selection/`：当前游戏与游戏顺序持久化。
 - `HyperSDK/Storage/`：启动器和游戏设置。
+- `HyperSDK/Models/`：GUI、CLI 和独立 SDK 调用方共用的业务模型。MVVM 的模型层也包括 SDK 的业务服务与状态，页面专用展示状态放在各功能的 ViewModel 旁。
 - `HyperSDK.Tests/`：HyperSDK 单元测试，覆盖三款游戏的启动参数、能力门禁、缓存/设置边界，以及官方更新格式和中断状态。
 
 `HyperSDK` 不得引用 Avalonia。UI 通过 `HyperSDK/Abstractions/` 中的接口访问业务服务。
@@ -340,7 +342,7 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 
 ## 7. 拖动排序回弹
 
-`HyperLauncher/Controls/GameRail.axaml.cs` 中的 `ReorderGesture` 同时服务全部游戏页的横向排序和左侧栏的纵向排序。
+`HyperLauncher/Controls/Games/GameRail.axaml.cs` 中的 `ReorderGesture` 同时服务全部游戏页的横向排序和左侧栏的纵向排序。
 
 回弹使用 `TransformOperationsTransition` 将释放位置留下的位移和 `1.04` 倍缩放过渡到 `TransformOperations.Identity`。启动时先保存控件原有的 `Transitions`、`RenderTransform` 和 `ZIndex`，结束后按顺序移除临时过渡并恢复原值。
 

@@ -1,9 +1,9 @@
 using HyperSDK.Content;
 using HyperSDK.Abstractions;
-using HyperSDK.Fakes;
 using HyperSDK.Games;
 using HyperSDK.Install;
 using HyperSDK.Orchestration;
+using HyperSDK.Storage;
 using System.Security.Cryptography;
 using System.Text;
 using Xunit;
@@ -15,18 +15,21 @@ public sealed class GameRegistryRootDiscoveryTests
     [Fact]
     public async Task GroupsMultipleChannelInstallsByAppCode()
     {
-        var parent = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
+        var parent = Path.Combine(root, "games");
         var official = Path.Combine(parent, "official");
         var bilibili = Path.Combine(parent, "bilibili");
-        var settings = new FakeSettingsService();
+        // 将设置目录与安装扫描根目录隔离，避免设置文件落盘影响 AdditionalRoots 探测。
+        var bootstrap = new BootstrapContext { DataDirectory = Path.Combine(root, "data") };
 
         try
         {
             await WriteChannelInstallAsync(official, "1", "1");
             await WriteChannelInstallAsync(bilibili, "2", "2");
 
+            using var settings = new SettingsService(bootstrap);
             using var registry = new GameRegistry(
-                new BootstrapContext(), settings,
+                bootstrap, settings,
                 new GameRegistryOptions
                 {
                     DiscoverOfficialInstallation = false,
@@ -50,37 +53,39 @@ public sealed class GameRegistryRootDiscoveryTests
         }
         finally
         {
-            DeleteDirectory(parent);
+            DeleteDirectory(root);
         }
     }
 
     [Fact]
     public async Task DiscoversUnregisteredInstallUnderConfiguredRoot()
     {
-        var parent = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "HyperLauncher-RegistryTests", Guid.NewGuid().ToString("N"));
+        var parent = Path.Combine(root, "games");
         var appCode = "configured-" + Guid.NewGuid().ToString("N");
         var gameRoot = Path.Combine(parent, appCode);
-        var settings = new FakeSettingsService();
+        var bootstrap = new BootstrapContext { DataDirectory = Path.Combine(root, "data") };
 
         try
         {
+            using var settings = new SettingsService(bootstrap);
             await settings.UpdateLauncherAsync(current => current with { InstallRoot = parent });
             await WriteGameConfigAsync(gameRoot, appCode);
 
-            using var registry = CreateRegistry(settings);
+            using var registry = CreateRegistry(bootstrap, settings);
             await registry.RefreshAsync();
 
             Assert.Equal(Path.GetFullPath(gameRoot), registry.Find(appCode)?.InstallPath);
         }
         finally
         {
-            DeleteDirectory(parent);
+            DeleteDirectory(root);
         }
     }
 
-    private static GameRegistry CreateRegistry(ISettingsService settings) =>
+    private static GameRegistry CreateRegistry(BootstrapContext bootstrap, ISettingsService settings) =>
         new(
-            new BootstrapContext(),
+            bootstrap,
             settings,
             new GameRegistryOptions
             {

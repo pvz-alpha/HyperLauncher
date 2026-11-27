@@ -7,10 +7,11 @@ using Avalonia.Layout;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using HyperLauncher.Controls;
+using HyperLauncher.Controls.Games;
+using HyperLauncher.Presentation;
+using HyperLauncher.Services.Shell;
+using HyperLauncher.ViewModels.Games;
 using HyperLauncher.Composition;
-using HyperLauncher.Services;
-using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Views.Pages;

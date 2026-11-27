@@ -1,0 +1,250 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:input="using:Avalonia.Input"
+             xmlns:dlg="using:HyperLauncher.Views.Dialogs"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs.Accounts"
+             xmlns:accounts="using:HyperSDK.Abstractions"
+             x:Class="HyperLauncher.Views.Dialogs.Accounts.LoginView"
+             x:DataType="vm:LoginViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:LoginViewModel />
+  </Design.DataContext>
+
+  <UserControl.Styles>
+    <Style Selector="TabControl.login-tabs">
+      <Setter Property="Background" Value="{DynamicResource HlOverlayTransparentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <Style Selector="TabItem.login-tab">
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      <Setter Property="FontSize" Value="{DynamicResource HlFontSizeLabel}" />
+      <Setter Property="MinHeight" Value="40" />
+    </Style>
+    <Style Selector="TabItem.login-tab:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="TabItem.login-tab:selected">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Grid.login-field Path">
+      <Setter Property="Stroke" Value="{DynamicResource HlTextTertiaryBrush}" />
+      <Setter Property="StrokeThickness" Value="1.25" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Margin" Value="14,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Grid.login-field TextBox">
+      <Setter Property="Padding" Value="42,0,12,0" />
+    </Style>
+    <Style Selector="TextBlock.login-note">
+      <Setter Property="Theme" Value="{DynamicResource HlTextCaption}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextMutedBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="18" />
+    </Style>
+    <Style Selector="Border.login-error">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HlErrorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+  </UserControl.Styles>
+
+  <dlg:DialogFrame Title="{Binding Title}"
+                   CloseCommand="{Binding CloseCommand}"
+                   ShowClose="{Binding ShowClose}"
+                   CloseTooltip="{Binding CloseTooltip}"
+                   MinWidth="471"
+                   Width="471"
+                   MaxWidth="471">
+
+    <StackPanel Spacing="12">
+
+      <StackPanel Spacing="12" IsVisible="{Binding IsSignedOut}" Margin="0,2,0,0">
+
+        <TabControl SelectedIndex="{Binding SelectedMode, Mode=TwoWay}"
+                    Classes="login-tabs"
+                    IsEnabled="{Binding IsIdle}">
+          <TabItem Classes="login-tab login-tab-password">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabPassword}"
+                       Width="28"
+                       Height="28" />
+                <TextBlock Text="{Binding PasswordModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel Spacing="10" Margin="0,10,0,0">
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Phone, Mode=TwoWay}"
+                         PlaceholderText="{Binding PhoneLabel}"
+                         MaxLength="{Binding AccountMaxLength}"
+                         AutomationProperties.Name="{Binding PhoneLabel}" />
+                <Path Data="{DynamicResource IconLoginPhone}" IsVisible="{Binding CanScan}" />
+              </Grid>
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Password, Mode=TwoWay}"
+                         PlaceholderText="{Binding PasswordLabel}"
+                         PasswordChar="*"
+                         input:InputMethod.IsInputMethodEnabled="False"
+                         AutomationProperties.Name="{Binding PasswordLabel}" />
+                <Path Data="{DynamicResource IconLoginPassword}" />
+              </Grid>
+              <Button Classes="dialog-primary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Content="{Binding PasswordSignInLabel}"
+                      Command="{Binding SignInWithPassword}"
+                      IsEnabled="{Binding CanSignInWithPassword}" />
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Classes="login-tab login-tab-phone-code" IsVisible="{Binding CanScan}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabPhoneCode}"
+                       Width="28"
+                       Height="28" />
+                <TextBlock Text="{Binding PhoneCodeModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel Spacing="10" Margin="0,10,0,0">
+              <Grid Classes="login-field">
+                <TextBox Classes="dialog"
+                         Text="{Binding Phone, Mode=TwoWay}"
+                         PlaceholderText="{Binding PhoneLabel}"
+                         MaxLength="14"
+                         AutomationProperties.Name="{Binding PhoneLabel}" />
+                <Path Data="{DynamicResource IconLoginPhone}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Grid Grid.Column="0" Classes="login-field">
+                  <TextBox Classes="dialog"
+                           Text="{Binding PhoneCode, Mode=TwoWay}"
+                           PlaceholderText="{Binding PhoneCodeLabel}"
+                           MaxLength="6"
+                           AutomationProperties.Name="{Binding PhoneCodeLabel}" />
+                  <Path Data="{DynamicResource IconLoginPhoneCode}" />
+                </Grid>
+                <Button Grid.Column="1"
+                        Classes="dialog-secondary"
+                        MinWidth="116"
+                        Content="{Binding RequestCodeLabel}"
+                        Command="{Binding RequestPhoneCode}"
+                        IsEnabled="{Binding CanRequestPhoneCode}" />
+              </Grid>
+              <Button Classes="dialog-primary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Content="{Binding PhoneCodeSignInLabel}"
+                      Command="{Binding SignInWithPhoneCode}"
+                      IsEnabled="{Binding CanSignInWithPhoneCode}" />
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Classes="login-tab login-tab-scan" IsVisible="{Binding CanScan}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="{DynamicResource IconArtLoginTabScanQr}" Width="28" Height="28" />
+                <TextBlock Text="{Binding ScanModeLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </TabItem.Header>
+            <StackPanel HorizontalAlignment="Center" Spacing="10" Margin="0,12,0,0">
+              <Border Width="164" Height="164" CornerRadius="{DynamicResource HlCornerRadiusMedium}" ClipToBounds="True"
+                      Background="{DynamicResource HlOverlay08Brush}">
+                <Grid>
+                  <Image Source="{Binding ScanImage}" RenderOptions.BitmapInterpolationMode="None"
+                         AutomationProperties.Name="{Binding ScanModeLabel}" />
+                  <Button Classes="dialog-secondary" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          IsVisible="{Binding CanRefreshScan}"
+                          Content="{Binding RefreshScanLabel}" Command="{Binding RefreshScan}" />
+                </Grid>
+              </Border>
+              <TextBlock Classes="dialog-label" TextAlignment="Center" Text="{Binding ScanStatus}" TextWrapping="Wrap" />
+              <TextBlock Classes="login-note" TextAlignment="Center" Text="{Binding ScanHelp}" />
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+
+        <StackPanel Spacing="8" IsVisible="{Binding CanUseThirdParty}" IsEnabled="{Binding IsIdle}">
+          <TextBlock Classes="login-note" Text="{Binding ThirdPartyLabel}" />
+          <UniformGrid Columns="3" ColumnSpacing="8">
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding GoogleLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Google}" />
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding AppleLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Apple}" />
+            <Button Classes="dialog-inline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{Binding FacebookLabel}" Command="{Binding SignInWithProvider}"
+                    CommandParameter="{x:Static accounts:ThirdPartyProvider.Facebook}" />
+          </UniformGrid>
+        </StackPanel>
+
+        <TextBlock Classes="login-note"
+                   Text="{Binding PrivacyNoteText}" />
+
+        <Border Classes="dialog-callout" IsVisible="{Binding IsBusy}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="dialog-label" Text="{Binding ActivityText}" />
+            <ProgressBar Classes="dialog" IsIndeterminate="True" />
+            <Button Classes="dialog-inline" IsVisible="{Binding IsProviderSignIn}"
+                    Content="{Binding CancelLabel}" Command="{Binding CancelProviderSignIn}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="login-error" IsVisible="{Binding HasError}">
+          <TextBlock Classes="dialog-danger-text"
+                     TextWrapping="Wrap"
+                     Text="{Binding Error}" />
+        </Border>
+
+      </StackPanel>
+
+      <StackPanel Spacing="4" IsVisible="{Binding IsSignedIn}">
+
+        <Border Classes="dialog-row">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="dialog-label"
+                       FontWeight="{DynamicResource HlFontWeightSemiBold}"
+                       Text="{Binding SignedInAs}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="dialog-hint" VerticalAlignment="Center" Text="{Binding UidLabel}" />
+              <TextBlock Classes="dialog-mono" Text="{Binding Uid}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="dialog-row last">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="dialog-inline"
+                    Content="{Binding PersonalCentreLabel}"
+                    Command="{Binding ShowPersonalCentre}" />
+            <Button Classes="dialog-inline"
+                    Content="{Binding AccountCentreLabel}"
+                    Command="{Binding OpenAccountCentre}" />
+          </StackPanel>
+        </Border>
+
+        <Button Classes="dialog-danger"
+                HorizontalAlignment="Left"
+                Margin="0,12,0,0"
+                Content="{Binding SignOutLabel}"
+                Command="{Binding SignOut}" />
+
+      </StackPanel>
+    </StackPanel>
+  </dlg:DialogFrame>
+</UserControl>

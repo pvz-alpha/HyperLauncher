@@ -1,0 +1,211 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls.Home"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="200" d:DesignHeight="260"
+             x:Class="HyperLauncher.Controls.Home.SidebarFlyout"
+             x:CompileBindings="True"
+             Name="FlyoutControl"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Top">
+
+  <UserControl.Styles>
+    <Style Selector="Button.hl-media-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="{DynamicResource HlListRowPadding}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hl-media-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+    </Style>
+
+    <Style Selector="Button.hl-media-row:disabled">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
+    <Style Selector="Button.hl-media-tile">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Width" Value="68" />
+      <Setter Property="Padding" Value="0,10" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hl-media-tile:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+    </Style>
+    <Style Selector="Button.hl-media-tile:disabled">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
+    <Style Selector="Button.hl-media-tile.foreign">
+      <Setter Property="Width" Value="104" />
+      <Setter Property="Padding" Value="0,7" />
+    </Style>
+    <Style Selector="TextBlock.hl-media-caption">
+      <Setter Property="Theme" Value="{StaticResource HlTextMicro}" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="Button.hl-media-tile.foreign TextBlock.hl-media-caption">
+      <Setter Property="Theme" Value="{StaticResource HlTextCaption}" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="MaxLines" Value="2" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Name="ContentRoot"
+          x:DataType="controls:SidebarFlyoutModel"
+          VerticalAlignment="Top"
+          BorderBrush="{DynamicResource HlBorderBrush}"
+          BorderThickness="{StaticResource HlBorderThicknessThin}"
+          CornerRadius="{StaticResource HlCornerRadiusMedium}"
+          BoxShadow="{StaticResource HlShadowTooltip}"
+          ClipToBounds="True">
+
+    <Grid Background="#E618171A">
+      <Panel>
+
+      <ItemsControl ItemsSource="{Binding Labels}"
+                    Margin="10"
+                    IsVisible="{Binding IsGrid}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="{Binding GridColumns}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="controls:SidebarFlyoutLabel">
+            <Button Classes="hl-media-tile"
+                    Classes.foreign="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).IsForeign}"
+                    IsEnabled="{Binding CanOpen}"
+                    CommandParameter="{Binding}"
+                    Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).OpenLabel}">
+              <StackPanel Spacing="4">
+                <Border Width="36" Height="36"
+                        CornerRadius="{StaticResource HlCornerRadiusSmall}"
+                        Background="{DynamicResource HlOverlay08Brush}"
+                        ClipToBounds="True">
+                  <Image Source="{Binding Thumbnail}"
+                         Stretch="UniformToFill"
+                         IsVisible="{Binding HasThumbnail}" />
+                </Border>
+                <TextBlock Classes="hl-media-caption"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource HlTextSecondaryBrush}"
+                           Text="{Binding Content}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <StackPanel Margin="10,8"
+                  Spacing="{StaticResource HlSpacing8}"
+                  IsVisible="{Binding IsList}">
+
+        <Border IsVisible="{Binding HasPicture}"
+                Background="White"
+                CornerRadius="{StaticResource HlCornerRadiusSmall}"
+                Padding="{StaticResource HlInset8}"
+                HorizontalAlignment="Center">
+          <StackPanel Spacing="{StaticResource HlSpacing6}">
+            <Border Width="136" Height="136" ClipToBounds="True">
+              <Image Source="{Binding Picture}"
+                     Stretch="Uniform"
+                     IsVisible="{Binding HasPictureImage}" />
+            </Border>
+            <TextBlock Theme="{StaticResource HlTextLabel}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       MaxWidth="136"
+                       TextWrapping="Wrap"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource HlTextOnLightBrush}"
+                       Text="{Binding PictureDescription}" />
+          </StackPanel>
+        </Border>
+
+        <ItemsControl ItemsSource="{Binding Labels}" IsVisible="{Binding HasLabels}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="controls:SidebarFlyoutLabel">
+              <Button Classes="hl-media-row"
+                      IsEnabled="{Binding CanOpen}"
+                      CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((controls:SidebarFlyoutModel)DataContext).OpenLabel}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0"
+                             Theme="{StaticResource HlTextLabel}"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource HlTextSecondaryBrush}"
+                             Text="{Binding Content}" />
+                  <Path Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Width="10" Height="10"
+                        Stretch="Uniform"
+                        IsVisible="{Binding CanOpen}"
+                        Fill="{DynamicResource HlTextDisabledBrush}"
+                        Data="{StaticResource IconChevronDoubleRight}" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Button Classes="hl-media-row"
+                IsVisible="{Binding IsBare}"
+                IsEnabled="{Binding CanOpen}"
+                Command="{Binding Open}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0"
+                       Theme="{StaticResource HlTextLabel}"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource HlTextSecondaryBrush}"
+                       Text="{Binding Channel}"
+                       IsVisible="{Binding HasChannelName}" />
+            <TextBlock Grid.Column="0"
+                       Theme="{StaticResource HlTextLabel}"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource HlTextTertiaryBrush}"
+                       Text="{Binding EmptyText}"
+                       IsVisible="{Binding !HasChannelName}" />
+            <Path Grid.Column="1"
+                  VerticalAlignment="Center"
+                  Width="10" Height="10"
+                  Stretch="Uniform"
+                  IsVisible="{Binding CanOpen}"
+                  Fill="{DynamicResource HlTextDisabledBrush}"
+                  Data="{StaticResource IconChevronDoubleRight}" />
+          </Grid>
+        </Button>
+      </StackPanel>
+      </Panel>
+    </Grid>
+  </Border>
+</UserControl>

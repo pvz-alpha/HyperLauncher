@@ -1,7 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using HyperLauncher.Services;
+using HyperLauncher.Services.Dialogs;
+using HyperLauncher.Views.Dialogs;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.ViewModels.Dialogs;

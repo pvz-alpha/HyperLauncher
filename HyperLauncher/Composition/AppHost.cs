@@ -1,3 +1,13 @@
+using HyperLauncher.Integrations.Mcp;
+using HyperLauncher.Services.Accounts;
+using HyperLauncher.Services.Content;
+using HyperLauncher.Services.Dialogs;
+using HyperLauncher.Services.Games;
+using HyperLauncher.Services.Notifications;
+using HyperLauncher.Services.Shell;
+using HyperLauncher.ViewModels.Games;
+using HyperLauncher.ViewModels.Home;
+using HyperLauncher.ViewModels.Shell;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
 using HyperSDK.Content;
@@ -12,7 +22,6 @@ using HyperSDK.Session;
 using HyperSDK.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-using HyperLauncher.ViewModels;
 
 namespace HyperLauncher.Composition;
 
@@ -103,13 +112,13 @@ public static class AppHost
                 sp.GetRequiredKeyedService<HttpClient>(nameof(AccountService)),
                 new TokenStore(global), global);
         });
-        services.AddSingleton<Services.RegionalAccountService>();
-        services.AddSingleton<IAccountService>(sp => sp.GetRequiredService<Services.RegionalAccountService>());
-        services.AddSingleton<Services.ContentLinkService>();
-        services.AddSingleton<Services.CharacterBindingService>();
-        services.AddSingleton<Services.GameUninstallSurveyService>();
-        services.AddSingleton<Services.GameUninstallFlow>();
-        services.AddSingleton<Services.LauncherProtocolGate>();
+        services.AddSingleton<RegionalAccountService>();
+        services.AddSingleton<IAccountService>(sp => sp.GetRequiredService<RegionalAccountService>());
+        services.AddSingleton<ContentLinkService>();
+        services.AddSingleton<CharacterBindingService>();
+        services.AddSingleton<GameUninstallSurveyService>();
+        services.AddSingleton<GameUninstallFlow>();
+        services.AddSingleton<LauncherProtocolGate>();
         services.AddSingleton<IContentService>(sp => new ContentService(
             sp.GetRequiredService<LauncherApiClient>(),
             sp.GetRequiredService<ISettingsService>(),
@@ -158,10 +167,10 @@ public static class AppHost
         services.AddSingleton<IPatchApplier, NativeHdiffPatchApplier>();
         services.AddSingleton<GameActionService>();
         services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
-        services.AddSingleton<Services.GameIntegrityFlow>();
-        services.AddSingleton<Services.GamePrimaryActionFlow>();
-        services.AddSingleton<Services.GamePurchaseGate>();
-        services.AddSingleton<Services.EndfieldDriverAdvisory>();
+        services.AddSingleton<GameIntegrityFlow>();
+        services.AddSingleton<GamePrimaryActionFlow>();
+        services.AddSingleton<GamePurchaseGate>();
+        services.AddSingleton<EndfieldDriverAdvisory>();
 
         services.AddSingleton<PreDownloadService>();
         services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());
@@ -172,16 +181,17 @@ public static class AppHost
             sp.GetRequiredService<ISettingsService>(),
             [sp.GetRequiredService<GameActionService>(), sp.GetRequiredService<PreDownloadService>()]));
 
-        services.AddSingleton<Services.IToastService, Services.ToastService>();
-        services.AddSingleton<Services.IDialogService, Services.DialogService>();
-        services.AddSingleton<Services.RunningGameGuard>();
-        services.AddSingleton<Services.LauncherShortcutService>();
-        services.AddSingleton<Services.INavigationService, Services.NavigationService>();
-        services.AddSingleton<Services.GuiMcpOperations>();
-        services.AddSingleton<Services.GuiMcpPresentationTools>();
-        services.AddSingleton<Services.GuiMcpAccountTools>();
-        services.AddSingleton<Services.GuiMcpSettingsTools>();
-        services.AddSingleton<Services.GuiMcpServer>();
+        services.AddSingleton<IToastService, ToastService>();
+        services.AddSingleton<IDialogService, DialogService>();
+        services.AddSingleton<RunningGameGuard>();
+        services.AddSingleton<LauncherShortcutService>();
+        services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<GuiMcpOperations>();
+        services.AddSingleton<GuiMcpPresentationTools>();
+        services.AddSingleton<GuiMcpAccountTools>();
+        services.AddSingleton<GuiMcpCharacterTools>();
+        services.AddSingleton<GuiMcpSettingsTools>();
+        services.AddSingleton<GuiMcpServer>();
     }
 
     private static void AddViewModels(IServiceCollection services)

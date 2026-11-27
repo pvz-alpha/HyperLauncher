@@ -1,7 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:HyperLauncher.ViewModels"
-             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:vm="using:HyperLauncher.ViewModels.Games"
+             xmlns:controls="using:HyperLauncher.Controls.Rendering"
+             xmlns:gameControls="using:HyperLauncher.Controls.Games"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1192" d:DesignHeight="736"
@@ -104,7 +105,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:GameTileViewModel">
 
-                  <controls:GameCard
+                  <gameControls:GameCard
                       PointerEntered="OnCardPointerEntered"
                       PointerExited="OnCardPointerExited"
                       Width="{Binding $parent[ListBox].((vm:AllGamesViewModel)DataContext).CardWidth}"

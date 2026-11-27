@@ -9,9 +9,13 @@ using Avalonia.Input;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using HyperLauncher.Controls.Home;
+using HyperLauncher.Controls.Overlays;
+using HyperLauncher.Controls.Rendering;
+using HyperLauncher.Presentation;
+using HyperLauncher.ViewModels.Home;
+using HyperLauncher.ViewModels.Shell;
 using HyperLauncher.Composition;
-using HyperLauncher.Controls;
-using HyperLauncher.ViewModels;
 using HyperLauncher.Views.Panels;
 
 namespace HyperLauncher.Views.Pages;

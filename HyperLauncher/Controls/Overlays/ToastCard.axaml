@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls.Overlays"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="320" d:DesignHeight="72"
+             x:Class="HyperLauncher.Controls.Overlays.ToastCard"
+             x:DataType="controls:ToastEntry"
+             x:CompileBindings="True">
+
+  <Border Name="Card"
+          Classes="hl-toast"
+          Classes.motion="{Binding AllowMotion}"
+          Classes.reduced="{Binding ReduceMotion}"
+          Width="320"
+          ClipToBounds="True"
+          Cursor="Hand"
+          ToolTip.Tip="{Binding Message}"
+          PointerEntered="OnPointerEntered"
+          PointerExited="OnPointerExited"
+          PointerPressed="OnPointerPressed">
+
+    <Grid ColumnDefinitions="3,*">
+
+      <Border Grid.Column="0"
+              Background="{Binding AccentBrush}" />
+
+      <StackPanel Grid.Column="1"
+                  Margin="{StaticResource HlInset12}"
+                  Spacing="{StaticResource HlSpacing8}">
+
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+
+          <TextBlock Grid.Column="0"
+                     VerticalAlignment="Top"
+                     Margin="0,1,0,0"
+                     FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                     FontSize="{StaticResource HlIconSizeMedium}"
+                     Foreground="{Binding AccentBrush}"
+                     Text="{Binding Kind, Converter={x:Static controls:ToastVisuals.Glyph}}" />
+
+          <TextBlock Grid.Column="1"
+                     Theme="{StaticResource HlTextLabel}"
+                     Foreground="{DynamicResource HlTextPrimaryBrush}"
+                     TextWrapping="Wrap"
+                     MaxLines="3"
+                     TextTrimming="CharacterEllipsis"
+                     Text="{Binding Message}" />
+
+          <Border Grid.Column="2"
+                  VerticalAlignment="Top"
+                  MinWidth="24"
+                  Height="18"
+                  Padding="6,0"
+                  CornerRadius="{StaticResource HlCornerRadiusMedium}"
+                  Background="{DynamicResource HlOverlay10Brush}"
+                  IsVisible="{Binding HasRepeats}">
+            <TextBlock Theme="{StaticResource HlTextMicro}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{Binding AccentBrush}"
+                       Text="{Binding CountBadge}" />
+          </Border>
+        </Grid>
+
+        <Panel Height="2" HorizontalAlignment="Stretch" Opacity="0.6">
+          <Border Background="{DynamicResource HlProgressTrackBrush}" CornerRadius="1" />
+          <Border HorizontalAlignment="Left"
+                  Width="{Binding LifetimeWidth}"
+                  CornerRadius="1"
+                  Background="{Binding AccentBrush}" />
+        </Panel>
+
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

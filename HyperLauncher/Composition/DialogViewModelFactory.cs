@@ -1,4 +1,12 @@
-using HyperLauncher.Services;
+using HyperLauncher.Integrations.Mcp;
+using HyperLauncher.Services.Accounts;
+using HyperLauncher.Services.Content;
+using HyperLauncher.Services.Dialogs;
+using HyperLauncher.Services.Games;
+using HyperLauncher.Services.Notifications;
+using HyperLauncher.ViewModels.Dialogs.Accounts;
+using HyperLauncher.ViewModels.Dialogs.Notifications;
+using HyperLauncher.ViewModels.Dialogs.Settings;
 using HyperLauncher.ViewModels.Dialogs;
 using HyperSDK.Abstractions;
 using HyperSDK.Content;

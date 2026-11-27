@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs.Settings"
+             x:Class="HyperLauncher.Views.Dialogs.Settings.AboutView"
+             x:DataType="vm:AboutViewModel"
+             x:CompileBindings="True">
+
+  <Design.DataContext>
+    <vm:AboutViewModel />
+  </Design.DataContext>
+
+  <StackPanel Classes="settings-page">
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding VersionLabel}">
+      <TextBlock Classes="dialog-label" Text="{Binding VersionValue}" />
+    </HeaderedContentControl>
+
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                            Header="{Binding AgreementHeader}" Padding="14,6">
+      <StackPanel>
+        <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0"
+                Content="{Binding PrivacyPolicyText}" Command="{Binding OpenPrivacyPolicy}" />
+        <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0"
+                Content="{Binding TermsOfServiceText}" Command="{Binding OpenTermsOfService}" />
+      </StackPanel>
+    </HeaderedContentControl>
+
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                            Header="{Binding LogHeader}" Padding="14,6">
+      <Button Theme="{DynamicResource HlSettingsRowAction}" Classes="install-path"
+              Margin="-8,0" Padding="8,6,8,0"
+              Command="{Binding OpenLogFolder}" AutomationProperties.Name="{Binding ViewLogText}">
+        <StackPanel>
+          <TextBlock Classes="dialog-label" Text="{Binding LogDirectory}"
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding LogDirectory}" />
+          <Border MinHeight="40">
+            <TextBlock Text="{Binding ViewLogText}" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+      </Button>
+    </HeaderedContentControl>
+
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding LauncherInfoHeader}">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto"
+              ColumnSpacing="16" RowSpacing="6">
+          <TextBlock Grid.Row="0" Classes="dialog-hint" Text="{Binding ChannelLabel}" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Classes="dialog-value" Text="{Binding ChannelValue}" />
+          <TextBlock Grid.Row="1" Classes="dialog-hint" Text="{Binding SubChannelLabel}" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Classes="dialog-value" Text="{Binding SubChannelValue}" />
+          <TextBlock Grid.Row="2" Classes="dialog-hint" Text="{Binding DeviceIdLabel}" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Classes="dialog-value" Text="{Binding DeviceIdValue}" />
+        </Grid>
+        <Button Classes="dialog-inline"
+                HorizontalAlignment="Left"
+                Command="{Binding CopyDeviceInfo}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Data="{DynamicResource IconCopyId}"
+                  Stroke="{DynamicResource HlTextPrimaryBrush}"
+                  StrokeThickness="1.5"
+                  Width="12" Height="12"
+                  Stretch="None"
+                  VerticalAlignment="Center" />
+            <TextBlock Text="{Binding CopyInfoText}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </HeaderedContentControl>
+
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
+                            Header="{Binding LicencesHeader}" Padding="14,6">
+      <ItemsControl ItemsSource="{Binding Licences}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:LicenceEntry">
+            <Button Theme="{DynamicResource HlSettingsRowAction}" Margin="-8,0" Padding="8,6"
+                    AutomationProperties.Name="{Binding Component}"
+                    CommandParameter="{Binding Url}"
+                    Command="{Binding $parent[ItemsControl].((vm:AboutViewModel)DataContext).OpenLicence}">
+              <StackPanel Spacing="2">
+                <TextBlock Classes="dialog-label" Text="{Binding Component}" />
+                <TextBlock Classes="dialog-hint" Text="{Binding Licence}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </HeaderedContentControl>
+  </StackPanel>
+</UserControl>

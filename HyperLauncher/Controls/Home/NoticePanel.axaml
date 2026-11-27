@@ -1,0 +1,287 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:HyperLauncher.Controls.Home"
+             xmlns:vm="using:HyperLauncher.ViewModels.Home"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="146"
+             x:Class="HyperLauncher.Controls.Home.NoticePanel"
+             x:DataType="vm:NoticePanelViewModel"
+             x:CompileBindings="True"
+             Width="{StaticResource HlAnnouncementPanelWidth}"
+             Height="{StaticResource HlAnnouncementPanelHeight}">
+
+  <UserControl.Resources>
+    <ControlTheme x:Key="HlNoticeScrollPageButton" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlNoticeScrollThumb" TargetType="Thumb">
+      <Setter Property="Background" Value="{DynamicResource HlScrollBarThumbBrush}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlScrollBarThumbCornerRadius}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}" />
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border">
+        <Setter Property="Background" Value="{DynamicResource HlScrollBarThumbHoverBrush}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border">
+        <Setter Property="Background" Value="{DynamicResource HlScrollBarThumbHoverBrush}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HlNoticeScrollBar" TargetType="ScrollBar">
+      <Setter Property="Width" Value="{DynamicResource HlScrollBarWidth}" />
+      <Setter Property="MinWidth" Value="{DynamicResource HlScrollBarWidth}" />
+      <Setter Property="Background" Value="{DynamicResource HlScrollBarTrackBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Track Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}"
+                 Orientation="{TemplateBinding Orientation}"
+                 IsDirectionReversed="True">
+            <Track.DecreaseButton>
+              <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Width="{DynamicResource HlScrollBarWidth}"
+                     MinHeight="{DynamicResource HlScrollBarWidth}"
+                     Theme="{StaticResource HlNoticeScrollThumb}" />
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+
+    <Style Selector="ScrollViewer#NoticeScroll /template/ ScrollBar:vertical">
+      <Setter Property="Theme" Value="{StaticResource HlNoticeScrollBar}" />
+    </Style>
+
+    <Style Selector="Button.hl-notice-tab">
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hl-notice-tab:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.hl-notice-tab.selected">
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="Border.hl-notice-underline">
+      <Setter Property="Height" Value="3" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:endfield Border.hl-notice-underline">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:arknights Border.hl-notice-underline">
+      <Setter Property="Background" Value="{DynamicResource HlAccentArknightsBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:popucom Border.hl-notice-underline">
+      <Setter Property="Background" Value="{DynamicResource HlAccentPopucomBrush}" />
+    </Style>
+
+    <Style Selector="Border.hl-notice-pin">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:endfield Border.hl-notice-pin">
+      <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:arknights Border.hl-notice-pin">
+      <Setter Property="Background" Value="{DynamicResource HlAccentArknightsBrush}" />
+    </Style>
+    <Style Selector="controls|NoticePanel:popucom Border.hl-notice-pin">
+      <Setter Property="Background" Value="{DynamicResource HlAccentPopucomBrush}" />
+    </Style>
+
+    <Style Selector="Button.hl-notice-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="{DynamicResource HlListRowPadding}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hl-notice-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay10Brush}" />
+    </Style>
+
+    <Style Selector="Button.hl-notice-row:disabled">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border ClipToBounds="True">
+
+    <Panel>
+
+      <TextBlock IsVisible="{Binding IsEmpty}"
+                 Theme="{StaticResource HlTextCaption}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource HlTextTertiaryBrush}"
+                 Text="{Binding Strings.Empty}" />
+
+      <Grid RowDefinitions="40,*"
+            IsVisible="{Binding HasNotices}">
+
+        <Border Grid.Row="0" Background="{DynamicResource HlPaneBrush}">
+          <Panel Name="TabStripHost" ClipToBounds="True">
+            <ItemsControl Name="TabStrip"
+                          ItemsSource="{Binding Tabs}"
+                          Margin="9,0,0,0"
+                          IsVisible="{Binding ShowTabStrip}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NoticeTab">
+                  <Button Classes="hl-notice-tab"
+                          Classes.selected="{Binding IsSelected}"
+                          CommandParameter="{Binding}"
+                          Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).SelectTab}">
+                    <Grid Height="40">
+                      <TextBlock Name="TabLabel"
+                                 Theme="{StaticResource HlTextLabel}"
+                                 FontWeight="{StaticResource HlFontWeightBold}"
+                                 Height="20"
+                                 LineHeight="20"
+                                 Margin="0,10,0,0"
+                                 VerticalAlignment="Top"
+                                 MaxWidth="180"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{Binding $parent[Button].Foreground}"
+                                 Text="{Binding Title}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Name="TabIndicator"
+                    Classes="hl-notice-underline"
+                    Width="0"
+                    Margin="0,0,0,5"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    IsHitTestVisible="False"
+                    IsVisible="{Binding ShowTabStrip}">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Width" Duration="0:0:0.3" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+          </Panel>
+        </Border>
+
+        <Panel Grid.Row="1"
+               Background="{DynamicResource HlPanelBrush}">
+          <ScrollViewer Name="NoticeScroll"
+                        Margin="10,0,10,8"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto"
+                        ScrollChanged="OnScrollChanged">
+            <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,6,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NoticeItem">
+                  <Button Classes="hl-notice-row"
+                          IsEnabled="{Binding CanOpen}"
+                          Cursor="Hand"
+                          ToolTip.Tip="{Binding Timestamp}"
+                          CommandParameter="{Binding}"
+                          Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).OpenItem}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+
+                      <Border Grid.Column="0"
+                              Classes="hl-notice-pin"
+                              Width="{StaticResource HlIconSizeXSmall}"
+                              Height="{StaticResource HlIconSizeXSmall}"
+                              CornerRadius="{StaticResource HlCornerRadiusXSmall}"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsPinned}">
+                        <Viewbox Stretch="Uniform">
+                          <Canvas Width="14" Height="14">
+                            <Path Width="14"
+                                  Height="14"
+                                  Data="{StaticResource IconAnnouncementPinGlyph}"
+                                  Stretch="None"
+                                  Stroke="{DynamicResource HlOnAccentBrush}"
+                                  StrokeThickness="1.5"
+                                  StrokeLineCap="Flat"
+                                  StrokeJoin="Miter" />
+                          </Canvas>
+                        </Viewbox>
+                      </Border>
+
+                      <TextBlock Grid.Column="1"
+                                 Theme="{StaticResource HlTextLabel}"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource HlTextSecondaryBrush}"
+                                 TextTrimming="CharacterEllipsis"
+                                 Text="{Binding Title}" />
+
+                      <TextBlock Grid.Column="2"
+                                 Theme="{StaticResource HlTextLabel}"
+                                 VerticalAlignment="Center"
+                                 MinWidth="75"
+                                 TextAlignment="Right"
+                                 Foreground="{DynamicResource HlTextDisabledBrush}"
+                                 Text="{Binding DateText}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Border Name="BottomFade"
+                  Height="28"
+                  VerticalAlignment="Bottom"
+                  Background="{StaticResource HlBottomScrimGradient}"
+                  IsHitTestVisible="False" />
+        </Panel>
+      </Grid>
+    </Panel>
+  </Border>
+</UserControl>

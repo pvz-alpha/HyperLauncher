@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
-using HyperSDK.Fakes;
 using HyperSDK.Models;
 using HyperSDK.Session;
 using ReactiveUI.Primitives;
@@ -32,7 +31,7 @@ public sealed class AccountServiceTests
             Assert.Equal("?token=old-token", request.RequestUri?.Query);
             return Task.FromResult(Json(HttpStatusCode.Unauthorized, ExpiredResponse));
         }));
-        var store = new FakeTokenStore();
+        var store = new MemoryTokenStore();
         await store.WriteAsync(StoredSession);
         var api = new LauncherApiClient(http);
         using var account = new AccountService(api, http, store, Context);
@@ -57,7 +56,7 @@ public sealed class AccountServiceTests
         using var http = new HttpClient(new Handler((_, _) => Task.FromResult(expired
             ? Json(HttpStatusCode.OK, ExpiredResponse)
             : Json(status, body))));
-        var store = new FakeTokenStore();
+        var store = new MemoryTokenStore();
         await store.WriteAsync(StoredSession);
         var api = new LauncherApiClient(http);
         using var account = new AccountService(api, http, store, Context);
@@ -97,7 +96,7 @@ public sealed class AccountServiceTests
             await finish.Task.WaitAsync(cancellationToken);
             return Json(HttpStatusCode.Unauthorized, ExpiredResponse);
         }));
-        var store = new FakeTokenStore();
+        var store = new MemoryTokenStore();
         await store.WriteAsync(StoredSession);
         var api = new LauncherApiClient(http);
         using var account = new AccountService(api, http, store, Context);
@@ -138,5 +137,32 @@ public sealed class AccountServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             send(request, cancellationToken);
+    }
+
+    // 仅用于当前会话测试的内存凭据存储，避免依赖外部安全存储。
+    private sealed class MemoryTokenStore : ITokenStore
+    {
+        private string? _token;
+
+        public Task<string?> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Volatile.Read(ref _token));
+        }
+
+        public Task WriteAsync(string token, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentNullException.ThrowIfNull(token);
+            Volatile.Write(ref _token, token);
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Volatile.Write(ref _token, null);
+            return Task.CompletedTask;
+        }
     }
 }

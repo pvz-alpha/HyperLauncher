@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HyperLauncher.ViewModels.Dialogs.Settings"
+             x:Class="HyperLauncher.Views.Dialogs.Settings.InjectionSettingsView"
+             x:DataType="vm:InjectionSettingsViewModel"
+             x:CompileBindings="True">
+  <StackPanel Spacing="12">
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding InjectionEnabledLabel}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <TextBlock Classes="dialog-hint" Text="{Binding InjectionEnabledHint}" VerticalAlignment="Center" />
+        <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}"
+                      IsChecked="{Binding InjectionEnabled, Mode=TwoWay}"
+                      AutomationProperties.Name="{Binding InjectionEnabledLabel}" />
+      </Grid>
+    </HeaderedContentControl>
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding InjectionMethodLabel}">
+      <StackPanel Spacing="8">
+        <ComboBox Classes="dialog" Width="240"
+                  ItemsSource="{Binding InjectionMethods}"
+                  SelectedItem="{Binding SelectedInjectionMethod, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding InjectionMethodLabel}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:InjectionMethodChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+          <ComboBox.SelectionBoxItemTemplate>
+            <DataTemplate x:DataType="vm:InjectionMethodChoice"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+          </ComboBox.SelectionBoxItemTemplate>
+        </ComboBox>
+        <TextBlock Classes="dialog-hint" Text="{Binding InjectionMethodHint}" />
+      </StackPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding InjectionDllsLabel}">
+      <StackPanel Spacing="8">
+        <Border Classes="dialog-card" IsVisible="{Binding HasInjectionDlls}">
+          <ListBox ItemsSource="{Binding InjectionDlls}"
+                   SelectedItem="{Binding SelectedInjectionDll, Mode=TwoWay}"
+                   Height="112"
+                   Background="Transparent"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:InjectionDllItem">
+                <TextBlock Classes="dialog-mono" Text="{Binding DisplayName}"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           ToolTip.Tip="{Binding FullPath}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <TextBlock Classes="dialog-hint" IsVisible="{Binding !HasInjectionDlls}"
+                   Text="{Binding InjectionDllsEmptyText}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="dialog-inline" Content="{Binding AddInjectionDllLabel}" Command="{Binding AddDlls}" />
+          <Button Classes="dialog-inline" Content="{Binding RemoveInjectionDllLabel}" Command="{Binding RemoveDll}"
+                  IsEnabled="{Binding CanRemoveInjectionDll}" />
+        </StackPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+  </StackPanel>
+</UserControl>

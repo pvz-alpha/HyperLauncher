@@ -8,10 +8,11 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.VisualTree;
+using HyperLauncher.Controls.Overlays;
+using HyperLauncher.Presentation;
+using HyperLauncher.Services.Notifications;
+using HyperLauncher.ViewModels.Home;
 using HyperLauncher.Composition;
-using HyperLauncher.Controls;
-using HyperLauncher.Services;
-using HyperLauncher.ViewModels;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Views.Panels;

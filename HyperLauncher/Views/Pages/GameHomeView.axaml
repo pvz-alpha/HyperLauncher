@@ -1,9 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:HyperLauncher.Controls"
+             xmlns:controls="using:HyperLauncher.Controls.Rendering"
+             xmlns:gameControls="using:HyperLauncher.Controls.Games"
+             xmlns:homeControls="using:HyperLauncher.Controls.Home"
+             xmlns:overlays="using:HyperLauncher.Controls.Overlays"
              xmlns:panels="using:HyperLauncher.Views.Panels"
-             xmlns:video="using:HyperLauncher.Controls"
-             xmlns:vm="using:HyperLauncher.ViewModels"
+             xmlns:video="using:HyperLauncher.Controls.Rendering"
+             xmlns:vm="using:HyperLauncher.ViewModels.Home"
              xmlns:local="using:HyperLauncher.Views.Pages"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -352,10 +355,10 @@
                   BoxShadow="{StaticResource HlShadowLevel2}"
                   IsVisible="{Binding HasFooterContent}">
             <StackPanel Orientation="Horizontal">
-              <controls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
+              <homeControls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
                                        Height="{StaticResource HlBannerBlockHeight}"
                                        IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
-              <controls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
+              <homeControls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
                                     Height="{StaticResource HlAnnouncementPanelHeight}"
                                     Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
                                     IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
@@ -539,19 +542,19 @@
               </Button>
             </Border>
             <!-- 官方 top-center、offset 4、subOffset -65：浮窗中心在按钮中心右侧 65px，贴近主按钮一侧。 -->
-            <controls:HoverPopup Name="PreDownloadProgressPopup"
+            <overlays:HoverPopup Name="PreDownloadProgressPopup"
                    Placement="Top"
                    HorizontalOffset="65"
                    VerticalOffset="-4"
                    ShouldUseOverlayLayer="True"
                    IsHitTestVisible="False">
-              <controls:DownloadProgressCard Name="PreDownloadProgressCard"
+              <gameControls:DownloadProgressCard Name="PreDownloadProgressCard"
                                               DataContext="{Binding Action.PreDownloadButton.Card}" />
-            </controls:HoverPopup>
+            </overlays:HoverPopup>
           </Panel>
 
           <Panel>
-            <controls:PrimaryActionButton Name="MainActionButton"
+            <gameControls:PrimaryActionButton Name="MainActionButton"
                                           VerticalAlignment="Bottom"
                                           HorizontalAlignment="Right"
                                           State="{Binding Action.State}"
@@ -566,14 +569,14 @@
                                           IsMotionReduced="{Binding IsMotionReduced}"
                                           Command="{Binding Action.Primary}"
                                           ActionTooltip="{Binding Action.Tooltip}" />
-            <controls:HoverPopup Name="MainDownloadProgressPopup"
+            <overlays:HoverPopup Name="MainDownloadProgressPopup"
                    Placement="TopEdgeAlignedRight"
                    VerticalOffset="-4"
                    ShouldUseOverlayLayer="True"
                    IsHitTestVisible="False">
-              <controls:DownloadProgressCard Name="MainDownloadProgressCard"
+              <gameControls:DownloadProgressCard Name="MainDownloadProgressCard"
                                               DataContext="{Binding Action.MainDownloadCard}" />
-            </controls:HoverPopup>
+            </overlays:HoverPopup>
           </Panel>
         </StackPanel>
       </Grid>
@@ -584,9 +587,9 @@
                            IsOpen="{Binding #Root.DataContext.IsDashboardPanelVisible}"
                            IsMotionReduced="{Binding #Root.DataContext.IsMotionReduced}" />
 
-    <controls:HotspotPanel Name="HotspotArea"
+    <homeControls:HotspotPanel Name="HotspotArea"
                            Margin="0,188,0,0">
-      <controls:HotspotPanel.Transitions>
+      <homeControls:HotspotPanel.Transitions>
         <Transitions>
           <DoubleTransition Property="Opacity"
                             Duration="0:0:0.3"
@@ -595,11 +598,11 @@
                                          Duration="0:0:0.3"
                                          Easing="0.25,0.1,0.25,1" />
         </Transitions>
-      </controls:HotspotPanel.Transitions>
-    </controls:HotspotPanel>
+      </homeControls:HotspotPanel.Transitions>
+    </homeControls:HotspotPanel>
 
-    <controls:MediaRail Name="MediaRailArea">
-      <controls:MediaRail.Transitions>
+    <homeControls:MediaRail Name="MediaRailArea">
+      <homeControls:MediaRail.Transitions>
         <Transitions>
           <DoubleTransition Property="Opacity"
                             Duration="0:0:0.3"
@@ -608,8 +611,8 @@
                                          Duration="0:0:0.3"
                                          Easing="0.25,0.1,0.25,1" />
         </Transitions>
-      </controls:MediaRail.Transitions>
-    </controls:MediaRail>
+      </homeControls:MediaRail.Transitions>
+    </homeControls:MediaRail>
 
     </Panel>
   </Panel>

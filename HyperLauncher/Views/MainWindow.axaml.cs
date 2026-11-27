@@ -2,7 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
-using HyperLauncher.ViewModels;
+using HyperLauncher.Presentation;
+using HyperLauncher.ViewModels.Shell;
 using HyperLauncher.Views.Pages;
 
 namespace HyperLauncher.Views
