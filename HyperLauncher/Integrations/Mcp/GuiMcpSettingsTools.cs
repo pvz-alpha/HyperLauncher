@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Avalonia.Threading;
 using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Mcp;
 using HyperSDK.Abstractions;
@@ -16,9 +15,8 @@ namespace HyperLauncher.Integrations.Mcp;
 
 internal sealed class GuiMcpSettingsTools(
     ISettingsService settings, ILocalizationService localization, IGameSelectionService selection,
-    IGameCatalogService catalog, IDialogService dialogs)
+    IGameCatalogService catalog, IDialogService dialogs, SettingsMcpTools shared)
 {
-    private const int BytesPerKiB = 1024;
     private const int MaxInjectionDllItems = 64;
     private const int MaxDllPathLength = 512;
     private static readonly SearchValues<char> LowerHexChars = SearchValues.Create("0123456789abcdef");
@@ -95,9 +93,9 @@ internal sealed class GuiMcpSettingsTools(
     private CallToolResult ReadLauncherSettings()
     {
         var current = settings.Launcher;
-        var payload = new McpLauncherSettings(localization.Language, [.. localization.Available.Select(locale => locale.Tag)],
-            current.Publisher == LauncherRegion.Global ? "gryphline" : "hypergryph", current.AuditMode, current.DevMode,
-            Math.Clamp(current.MaxParallelDownloads, 1, 16), Math.Max(0, current.DownloadSpeedLimit / BytesPerKiB),
+        var preferences = shared.ReadLauncher(current);
+        var payload = new McpLauncherSettings(preferences.Language, preferences.AvailableLanguages, preferences.Publisher,
+            preferences.AuditMode, current.DevMode, preferences.MaxParallelDownloads, preferences.DownloadSpeedLimitKib,
             current.CloseToTray, current.ImmersionMode, current.ReduceMotion, current.DynamicWallpaper);
         return JsonMcpTool.Result(payload, GuiMcpSettingsJsonContext.Default.McpLauncherSettings);
     }
@@ -108,35 +106,18 @@ internal sealed class GuiMcpSettingsTools(
         if (arguments is not { Count: > 0 })
             return JsonMcpTool.Error("invalid_arguments", "Provide at least one launcher setting.");
 
-        string? language = null;
-        LauncherRegion? publisher = null;
-        int? concurrency = null;
-        long? speed = null;
+        var patch = new SettingsMcpTools.LauncherPatch();
         bool? closeToTray = null, immersion = null, reduceMotion = null;
-        bool? auditMode = null, devMode = null;
+        bool? devMode = null;
 
         foreach (var (key, value) in arguments)
         {
+            if (patch.TryRead(key, value, localization)) continue;
             var boolean = value.ValueKind is JsonValueKind.True or JsonValueKind.False;
             switch (key)
             {
-                case "language" when ReadString(value, 32) is { } tag:
-                    language = localization.Available.FirstOrDefault(locale =>
-                        string.Equals(locale.Tag, tag, StringComparison.OrdinalIgnoreCase))?.Tag;
-                    if (language is null)
-                        return JsonMcpTool.Error("invalid_arguments", "Use a language tag from get_launcher_settings.");
-                    break;
-                case "publisher" when ReadString(value, 16) is "hypergryph" or "gryphline":
-                    publisher = value.GetString() == "gryphline" ? LauncherRegion.Global : LauncherRegion.China;
-                    break;
-                case "max_parallel_downloads" when value.ValueKind == JsonValueKind.Number &&
-                                                   value.TryGetInt32(out var count) && count is >= 1 and <= 16:
-                    concurrency = count;
-                    break;
-                case "download_speed_limit_kib" when value.ValueKind == JsonValueKind.Number &&
-                                                     value.TryGetInt64(out var kib) && kib is 0 or >= 100 and <= 20480:
-                    speed = kib * BytesPerKiB;
-                    break;
+                case "language" when ReadString(value, 32) is not null:
+                    return JsonMcpTool.Error("invalid_arguments", "Use a language tag from get_launcher_settings.");
                 case "close_to_tray" when boolean:
                     closeToTray = value.GetBoolean();
                     break;
@@ -146,9 +127,6 @@ internal sealed class GuiMcpSettingsTools(
                 case "reduce_motion" when boolean:
                     reduceMotion = value.GetBoolean();
                     break;
-                case "audit_mode" when boolean:
-                    auditMode = value.GetBoolean();
-                    break;
                 case "dev_mode" when boolean:
                     devMode = value.GetBoolean();
                     break;
@@ -157,45 +135,19 @@ internal sealed class GuiMcpSettingsTools(
             }
         }
 
-        if ((publisher is not null || auditMode is not null || devMode is not null) &&
+        if ((patch.Publisher is not null || patch.AuditMode is not null || devMode is not null) &&
             (dialogs.HasPendingConfirmation || dialogs.CurrentRequest is not (null or DialogRequest.LauncherSettings)))
             return JsonMcpTool.Error("busy", "Close the active launcher dialog before changing publisher or mode.");
 
-        var auditRequired = false;
-        await settings.UpdateLauncherAsync(current =>
+        var applied = await shared.UpdateLauncherAsync(patch, token, current => current with
         {
-            var auditEnabled = auditMode ?? current.AuditMode;
-            if (publisher is not null && !auditEnabled)
-            {
-                auditRequired = true;
-                return current;
-            }
-
-            return current with
-            {
-                Language = language ?? current.Language,
-                Publisher = publisher ?? current.Publisher,
-                AuditMode = auditEnabled,
-                DevMode = devMode ?? current.DevMode,
-                MaxParallelDownloads = concurrency ?? current.MaxParallelDownloads,
-                DownloadSpeedLimit = speed ?? current.DownloadSpeedLimit,
-                LastDownloadSpeedLimit = speed switch
-                {
-                    > 0 => 0,
-                    0 when current.DownloadSpeedLimit > 0 => current.DownloadSpeedLimit,
-                    _ => current.LastDownloadSpeedLimit,
-                },
-                CloseToTrayPreference = closeToTray ?? current.CloseToTrayPreference,
-                ImmersionMode = immersion ?? current.ImmersionMode,
-                ReduceMotion = reduceMotion ?? current.ReduceMotion,
-            };
-        }, token);
-        if (auditRequired)
-            return JsonMcpTool.Error("audit_mode_required", "Set audit_mode to true to change publisher.");
-
-        // 设置已提交，仍需同步切换运行时词条，让页面和内容请求立即使用同一语言。
-        if (language is not null) await localization.SetLanguageAsync(language);
-        return ReadLauncherSettings();
+            DevMode = devMode ?? current.DevMode,
+            CloseToTrayPreference = closeToTray ?? current.CloseToTrayPreference,
+            ImmersionMode = immersion ?? current.ImmersionMode,
+            ReduceMotion = reduceMotion ?? current.ReduceMotion,
+        });
+        return applied ? ReadLauncherSettings()
+            : JsonMcpTool.Error("audit_mode_required", "Set audit_mode to true to change publisher.");
     }
 
     private CallToolResult GetGameSettings(IReadOnlyDictionary<string, JsonElement>? arguments)
@@ -216,8 +168,7 @@ internal sealed class GuiMcpSettingsTools(
             return JsonMcpTool.Error("invalid_arguments", "Provide app_code and at least one game setting.");
         if (catalog.Find(id) is not { } game) return UnknownGame();
 
-        RenderMode? renderMode = null;
-        bool? deepProfiler = null;
+        var patch = new SettingsMcpTools.GamePatch();
         string? launchArguments = null;
         var setLaunchArguments = false;
         bool? injectionEnabled = null;
@@ -226,15 +177,10 @@ internal sealed class GuiMcpSettingsTools(
         HashSet<string>? removeDllIds = null;
         foreach (var (key, value) in arguments)
         {
+            if (patch.TryRead(key, value)) continue;
             switch (key)
             {
                 case "app_code":
-                    break;
-                case "render_mode" when ReadString(value, 16) is "vulkan" or "directx11":
-                    renderMode = value.GetString() == "vulkan" ? RenderMode.Vulkan : RenderMode.DirectX11;
-                    break;
-                case "deep_profiler" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                    deepProfiler = value.GetBoolean();
                     break;
                 case "launch_arguments" when value.ValueKind == JsonValueKind.Null:
                     setLaunchArguments = true;
@@ -263,9 +209,7 @@ internal sealed class GuiMcpSettingsTools(
             }
         }
 
-        var known = KnownGames.ByIdentifier(game.AppCode);
-        if (renderMode is not null && known?.SupportsRenderMode != true ||
-            deepProfiler is not null && known?.SupportsDeepProfiler != true)
+        if (!patch.IsSupported(game.AppCode))
             return JsonMcpTool.Error("unsupported", "This game does not support one or more requested settings.");
         var mutatesInjection = injectionEnabled is not null || injectionMethod is not null ||
                                addDllPaths is not null || removeDllIds is not null;
@@ -341,11 +285,8 @@ internal sealed class GuiMcpSettingsTools(
             if (injectionMethod is { } method)
                 injection = (injection ?? new()) with { Method = method };
 
-            return current with
+            return patch.Apply(current) with
             {
-                RenderMode = renderMode ?? current.RenderMode,
-                DeepProfiler = deepProfiler ?? current.DeepProfiler,
-                DeepProfilerLaunchCount = deepProfiler is true && !current.DeepProfiler ? 0 : current.DeepProfilerLaunchCount,
                 LaunchArguments = setLaunchArguments ? launchArguments : current.LaunchArguments,
                 Injection = injection,
             };
@@ -361,9 +302,7 @@ internal sealed class GuiMcpSettingsTools(
     private CallToolResult ReadGameSettings(string appCode)
     {
         var current = settings.GetGame(appCode);
-        var known = KnownGames.ByIdentifier(appCode);
-        var canRender = known?.SupportsRenderMode == true;
-        var canProfile = known?.SupportsDeepProfiler == true;
+        var preferences = SettingsMcpTools.ReadGame(current);
         var showDev = DevelopmentAvailable;
         // 仅在开发设置可见时投影注入方式、文件名与稳定不透明 ID，不暴露完整路径也不访问磁盘上的 DLL。
         var injectionMethod = showDev
@@ -373,9 +312,8 @@ internal sealed class GuiMcpSettingsTools(
             ? [.. (current.Injection?.DllPaths ?? []).Select(path =>
                 new McpInjectionDll(InjectionDllId(appCode, path), Path.GetFileName(path ?? "")))]
             : null;
-        var payload = new McpGameSettings(appCode, canRender,
-            canRender ? current.RenderMode == RenderMode.DirectX11 ? "directx11" : "vulkan" : null,
-            canProfile, canProfile ? current.DeepProfiler : null, canProfile ? current.DeepProfilerLaunchCount : null,
+        var payload = new McpGameSettings(appCode, preferences.SupportsRenderMode, preferences.RenderMode,
+            preferences.SupportsDeepProfiler, preferences.DeepProfiler, preferences.DeepProfilerLaunchCount,
             current.LaunchArguments, showDev ? current.Injection?.Enabled == true : null, injectionMethod, injectionDlls);
         return JsonMcpTool.Result(payload, GuiMcpSettingsJsonContext.Default.McpGameSettings);
     }
@@ -440,8 +378,7 @@ internal sealed class GuiMcpSettingsTools(
             {
                 ReadOnlyHint = readOnly, DestructiveHint = false, IdempotentHint = true, OpenWorldHint = false,
             },
-        }, async (arguments, token) => await await Dispatcher.UIThread
-            .InvokeAsync(() => callback(arguments, token), DispatcherPriority.Background, token));
+        }, (arguments, token) => new(callback(arguments, token)), GuiMcpDispatch.InvokeAsync);
 
     private static string? ReadString(JsonElement value, int maxLength) =>
         value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text &&

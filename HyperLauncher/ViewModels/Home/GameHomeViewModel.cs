@@ -177,8 +177,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (!Dashboard.IsAvailable || _appCode.Length == 0) return;
 
-            if (IsDashboardOpen) CloseDashboard();
-            else TryOpenDashboard(_appCode);
+            TrySetDashboardOpen(_appCode, !IsDashboardOpen);
         });
 
         Signal.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
@@ -429,20 +428,22 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     public bool IsDashboardPanelVisible => Dashboard.IsAvailable && IsDashboardOpen;
 
-    internal bool TryOpenDashboard(string appCode)
+    internal bool TrySetDashboardOpen(string appCode, bool open)
     {
-        if (_appCode != appCode || !Dashboard.IsAvailableFor(appCode)) return false;
-
-        _openDashboards.Add(appCode);
-        IsDashboardOpen = true;
+        if (open)
+        {
+            if (_appCode != appCode || !Dashboard.IsAvailableFor(appCode)) return false;
+            _openDashboards.Add(appCode);
+        }
+        else
+        {
+            _openDashboards.Remove(appCode);
+        }
+        if (_appCode == appCode) IsDashboardOpen = open;
         return true;
     }
 
-    public void CloseDashboard()
-    {
-        _openDashboards.Remove(_appCode);
-        IsDashboardOpen = false;
-    }
+    public void CloseDashboard() => TrySetDashboardOpen(_appCode, open: false);
 
     public Task RefreshContentAsync(bool refreshSurvey) =>
         Task.WhenAll(

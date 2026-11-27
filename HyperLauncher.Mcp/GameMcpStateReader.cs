@@ -1,0 +1,54 @@
+using System.Text.Json;
+using HyperSDK.Abstractions;
+using HyperSDK.Models;
+using HyperSDK.Orchestration;
+
+namespace HyperLauncher.Mcp;
+
+public sealed class GameMcpStateReader(
+    IGameCatalogService catalog,
+    IGameRegistry registry,
+    IGameSelectionService selection,
+    ISettingsService settings,
+    IGameProcessLauncher processes,
+    GameActionService actions,
+    PreDownloadService preDownload)
+{
+    public McpGame[] ListGames()
+    {
+        var publisher = McpPublisher.Name(settings.Launcher.Publisher);
+        var selected = selection.CurrentGame?.AppCode;
+        return [.. catalog.Current.Select(game =>
+        {
+            var active = registry.Find(game.AppCode)?.InstallPath;
+            McpInstallation[] installations = [.. registry.FindAll(game.AppCode).Select(install =>
+                new McpInstallation(install.InstallPath, install.Version, install.ChannelId,
+                    GameMcpTools.SameInstallPath(active, install.InstallPath)))];
+            return new McpGame(game.AppCode, game.DisplayName ?? game.GameName ?? game.AppCode,
+                publisher, game.AppCode == selected, installations);
+        })];
+    }
+
+    public McpGameState? ReadGameState(string appCode, McpOperationResult? lastRequest = null)
+    {
+        if (catalog.Find(appCode) is not { } game) return null;
+        appCode = game.AppCode;
+        var installed = registry.Find(appCode);
+        var main = actions.GetStatus(appCode);
+        var pre = preDownload.GetStatus(appCode);
+        return new(appCode, StateName(main.State), StateName(pre.State), installed?.InstallPath, installed?.Version,
+            processes.IsRunning(appCode), FormatProgress(main.Progress), FormatProgress(pre.Progress))
+        {
+            UpdateStatus = StateName(actions.GetUpdateStatus(appCode)),
+            LastRequest = lastRequest,
+        };
+    }
+
+    public static string StateName<T>(T value) where T : struct, Enum =>
+        JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+
+    private static McpProgress? FormatProgress(DownloadState? state) =>
+        state?.Progress is not { } progress ? null : new(StateName(state.Step), progress.Value,
+            Math.Max(0, progress.To - progress.From),
+            progress.Speed is { } speed && double.IsFinite(speed) ? Math.Max(0, speed) : 0);
+}

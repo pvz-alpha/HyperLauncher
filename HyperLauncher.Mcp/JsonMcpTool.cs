@@ -6,16 +6,21 @@ using ModelContextProtocol.Server;
 
 namespace HyperLauncher.Mcp;
 
+public delegate ValueTask<CallToolResult> McpToolDispatch(
+    Func<ValueTask<CallToolResult>> invoke, CancellationToken cancellationToken);
+
 // 显式工具封装，绕过反射式 WithTools 扫描并供 GUI 工具复用统一的结构化结果构造。
 public sealed class JsonMcpTool : McpServerTool
 {
     public static JsonElement EmptyInput { get; } = ParseSchema("""{"type":"object","additionalProperties":false}""");
 
     private readonly Func<IReadOnlyDictionary<string, JsonElement>?, CancellationToken, ValueTask<CallToolResult>> _invoke;
+    private readonly McpToolDispatch? _dispatch;
 
     public JsonMcpTool(
         Tool tool,
-        Func<IReadOnlyDictionary<string, JsonElement>?, CancellationToken, ValueTask<CallToolResult>> invoke)
+        Func<IReadOnlyDictionary<string, JsonElement>?, CancellationToken, ValueTask<CallToolResult>> invoke,
+        McpToolDispatch? dispatch = null)
     {
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentException.ThrowIfNullOrWhiteSpace(tool.Name, nameof(tool));
@@ -23,6 +28,7 @@ public sealed class JsonMcpTool : McpServerTool
 
         ProtocolTool = tool;
         _invoke = invoke;
+        _dispatch = dispatch;
     }
 
     public override Tool ProtocolTool { get; }
@@ -36,7 +42,10 @@ public sealed class JsonMcpTool : McpServerTool
         ArgumentNullException.ThrowIfNull(request);
         try
         {
-            return await _invoke(AsReadOnlyArguments(request.Params?.Arguments), cancellationToken).ConfigureAwait(false);
+            var arguments = AsReadOnlyArguments(request.Params?.Arguments);
+            return await (_dispatch is null
+                ? _invoke(arguments, cancellationToken)
+                : _dispatch(() => _invoke(arguments, cancellationToken), cancellationToken)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error)

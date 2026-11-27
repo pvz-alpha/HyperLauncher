@@ -5,6 +5,7 @@ using HyperLauncher.Services.Content;
 using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Shell;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels.Shell;
@@ -124,7 +125,7 @@ public class MainViewModel : ViewModelBase
         ToggleAllGames = ReactiveCommand.Create(() => _navigation.NavigateTo(
             _navigation.CurrentPage == AppPage.AllGames ? AppPage.GameHome : AppPage.AllGames));
 
-        ToggleImmersion = ReactiveCommand.Create(() => { IsImmersion = !IsImmersion; });
+        ToggleImmersion = ReactiveCommand.Create(() => SetImmersion(!IsImmersion));
 
         this.WhenActivated(disposables =>
         {
@@ -248,7 +249,7 @@ public class MainViewModel : ViewModelBase
             var game = selection.CurrentGame;
             var user = account.CurrentUser;
             var launcher = settings.Launcher;
-            return (game, user, launcher.Publisher, CharacterBindingService.FindBinding(launcher, user, game?.AppCode));
+            return (game, user, launcher.Publisher, GameDashboard.FindBinding(launcher, user, game?.AppCode));
         }
     }
 
@@ -291,6 +292,8 @@ public class MainViewModel : ViewModelBase
         get => _isImmersion;
         private set => this.RaiseAndSetIfChanged(ref _isImmersion, value);
     }
+
+    internal void SetImmersion(bool enabled) => IsImmersion = enabled;
 
     public bool IsWindowMaximized
     {

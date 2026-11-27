@@ -1,4 +1,6 @@
 using System.Text.Json;
+using HyperSDK.Abstractions;
+using HyperSDK.Orchestration;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -44,10 +46,37 @@ public static class GameMcpTools
             "Start the active registered installation with standard game launch options.", McpGameAction.Launch, operations),
     ];
 
+    public static McpServerTool CreatePauseTool(IGameCatalogService catalog, GameActionService actions) =>
+        ForGame("pause_game_download", "Pause the active or queued main download for this game.",
+            new ToolAnnotations { ReadOnlyHint = false }, async (appCode, _, token) =>
+            {
+                if (catalog.Find(appCode) is not { } game)
+                    return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.");
+
+                return await actions.PauseGameAsync(game.AppCode, token).ConfigureAwait(false)
+                    ? JsonMcpTool.Result(new McpOperationResult("paused"))
+                    : JsonMcpTool.Error("invalid_state", "Only queued or actively downloading main tasks can be paused.");
+            });
+
+    public static bool SameInstallPath(string? left, string? right) =>
+        left is not null && right is not null && NormalizeInstallPath(left) is { } path &&
+        string.Equals(path, NormalizeInstallPath(right), StringComparison.OrdinalIgnoreCase);
+
+    public static string? NormalizeInstallPath(string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return null;
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     public static McpServerTool ForGame(
         string name, string description, ToolAnnotations annotations,
         Func<string, string?, CancellationToken, ValueTask<CallToolResult>> invoke,
-        bool allowInstallPath = false) =>
+        bool allowInstallPath = false,
+        McpToolDispatch? dispatch = null) =>
         new JsonMcpTool(new Tool
         {
             Name = name,
@@ -66,7 +95,7 @@ public static class GameMcpTools
                 return ValueTask.FromResult(JsonMcpTool.Error("invalid_arguments", "install_path must be a nonempty string or null."));
 
             return invoke(appCode, installPath, token);
-        });
+        }, dispatch);
 
     private static McpServerTool CreateStatusTool(
         string name, string description, bool refresh, IGameMcpOperations operations) =>
@@ -89,7 +118,7 @@ public static class GameMcpTools
             return JsonMcpTool.Result(result);
         }, allowInstallPath: true);
 
-    private static string? ReadString(JsonElement value, int maxLength) =>
+    internal static string? ReadString(JsonElement value, int maxLength) =>
         value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text &&
         text.Length <= maxLength && !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) ? text : null;
 

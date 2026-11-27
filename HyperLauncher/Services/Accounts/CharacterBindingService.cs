@@ -2,7 +2,6 @@ using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Notifications;
 using HyperLauncher.ViewModels.Dialogs.Confirmations;
 using HyperSDK.Abstractions;
-using HyperSDK.Api;
 using HyperSDK.Games;
 using HyperSDK.Models;
 
@@ -16,15 +15,6 @@ public sealed class CharacterBindingService(
         => settings.Launcher.Publisher == LauncherRegion.Global &&
            account.CurrentUser is { IsSignedIn: true, Token.Length: > 0 } &&
            appCode is not null && KnownGames.PublisherAppCode(appCode, LauncherRegion.Global) is not null;
-
-    public static GameRoleBinding? FindBinding(LauncherSettings launcher, UserInfo? user, string? appCode) =>
-        launcher.Publisher == LauncherRegion.Global && user is { IsSignedIn: true } && appCode is not null
-            ? launcher.GameRoleBindings.FirstOrDefault(binding =>
-                binding.UserId == user.UserId && binding.AppCode == appCode)
-            : null;
-
-    public static GameAccount? ForRequest(GameRoleBinding? binding) =>
-        binding is null ? null : new GameAccount { Uid = binding.Uid, RoleId = binding.RoleId };
 
     public async Task ChooseAsync()
     {
@@ -49,7 +39,7 @@ public sealed class CharacterBindingService(
             return;
         }
 
-        var binding = FindBinding(settings.Launcher, user, appCode);
+        var binding = GameDashboard.FindBinding(settings.Launcher, user, appCode);
         var detail = new CharacterChoiceDetail(
             [.. roles.Select(role => string.Join(" · ", new[] { role.ServerName, role.Nickname, role.Uid }
                 .Where(static value => !string.IsNullOrWhiteSpace(value))))])

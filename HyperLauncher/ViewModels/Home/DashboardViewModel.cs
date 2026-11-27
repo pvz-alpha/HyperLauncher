@@ -6,6 +6,7 @@ using HyperLauncher.Services.Notifications;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 using HyperSDK.Api;
+using HyperSDK.Games;
 using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels.Home;
@@ -620,11 +621,11 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         var theme = ThemeForAppCode(appCode) ?? game?.Theme;
         // 看板是按业务游戏开放的能力，不能依赖远程目录是否带有 theme 字段。
         // 目录缓存或旧版本目录缺少主题时，仍应让明日方舟和终末地显示看板入口。
-        var supported = SupportsDashboard(appCode, theme);
+        var supported = GameDashboard.IsSupported(appCode, theme);
         var available = userId is not null && supported && !string.IsNullOrEmpty(appCode);
         var canBindRole = available && _roleBindings?.CanBind(appCode) == true;
         var binding = _settings is { } settings
-            ? CharacterBindingService.FindBinding(settings.Launcher, user, appCode)
+            ? GameDashboard.FindBinding(settings.Launcher, user, appCode)
             : null;
         var canLoad = available && (!canBindRole || binding is not null);
         var themeChanged = CurrentTheme != theme;
@@ -661,11 +662,6 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         State = DashboardPanelState.Loading;
         RequestLoad();
     }
-
-    internal static bool SupportsDashboard(string? appCode, GameTheme? theme) =>
-        theme is GameTheme.Endfield or GameTheme.Arknights ||
-        string.Equals(appCode, "GzD1CpaWgmSq1wew", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(appCode, "6LL0KJuqHBVz33WK", StringComparison.OrdinalIgnoreCase);
 
     private static GameTheme? ThemeForAppCode(string? appCode) =>
         string.Equals(appCode, "GzD1CpaWgmSq1wew", StringComparison.OrdinalIgnoreCase)
@@ -744,7 +740,7 @@ public sealed class DashboardViewModel : ReactiveObject, IActivatableViewModel, 
         try
         {
             var response = await _content
-                .LoadDashboardAsync(appCode, CharacterBindingService.ForRequest(_boundRole), cancellationToken)
+                .LoadDashboardAsync(appCode, GameDashboard.ForRequest(_boundRole), cancellationToken)
                 .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();

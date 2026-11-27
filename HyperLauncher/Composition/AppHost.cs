@@ -1,4 +1,5 @@
 using HyperLauncher.Integrations.Mcp;
+using HyperLauncher.Mcp;
 using HyperLauncher.Services.Accounts;
 using HyperLauncher.Services.Content;
 using HyperLauncher.Services.Dialogs;
@@ -186,10 +187,15 @@ public static class AppHost
         services.AddSingleton<RunningGameGuard>();
         services.AddSingleton<LauncherShortcutService>();
         services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<GameMcpStateReader>();
         services.AddSingleton<GuiMcpOperations>();
         services.AddSingleton<GuiMcpPresentationTools>();
+        services.AddSingleton(sp => new AccountMcpTools(bootstrap, sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<RegionalAccountService>().ForRegion, sp.GetRequiredService<IGameCatalogService>(),
+            sp.GetRequiredService<IContentService>()));
         services.AddSingleton<GuiMcpAccountTools>();
         services.AddSingleton<GuiMcpCharacterTools>();
+        services.AddSingleton<SettingsMcpTools>();
         services.AddSingleton<GuiMcpSettingsTools>();
         services.AddSingleton<GuiMcpServer>();
     }

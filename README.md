@@ -171,9 +171,11 @@ Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问�
 
 - `sign_in` 打开当前发行方的登录窗口，由用户在窗口中完成验证。`get_account_status` 返回登录状态及可用的账号 ID、昵称，
   `sign_out` 退出当前发行方。
-- `open_game_dashboard` 打开当前游戏主页的角色看板。`get_game_roles` 按 `app_code` 查询当前发行方的游戏角色，
+- `set_game_dashboard` 用 `open: true` 或 `open: false` 打开或关闭当前游戏的角色看板。`get_game_roles` 按 `app_code` 查询当前发行方的游戏角色，
   返回 UID、角色 ID、昵称和服务器。`get_game_dashboard` 按 `app_code` 查询默认或已绑定角色的等级、理智和任务进度等看板数据。
   国际服查询看板数据前须在启动器内绑定角色。
+- `set_immersion_mode` 用 `enabled: true` 或 `enabled: false` 进入或退出当前主页的沉浸模式。切换游戏或页面后恢复设置中的偏好。
+  `get_launcher_view` 返回主页当前的 `immersion_mode` 和 `dashboard_open`。
 - `get_launcher_settings` 和 `set_launcher_settings` 支持界面语言、发行方、下载并发与限速、关闭行为、沉浸模式、减少动效、
   `audit_mode` 和 `dev_mode`。切换发行方要求审计模式开启，可随发行方一起提交。两边账号会话各自保留。
 - `get_game_settings` 和 `set_game_settings` 支持修改启动参数，以及适用游戏的渲染模式和游戏异常排查模式。
@@ -182,13 +184,15 @@ Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问�
   `remove_injection_dll_ids`（`injection_dlls` 中的 ID）配置或移除 DLL 注入条目。使用 `open_game_settings` 的 `page: "development"`
   可直接进入 DLL 注入页。
 
-共享工具库 `HyperLauncher.Mcp` 独立于界面和 HTTP，当前由 GUI 应用承载。
+共享工具库 `HyperLauncher.Mcp` 复用 HyperSDK，可由其他应用注册游戏状态与暂停下载、账号与角色查询、公告和通用设置工具。
+GUI 在同一组服务实例上处理工具请求，下载、账号和设置的变更沿用现有通知更新窗口。登录、看板和设置窗口的打开、
+安装与卸载确认、公告跳转及 HTTP 监听由 GUI 宿主接入。CLI 当前仍使用原命令行入口。
 
 ## 项目结构
 
 - `HyperLauncher` 使用 Avalonia 和 ReactiveUI 实现 MVVM。视图、控件和 ViewModel 各自按功能分组，GUI 的 MCP 宿主和工具放在 `Integrations/Mcp`。
 - `HyperSDK` 提供游戏、账号、设置等共享模型以及对应业务服务。GUI、CLI 和其他调用方可以直接使用这些模型，页面专用状态随相关 ViewModel 定义。
-- `HyperLauncher.Mcp` 提供跨应用复用的协议类型和游戏工具。`HyperLauncher.Cli` 提供独立命令行入口。
+- `HyperLauncher.Mcp` 提供跨应用复用的协议类型、游戏、账号、公告与通用设置工具。`HyperLauncher.Cli` 提供独立命令行入口。
 - `HyperSDK.Tests` 存放回归测试及其专用的测试替身。
 
 ## 技术栈

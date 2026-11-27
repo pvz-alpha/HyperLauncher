@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -22,53 +21,31 @@ internal sealed class GuiMcpOperations(
     IGameRegistry registry,
     IGameSelectionService selection,
     ISettingsService settings,
-    IGameProcessLauncher processes,
     GameActionService actions,
     PreDownloadService preDownload,
     GamePrimaryActionFlow primaryFlow,
     GameUninstallFlow uninstallFlow,
     INavigationService navigation,
-    IDialogService dialogs) : IGameMcpOperations
+    IDialogService dialogs,
+    GameMcpStateReader gameStates) : IGameMcpOperations
 {
     private readonly Dictionary<(LauncherRegion Publisher, string AppCode), McpOperationResult> _lastRequests = [];
     private bool _submitting;
     private bool IsSubmissionBlocked => _submitting || dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation;
 
     public Task<McpGame[]> ListGamesAsync(CancellationToken cancellationToken) =>
-        OnUi(() =>
-        {
-            var publisher = settings.Launcher.Publisher == LauncherRegion.Global ? "gryphline" : "hypergryph";
-            var selected = selection.CurrentGame?.AppCode;
-            return catalog.Current.Select(game =>
-            {
-                var active = registry.Find(game.AppCode)?.InstallPath;
-                var installations = registry.FindAll(game.AppCode)
-                    .Select(install => new McpInstallation(install.InstallPath, install.Version,
-                        install.ChannelId, SamePath(active, install.InstallPath))).ToArray();
-                return new McpGame(game.AppCode, game.DisplayName ?? game.GameName ?? game.AppCode,
-                    publisher, game.AppCode == selected, installations);
-            }).ToArray();
-        }, cancellationToken);
+        OnUi(gameStates.ListGames, cancellationToken);
 
     public async Task<McpGameState?> GetGameStateAsync(string appCode, bool refresh, CancellationToken cancellationToken)
     {
         if (catalog.Find(appCode) is not { } game) return null;
         appCode = game.AppCode;
         if (refresh) await actions.RefreshAsync(appCode, cancellationToken).ConfigureAwait(false);
-        return await OnUi<McpGameState?>(() =>
-        {
-            if (catalog.Find(appCode) is null) return null;
-            var installed = registry.Find(appCode);
-            var main = actions.GetStatus(appCode);
-            var pre = preDownload.GetStatus(appCode);
-            return new McpGameState(appCode, Name(main.State), Name(pre.State), installed?.InstallPath,
-                installed?.Version, processes.IsRunning(appCode), FormatProgress(main.Progress), FormatProgress(pre.Progress))
-            {
-                UpdateStatus = Name(actions.GetUpdateStatus(appCode)),
-                LastRequest = _lastRequests.GetValueOrDefault((settings.Launcher.Publisher, appCode)),
-            };
-        }, cancellationToken).ConfigureAwait(false);
+        return await OnUi(() =>
+            gameStates.ReadGameState(appCode, _lastRequests.GetValueOrDefault((settings.Launcher.Publisher, appCode))),
+            cancellationToken).ConfigureAwait(false);
     }
+
 
     public Task<McpOperationResult> StartAsync(
         string appCode, McpGameAction action, string? installPath, CancellationToken cancellationToken) =>
@@ -83,8 +60,7 @@ internal sealed class GuiMcpOperations(
     public IReadOnlyList<McpServerTool> CreateGuiTools() =>
     [
         CreateGuiTool("select_game", "Select the game in HyperLauncher and show its home page.", SelectGameAsync),
-        CreateGuiTool("pause_game_download", "Pause the active or queued main download for this game.",
-            PauseGameAsync),
+        GameMcpTools.CreatePauseTool(catalog, actions),
         CreateGuiTool("resume_game_download", "Resume a paused or interrupted main download for this game.",
             (appCode, token) => SubmitAsync(appCode, MainButtonAction.Resume, null, token)),
         GameMcpTools.ForGame("uninstall_game",
@@ -109,14 +85,6 @@ internal sealed class GuiMcpOperations(
             return new McpOperationResult("ok");
         }, cancellationToken);
 
-    private async Task<McpOperationResult> PauseGameAsync(string appCode, CancellationToken cancellationToken)
-    {
-        if (catalog.Find(appCode) is not { } game) return UnknownGame();
-        return await actions.PauseGameAsync(game.AppCode, cancellationToken).ConfigureAwait(false)
-            ? new McpOperationResult("paused")
-            : new McpOperationResult("invalid_state", "Only queued or actively downloading main tasks can be paused.");
-    }
-
     private async Task<McpOperationResult> SubmitAsync(
         string appCode, MainButtonAction action, string? installPath, CancellationToken cancellationToken) =>
         await await OnUi(() => SubmitOnUiAsync(appCode, action, installPath, cancellationToken), cancellationToken);
@@ -130,7 +98,7 @@ internal sealed class GuiMcpOperations(
             preDownload.IsBusyFor(appCode)) return Busy();
 
         string? requestedPath = null;
-        if (installPath is not null && (requestedPath = NormalizePath(installPath)) is null)
+        if (installPath is not null && (requestedPath = GameMcpTools.NormalizeInstallPath(installPath)) is null)
             return new("invalid_install_path", "Provide a fully qualified Windows installation directory.");
         if (action == MainButtonAction.Install && requestedPath is not null &&
             (requestedPath.Length < 3 || !char.IsAsciiLetter(requestedPath[0]) || requestedPath[1] != ':'))
@@ -147,10 +115,10 @@ internal sealed class GuiMcpOperations(
             var state = actions.GetStatus(appCode).State;
             if (settings.Launcher.Publisher != publisher || catalog.Find(appCode) is null)
                 return new("state_changed", "The active publisher changed. Query list_games again.");
-            if (action != MainButtonAction.Install && requestedPath is not null && !SamePath(installed?.InstallPath, requestedPath))
+            if (action != MainButtonAction.Install && requestedPath is not null && !GameMcpTools.SameInstallPath(installed?.InstallPath, requestedPath))
                 return new("installation_changed", "The active installation does not match the requested path.");
             if (MainButtonStateMachine.ActionFor(state) != action)
-                return new("invalid_state", $"The game state is {Name(state)}. Query get_game_status before retrying.");
+                return new("invalid_state", $"The game state is {GameMcpStateReader.StateName(state)}. Query get_game_status before retrying.");
             if (action is MainButtonAction.Launch or MainButtonAction.Update && installed is null)
                 return new("invalid_state", "An active installed copy is required.");
             if (dialogs.CurrentRequest is not null || dialogs.HasPendingConfirmation) return Busy();
@@ -211,7 +179,7 @@ internal sealed class GuiMcpOperations(
         if (IsSubmissionBlocked) return Busy();
         if (registry.Find(game.AppCode) is not { } installation)
             return new("invalid_state", "An active installed copy is required.");
-        if (installPath is not null && !SamePath(installation.InstallPath, installPath))
+        if (installPath is not null && !GameMcpTools.SameInstallPath(installation.InstallPath, installPath))
             return new("installation_changed", "The active installation does not match the requested path.");
         if (GetWindow() is not { } window)
             return new("unavailable", "The launcher window is unavailable.");
@@ -259,26 +227,4 @@ internal sealed class GuiMcpOperations(
 
     private static McpOperationResult Busy() => new("busy", "The launcher is processing another action or has a dialog open.");
     private static McpOperationResult UnknownGame() => new("game_not_found", "Use an app_code returned by list_games.");
-
-    private static string Name<T>(T value) where T : struct, Enum =>
-        JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
-
-    private static McpProgress? FormatProgress(DownloadState? state) =>
-        state?.Progress is not { } progress ? null : new(Name(state.Step), progress.Value,
-            Math.Max(0, progress.To - progress.From),
-            progress.Speed is { } speed && double.IsFinite(speed) ? Math.Max(0, speed) : 0);
-
-    private static bool SamePath(string? left, string? right) =>
-        left is not null && right is not null && NormalizePath(left) is { } path &&
-        string.Equals(path, NormalizePath(right), StringComparison.OrdinalIgnoreCase);
-
-    private static string? NormalizePath(string path)
-    {
-        if (!Path.IsPathFullyQualified(path)) return null;
-        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
-        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
-        {
-            return null;
-        }
-    }
 }

@@ -5,6 +5,7 @@ using HyperLauncher.Services.Dialogs;
 using HyperLauncher.Services.Notifications;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
+using HyperSDK.Games;
 using HyperSDK.Models;
 
 namespace HyperLauncher.ViewModels.Dialogs.Accounts;
@@ -190,7 +191,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         var appCode = game?.AppCode;
         var userId = _user?.UserId;
         var launcher = _settings.Launcher;
-        var binding = CharacterBindingService.FindBinding(launcher, _user, appCode);
+        var binding = GameDashboard.FindBinding(launcher, _user, appCode);
         if (!force &&
             string.Equals(_requestedAppCode, appCode, StringComparison.Ordinal) &&
             string.Equals(_requestedUserId, userId, StringComparison.Ordinal) &&
@@ -234,7 +235,7 @@ public sealed class PersonalCenterViewModel : DialogViewModelBase
         try
         {
             var (character, requestFailed) = await CharacterLookup.LoadDefaultAsync(_content, game, cancellationToken,
-                    CharacterBindingService.ForRequest(binding))
+                    GameDashboard.ForRequest(binding))
                 .ConfigureAwait(false);
             state = character is not null
                 ? new CharacterLoadState.Loaded(character)

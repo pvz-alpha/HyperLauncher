@@ -7,7 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 显式工具注册与协议类型仅依赖官方 MCP SDK，保持传输层无关。 -->
+    <ProjectReference Include="..\HyperSDK\HyperSDK.csproj" />
+    <!-- 工具直接复用 SDK 业务能力，监听方式和窗口由宿主决定。 -->
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
   </ItemGroup>
 

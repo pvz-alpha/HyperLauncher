@@ -86,7 +86,8 @@ dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:Publi
 - `HyperLauncher/ViewModels/Games/GameRailViewModel.cs`：游戏列表、顺序、选择和快捷操作。
 - `HyperLauncher/Controls/Home/SidebarFlyout.*`、`MediaRail.*`：右侧媒体栏及跨窗口弹层。
 - `HyperLauncher/Views/Dialogs/` 和 `HyperLauncher/ViewModels/Dialogs/` 按账号、设置、通知和确认提示分组。
-- `HyperLauncher/Integrations/Mcp/`：GUI 的 MCP 监听器、工具和界面适配。共享协议和游戏工具在 `HyperLauncher.Mcp/`。
+- `HyperLauncher/Integrations/Mcp/`：GUI 的 MCP 监听器、窗口交互和 UI 调度。共享协议、游戏状态及暂停下载、账号与角色查询、
+  公告和通用设置工具在 `HyperLauncher.Mcp/`。GUI 使用现有 SDK 服务实例的通知更新界面，宿主专用设置和普通设置应在同一次写入中发布。
 
 ### 业务层
 
