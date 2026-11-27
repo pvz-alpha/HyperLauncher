@@ -157,6 +157,29 @@ var wallpaper = (await sdk.Content.PreloadAsync(appCode, "zh-CN"))?.Images;
 | `Directory.Build.props` | 全局目标框架、平台、AOT/裁剪分析和运行时特性开关。 |
 | `HyperLauncher.slnx` | 解决方案入口。 |
 
+### GUI 的 MCP 接入
+
+在「启动器设置」开启「AI 接入（MCP）」，服务从 `127.0.0.1:7999` 开始监听，端口不可用时逐个向上尝试。
+展开「连接设置」可修改起始端口和连接令牌，清空令牌后点击「应用」会生成新的令牌。页面显示实际端口，复制的连接配置包含实际
+Streamable HTTP 地址和 Authorization 请求头。连接配置含本机访问令牌，请按凭据保管。
+修改连接配置后，客户端需要使用重新复制的配置。缩进托盘时服务继续运行，关闭开关或退出进程会停止监听。
+
+公共工具可列出游戏及渠道安装、读取状态、检查更新、请求安装或更新、启动游戏。GUI 还支持选择游戏、暂停及继续主下载、
+查看和切换页面、切换静态或动态壁纸，以及列出和打开当前游戏公告。`uninstall_game` 沿用游戏设置的卸载确认，
+只处理当前活动安装。安装、更新和卸载的最近请求结果可从 `get_game_status` 的 `last_request` 查询，下载和安装进度见
+`main_progress`。更新、启动和卸载可通过 `install_path` 核对 `list_games` 返回的活动安装路径。
+
+- `sign_in` 打开当前发行方的登录窗口，由用户在窗口中完成验证。`get_account_status` 查询会话状态，`sign_out` 退出当前发行方。
+- `get_launcher_settings` 和 `set_launcher_settings` 支持界面语言、发行方、下载并发与限速、关闭行为、沉浸模式、减少动效、
+  `audit_mode` 和 `dev_mode`。切换发行方要求审计模式开启，可随发行方一起提交。两边账号会话各自保留。
+- `get_game_settings` 和 `set_game_settings` 支持修改启动参数，以及适用游戏的渲染模式和游戏异常排查模式。
+  双模式开启后，MCP 可以查看注入状态、注入方式与 DLL 名称，并通过 `set_game_settings` 的 `injection_enabled`、
+  `injection_method`（`remote_thread` / `thread_context`）、`add_injection_dll_paths`（本地绝对 `.dll` 路径）和
+  `remove_injection_dll_ids`（`injection_dlls` 中的 ID）配置或移除 DLL 注入条目。使用 `open_game_settings` 的 `page: "development"`
+  可直接进入 DLL 注入页。
+
+共享工具库 `HyperLauncher.Mcp` 独立于界面和 HTTP，当前由 GUI 应用承载。
+
 ## 技术栈
 
 - 目标框架 `net11.0`，使用目标框架默认的 C# 15。本机已验证 .NET SDK `11.0.100`
@@ -235,7 +258,8 @@ pwsh -File .\packaging\Build-Installer.ps1
 - 同时下载数和下载限速位于同一个「下载」分组。限速可手动输入 `100–20480 KB/s`，回车或离开输入框时生效。不限速时输入框禁用，并记住上次的数值。
 - “减少动态效果”只缩短或取消背景、轮播和弹层等过渡，不再隐式关闭动态壁纸；动态壁纸由独立开关控制。
 - 「审计模式」默认关闭，可在「启动器设置」页底部切换，保存为 `launcher.audit_mode`。开启后显示发行方选择和已安装游戏的渠道切换。关闭后保留已选发行方和安装渠道。
-- 「DLL 注入」页需要同时开启审计模式和开发模式。退出启动器后，在 `%LOCALAPPDATA%\HyperLauncher\settings.json` 的 `launcher` 对象中手动加入 `"dev_mode": true`，重启后可在启动器设置中开启审计模式。
+- 「DLL 注入」页需要同时开启审计模式和开发模式。通过 MCP 的 `set_launcher_settings` 可以开启两项。也可以在退出启动器后，
+  在 `%LOCALAPPDATA%\HyperLauncher\settings.json` 的 `launcher` 对象中加入 `"dev_mode": true`，重启后在启动器设置开启审计模式。
 - 设置页和游戏页的沉浸模式使用同一设置流，切换后立即更新主窗口。
 - “开机自动启动”默认关闭；启用后写入当前用户的 Windows `Run` 注册表项，无需管理员权限，启动器移动后会用当前可执行文件路径刷新注册命令。
 - “最小到托盘”会在关闭主窗口时保留进程；托盘菜单可恢复窗口或明确退出，双击图标以及再次启动程序也会恢复原窗口。默认关闭行为仍是退出启动器。

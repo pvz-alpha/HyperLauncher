@@ -119,6 +119,14 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
     public DownloadState? CurrentProgress => _progress.Value;
 
+    public (MainButtonState State, DownloadState? Progress) GetStatus(string appCode)
+    {
+        var inputs = BuildInputs(appCode);
+        lock (_gate)
+            return (MainButtonStateMachine.Resolve(inputs), _jobs.GetValueOrDefault(appCode)?.Progress ??
+                _snapshots.GetValueOrDefault(appCode)?.SharedProgress);
+    }
+
     public GameUpdateStatus CurrentUpdateStatus =>
         _selectedAppCode is { } appCode ? GetUpdateStatus(appCode) : GameUpdateStatus.Unknown;
 
@@ -351,16 +359,19 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         return LauncherOperation.Install;
     }
 
-    public async Task PauseAsync(CancellationToken cancellationToken = default)
+    public Task PauseAsync(CancellationToken cancellationToken = default) =>
+        _selectedAppCode is { } appCode ? PauseGameAsync(appCode, cancellationToken) : Task.CompletedTask;
+
+    public async Task<bool> PauseGameAsync(string appCode, CancellationToken cancellationToken = default)
     {
         Job? job;
         bool waiting;
         lock (_gate)
         {
-            job = SelectedJob();
-            if (job is not { Status: OperationStatus.Queued or OperationStatus.Running }) return;
+            job = _jobs.GetValueOrDefault(appCode);
+            if (job is not { Status: OperationStatus.Queued or OperationStatus.Running }) return false;
             waiting = job.Status == OperationStatus.Queued;
-            if (!waiting && job.Phase != DownloadPhase.Download) return;
+            if (!waiting && job.Phase != DownloadPhase.Download) return false;
 
             job.Intent = StopIntent.Pause;
         }
@@ -372,6 +383,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         _telemetry?.Event("download_pause", new Dictionary<string, string> { ["app_code"] = job.AppCode });
 
         if (job.Task is { } stopping) await stopping.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return job.Status == OperationStatus.Paused;
     }
 
     public Task ResumeAsync(CancellationToken cancellationToken = default)
@@ -380,7 +392,13 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         return appCode is null ? Task.CompletedTask : ResumeGameAsync(appCode, cancellationToken);
     }
 
-    private Task ResumeGameAsync(string appCode, CancellationToken cancellationToken)
+    public Task<bool> ResumeRegisteredDownloadAsync(string appCode, MainButtonState expected,
+        CancellationToken cancellationToken = default) =>
+        GetStatus(appCode).State == expected && MainButtonStateMachine.ActionFor(expected) == MainButtonAction.Resume
+            ? ResumeGameAsync(appCode, cancellationToken)
+            : Task.FromResult(false);
+
+    private Task<bool> ResumeGameAsync(string appCode, CancellationToken cancellationToken)
     {
         bool queued;
         lock (_gate)
@@ -390,7 +408,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         if (queued)
         {
             _host.GameQueue?.Prioritize(appCode);
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
 
         return StartAsync(appCode, ResumeOperationFor(appCode), cancellationToken);
@@ -556,8 +574,16 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         }
     }
 
-    public async Task<bool> StartUpdateAsync(
-        string appCode, string? confirmedTargetVersion = null, CancellationToken cancellationToken = default)
+    public Task<bool> StartUpdateAsync(
+        string appCode, string? confirmedTargetVersion = null, CancellationToken cancellationToken = default) =>
+        StartUpdateCoreAsync(appCode, confirmedTargetVersion, expected: null, cancellationToken);
+
+    public Task<bool> StartUpdateForInstallationAsync(
+        InstalledGame expected, string? confirmedTargetVersion, CancellationToken cancellationToken = default) =>
+        StartUpdateCoreAsync(expected.AppCode, confirmedTargetVersion, expected, cancellationToken);
+
+    private async Task<bool> StartUpdateCoreAsync(
+        string appCode, string? confirmedTargetVersion, InstalledGame? expected, CancellationToken cancellationToken)
     {
         if (appCode != _selectedAppCode || CurrentState != MainButtonState.UpdateGame) return false;
         GameVersionInfo? confirmedVersion = null;
@@ -567,7 +593,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
             if (confirmedVersion?.Version != confirmedTargetVersion) return false;
         }
         return await StartAsync(appCode, LauncherOperation.Update, cancellationToken, requiresUpdateState: true,
-            confirmedVersion).ConfigureAwait(false);
+            confirmedVersion, expected).ConfigureAwait(false);
     }
 
     public async Task<DiskSpacePlan?> EstimateInstallAsync(
@@ -603,7 +629,7 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
 
     private async Task<bool> StartAsync(
         string appCode, LauncherOperation operation, CancellationToken cancellationToken, bool requiresUpdateState = false,
-        GameVersionInfo? confirmedVersion = null)
+        GameVersionInfo? confirmedVersion = null, InstalledGame? expected = null)
     {
         await DrainStoppingJobAsync(appCode, cancellationToken).ConfigureAwait(false);
 
@@ -612,13 +638,15 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         if (!inputs.Availability.AllowsDownload) return false;
         if (requiresUpdateState && (_selectedAppCode != appCode ||
             MainButtonStateMachine.Resolve(inputs) != MainButtonState.UpdateGame)) return false;
+        var installed = _registry.Find(appCode);
+        if (expected is not null && (installed is null || !installed.HasSameIdentity(expected))) return false;
 
         var job = BeginJob(appCode, operation);
         if (job is null) return false;
         job.ConfirmedVersion = confirmedVersion;
         var game = _catalog?.Find(appCode) ?? (_selection.CurrentGame?.AppCode == appCode ? _selection.CurrentGame : null);
-        job.InstallRoot = ResolveRoot(appCode, game);
-        job.SourceVersion = _registry.Find(appCode)?.Version;
+        job.InstallRoot = expected?.InstallPath ?? ResolveRoot(appCode, game);
+        job.SourceVersion = installed?.Version;
 
         var task = RunDetachedAsync(job);
         lock (_gate)
@@ -973,27 +1001,33 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
         Request(GameActionRequestKind.Notice, job.AppCode, "game.game_installed_successfully");
     }
 
-    private async Task LaunchAsync(string appCode, CancellationToken cancellationToken)
+    public Task<bool> LaunchRegisteredGameAsync(InstalledGame installation, CancellationToken cancellationToken = default) =>
+        LaunchAsync(installation.AppCode, cancellationToken, installation);
+
+    private async Task<bool> LaunchAsync(string appCode, CancellationToken cancellationToken, InstalledGame? expected = null)
     {
         if (_launcher is null || MainButtonStateMachine.Resolve(BuildInputs(appCode)) != MainButtonState.StartGame)
-            return;
-        if (await IsGameRunningAsync(appCode, cancellationToken).ConfigureAwait(false)) return;
+            return false;
+        if (await IsGameRunningAsync(appCode, cancellationToken).ConfigureAwait(false)) return false;
 
         var installed = _registry.Find(appCode);
         if (installed is null)
         {
             Fail(appCode, "the game is not registered as installed");
-            return;
+            return false;
         }
+        if (expected is not null && !installed.HasSameIdentity(expected)) return false;
 
         var job = BeginJob(appCode, LauncherOperation.Launch);
-        if (job is null) return;
+        if (job is null) return false;
 
         try
         {
             SetStatus(job, OperationStatus.Running);
 
             var settings = _settings?.GetGame(appCode) ?? new GameSettings { AppCode = appCode };
+            if (expected is not null)
+                settings = settings with { LaunchArguments = null, Injection = new() };
             var result = await _launcher.LaunchAsync(installed, settings, cancellationToken).ConfigureAwait(false);
 
             if (result.IsBlockedByLowDiskSpace)
@@ -1003,11 +1037,13 @@ public sealed class GameActionService : IGameActionService, IStagedDataOwner, ID
                 Fail(appCode, result.Error ?? "the game did not start");
 
             SetStatus(job, OperationStatus.Idle);
+            return result.Started;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Fail(appCode, ex.Message);
             SetStatus(job, OperationStatus.Idle);
+            return false;
         }
         finally
         {

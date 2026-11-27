@@ -66,12 +66,18 @@ public sealed class NavigationService : INavigationService, IDisposable
         var target = ResolvePage(page);
         var from = _current.Value;
         if (_pendingNavigation is not null && _pendingPage == page) return;
-        if (from == target) return;
+        if (from == target && _pendingNavigation is null) return;
 
         _pendingNavigation?.Dispose();
         _pendingNavigation = null;
         _pendingPage = null;
         var generation = Interlocked.Increment(ref _navigationGeneration);
+
+        if (from == target)
+        {
+            _transitioning.OnNext(new NavigationTransition(from, target));
+            return;
+        }
 
         if (from != AppPage.AllGames || Motion.IsReduced(_settings.Launcher.ReduceMotion))
         {
@@ -114,6 +120,8 @@ public interface IDialogService
     /// <summary>获取当前对话框请求。</summary>
     DialogRequest? CurrentRequest { get; }
 
+    bool HasPendingConfirmation { get; }
+
     /// <summary>显示指定应用对话框。</summary>
     void Show(DialogRequest request);
 
@@ -147,13 +155,21 @@ public sealed record ConfirmRequest(
     bool CanConfirm = true,
     bool ShowCancel = true);
 
+public enum GameSettingsPage
+{
+    Management,
+    Advanced,
+    Logs,
+    Development,
+}
+
 public closed record DialogRequest
 {
     public sealed record Login(LauncherRegion? Region = null) : DialogRequest;
     public sealed record PersonalCenter : DialogRequest;
     public sealed record AccountRestricted(AccountRestriction Restriction) : DialogRequest;
     public sealed record LauncherSettings : DialogRequest;
-    public sealed record GameSettings(string? AppCode = null) : DialogRequest;
+    public sealed record GameSettings(string? AppCode = null, GameSettingsPage Page = GameSettingsPage.Management) : DialogRequest;
     public sealed record Activity(SingleEnt? Entry) : DialogRequest;
     public sealed record MessageCenter : DialogRequest;
     public sealed record MicrocodeNotice : DialogRequest;
@@ -162,6 +178,7 @@ public closed record DialogRequest
 public sealed class DialogService : IDialogService, IDisposable
 {
     private readonly StateSignal<DialogRequest?> _requests = new(null);
+    private int _pendingConfirmations;
 
     public Func<ConfirmRequest, Task<bool>>? ConfirmHandler { get; set; }
 
@@ -169,12 +186,20 @@ public sealed class DialogService : IDialogService, IDisposable
 
     public DialogRequest? CurrentRequest => _requests.Value;
 
+    public bool HasPendingConfirmation => Volatile.Read(ref _pendingConfirmations) != 0;
+
     public void Show(DialogRequest request) => _requests.OnNext(request);
 
     public void Close() => _requests.OnNext(null);
 
-    public Task<bool> ConfirmAsync(ConfirmRequest request) =>
-        ConfirmHandler?.Invoke(request) ?? Task.FromResult(false);
+    public async Task<bool> ConfirmAsync(ConfirmRequest request)
+    {
+        if (ConfirmHandler is not { } show) return false;
+
+        Interlocked.Increment(ref _pendingConfirmations);
+        try { return await show(request).ConfigureAwait(false); }
+        finally { Interlocked.Decrement(ref _pendingConfirmations); }
+    }
 
     public void Dispose() => _requests.Dispose();
 }

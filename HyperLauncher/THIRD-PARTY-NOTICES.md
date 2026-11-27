@@ -51,6 +51,7 @@ This product bundles the following third-party components. The full license text
 - **Microsoft.Extensions.DependencyInjection** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.DependencyInjection.Abstractions** 10.0.0 — MIT — © Microsoft Corporation. All rights reserved.
 - **Microsoft.Extensions.Logging.Abstractions** 8.0.0 — MIT — © Microsoft Corporation. All rights reserved.
+- **ModelContextProtocol**, **ModelContextProtocol.Core**, **ModelContextProtocol.AspNetCore** 2.4.0 — Apache-2.0 — © Model Context Protocol a Series of LF Projects, LLC. License text: Licenses/ModelContextProtocol.txt.
 - **Microsoft.Windows.CsWin32** 0.3.298 — MIT — © Microsoft Corporation. All rights reserved.
 - **System.CommandLine** 3.0.0 — MIT — Copyright (c) .NET Foundation and Contributors.
 - **Microsoft.IO.RecyclableMemoryStream** 3.0.1 — MIT — © Microsoft Corporation. All rights reserved.

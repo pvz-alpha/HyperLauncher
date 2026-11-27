@@ -20,8 +20,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private readonly IToastService _toasts;
     private readonly IChannelSwitchService _channels;
     private readonly IDialogPlatform _platform;
-    private readonly RunningGameGuard _runningGame;
-    private readonly GameUninstallSurveyService _uninstallSurvey;
+    private readonly GameUninstallFlow _uninstall;
 
     private bool _applying;
     private readonly string _appCode;
@@ -49,9 +48,9 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IToastService toasts,
         IChannelSwitchService channels,
         IDialogPlatform platform,
-        RunningGameGuard runningGame,
-        GameUninstallSurveyService uninstallSurvey,
-        string? appCode = null)
+        GameUninstallFlow uninstall,
+        string? appCode = null,
+        GameSettingsPage page = GameSettingsPage.Management)
         : base(dialogs, localization)
     {
         _settings = settings;
@@ -61,8 +60,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         _toasts = toasts;
         _channels = channels;
         _platform = platform;
-        _runningGame = runningGame;
-        _uninstallSurvey = uninstallSurvey;
+        _uninstall = uninstall;
 
         var selected = selection.CurrentGame;
         _appCode = appCode ?? selected?.AppCode ?? "";
@@ -79,6 +77,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         _auditMode = launcher.AuditMode;
         if (_auditMode && launcher.DevMode && _appCode.Length > 0)
             Injection = new InjectionSettingsViewModel(dialogs, localization, settings, platform, _appCode);
+        InitialPageIndex = page switch
+        {
+            GameSettingsPage.Advanced => 1,
+            GameSettingsPage.Logs when SupportsTroubleshooting => 2,
+            GameSettingsPage.Development when HasDevelopmentSettings => 3,
+            _ => 0,
+        };
         Reload();
 
         ChangeInstallPath = ReactiveCommand.CreateFromTask(ChangeInstallPathAsync);
@@ -103,12 +108,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             AppHost.GetForDesign<IToastService>(),
             AppHost.GetForDesign<IChannelSwitchService>(),
             NullDialogPlatform.Instance,
-            AppHost.GetForDesign<RunningGameGuard>(),
-            AppHost.GetForDesign<GameUninstallSurveyService>())
+            AppHost.GetForDesign<GameUninstallFlow>())
     {
     }
 
     public override string Title => S["header.settings"];
+
+    public int InitialPageIndex { get; }
 
     public string GameName { get; }
 
@@ -120,13 +126,13 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
 
     public bool SupportsRenderMode { get; }
 
+    public string LocationHeader => S["gameresource.current_game_path"];
+
     public bool SupportsTroubleshooting { get; }
 
     public bool IsInstalled => _installed is not null;
 
     public bool IsNotInstalled => _installed is null;
-
-    public string LocationHeader => S["gameresource.current_game_path"];
 
     public string ChangePathLabel => S["gameresource.modify_local_game_path"];
 
@@ -143,8 +149,6 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     public string VersionText => Fill("gameresource.game_version", _installedVersion ?? "—");
 
     public string SizeOnDiskText => Humanise.Bytes(_installed?.SizeOnDisk ?? 0);
-
-    public string SizeOnDiskLabel => S["gamesetting.size_on_disk"];
 
     public ReactiveCommand<RxVoid, RxVoid> ChangeInstallPath { get; }
 
@@ -653,50 +657,12 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         IsBusy = true;
         try
         {
-            if (InstallLocations.IsOfficialLauncherPath(install.InstallPath))
-            {
-                _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
-                return;
-            }
-
-            var survey = await _uninstallSurvey.LoadAsync(install, _settings.Launcher.Language);
-            var activeTransfer = _actions.HasActiveTransfer(_appCode);
-            var activePreDownload = _preDownload.HasActiveTransfer(_appCode);
-            var prompt = Tr(activeTransfer || activePreDownload
-                ? "gameresource.re_currently_downloading_game_confirming_uninstallation"
-                : "gameresource.sure_uninstall_game");
-            var message = DestructiveMessage.Compose(prompt,
-                (LocationHeader, install.InstallPath),
-                (SizeOnDiskLabel, Humanise.Bytes(install.SizeOnDisk)));
-            var confirmed = await Dialogs.ConfirmAsync(new ConfirmRequest(Tr("modal.system_prompt"), message,
-                Tr("gameresource.ok"), Tr("gameresource.cancel"), Destructive: true, Detail: survey));
-            if (!confirmed || !IsSameInstallation() ||
-                !await _runningGame.ConfirmClosedAsync(_appCode) || !IsSameInstallation())
-                return;
-
-            if (!await _actions.StopTransferForUninstallAsync(_appCode, activeTransfer) ||
-                !await _preDownload.StopTransferForUninstallAsync(_appCode, activePreDownload) ||
-                !await _actions.TryUninstallAsync(install))
-            {
-                _toasts.Show(Tr("gameresource.uninstall_game_failed"), ToastKind.Error);
-                return;
-            }
-
-            if (survey is not null) _uninstallSurvey.Record(install, survey);
-            _toasts.Show(Tr("gameresource.uninstallation_successful"), ToastKind.Success);
-            RequestClose();
-        }
-        catch (Exception)
-        {
-            _toasts.Show(Tr("gameresource.uninstallation_failed"), ToastKind.Error);
-            throw;
+            if (await _uninstall.InvokeAsync(install) == GameUninstallResult.Succeeded) RequestClose();
         }
         finally
         {
             IsBusy = false;
         }
-
-        bool IsSameInstallation() => _registry.Find(_appCode) is { } current && install.HasSameIdentity(current);
     }
 }
 

@@ -8,13 +8,19 @@ public sealed class ContentLinkService(IAccountService account, ILocalizationSer
     internal static Uri AccountCentreUri(LauncherRegion region) => new(region == LauncherRegion.Global
         ? "https://user.gryphline.com/" : "https://user.hypergryph.com/");
 
-    public async Task OpenAsync(string? url, bool needsToken)
+    public async Task OpenAsync(string? url, bool needsToken) =>
+        _ = await TryOpenAsync(url, needsToken).ConfigureAwait(false);
+
+    public async Task<bool> TryOpenAsync(string? url, bool needsToken, CancellationToken cancellationToken = default)
     {
-        if (!SafeLink.TryParse(url, out var destination)) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SafeLink.TryParse(url, out var destination)) return false;
 
         var link = needsToken
-            ? await account.CreateBrowserSignInLinkAsync(destination, localization.Language).ConfigureAwait(false)
+            ? await account.CreateBrowserSignInLinkAsync(destination, localization.Language, cancellationToken)
+                .ConfigureAwait(false)
             : destination;
-        SafeLink.Open(link);
+        cancellationToken.ThrowIfCancellationRequested();
+        return SafeLink.Open(link);
     }
 }

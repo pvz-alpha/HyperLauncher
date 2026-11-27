@@ -130,7 +130,15 @@ public partial class AllGamesView : UserControl
 
     private void OnTransitioning(NavigationTransition transition)
     {
-        if (transition.From != AppPage.AllGames || transition.To == AppPage.AllGames) return;
+        if (transition.From != AppPage.AllGames) return;
+        if (transition.To == AppPage.AllGames)
+        {
+            // 快速切回全部游戏时撤销尚未完成的退场。
+            _isExiting = false;
+            Interlocked.Increment(ref _motionGeneration);
+            SetMotionState(opacity: 1, offsetX: 0, EnterDuration, isInteractive: true);
+            return;
+        }
         CancelHoverPreload();
 
         _isExiting = true;

@@ -85,6 +85,14 @@ public sealed class PreDownloadService : IPreDownloadService, IStagedDataOwner, 
 
     public DownloadState? CurrentProgress => _progress.Value;
 
+    public (PreDownloadState State, DownloadState? Progress) GetStatus(string appCode)
+    {
+        var inputs = BuildInputs(appCode);
+        lock (_gate)
+            return (PreDownloadStateMachine.Resolve(inputs), _jobs.GetValueOrDefault(appCode)?.Progress ??
+                _snapshots.GetValueOrDefault(appCode)?.SharedProgress);
+    }
+
     public bool IsCheckingArchives
     {
         get

@@ -23,6 +23,10 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     private readonly IDialogPlatform _platform;
     private readonly IRunAtLoginService _runAtLoginService;
     private readonly IToastService _toasts;
+    private readonly GuiMcpServer _mcp;
+    private McpListenerStatus _mcpStatus;
+    private int _savedMcpPort;
+    private string? _savedMcpToken;
 
     private bool _applying;
 
@@ -32,7 +36,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
     private bool _closeToTray;
     private bool _runAtLogin;
     private long _cacheBytes = -1;
-    public LauncherSettingsViewModel(
+    internal LauncherSettingsViewModel(
         IDialogService dialogs,
         ILocalizationService localization,
         ISettingsService settings,
@@ -42,7 +46,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         BootstrapContext bootstrap,
         IDialogPlatform platform,
         IRunAtLoginService runAtLoginService,
-        IToastService toasts)
+        IToastService toasts,
+        GuiMcpServer mcp)
         : base(dialogs, localization)
     {
         _settings = settings;
@@ -52,6 +57,7 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         _platform = platform;
         _runAtLoginService = runAtLoginService;
         _toasts = toasts;
+        _mcp = mcp;
         About = new AboutViewModel(dialogs, localization, bootstrap, platform);
 
         Languages = localization.Available;
@@ -60,6 +66,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         BrowseInstallRoot = ReactiveCommand.CreateFromTask(BrowseInstallRootAsync);
         OpenInstallRoot = ReactiveCommand.Create(() => _platform.OpenFolder(EffectiveInstallRoot));
         ClearCache = ReactiveCommand.CreateFromTask(ClearCacheAsync);
+        CopyMcpConfiguration = ReactiveCommand.CreateFromTask(CopyMcpConfigurationAsync);
+        ApplyMcpConfiguration = ReactiveCommand.CreateFromTask(ApplyMcpConfigurationAsync);
     }
 
     public LauncherSettingsViewModel()
@@ -73,7 +81,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             AppHost.GetForDesign<BootstrapContext>(),
             NullDialogPlatform.Instance,
             AppHost.GetForDesign<IRunAtLoginService>(),
-            AppHost.GetForDesign<IToastService>())
+            AppHost.GetForDesign<IToastService>(),
+            AppHost.GetForDesign<GuiMcpServer>())
     {
     }
 
@@ -354,11 +363,69 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public ReactiveCommand<RxVoid, RxVoid> ClearCache { get; }
 
+    public string McpLabel => S["settings.mcp.title"];
+    public string McpCopyLabel => S["settings.mcp.copy"];
+    public string McpPortLabel => S["settings.mcp.port"];
+    public string McpTokenLabel => S["settings.mcp.token"];
+    public string McpTokenPlaceholder => S["settings.mcp.token_placeholder"];
+    public string McpApplyLabel => S["settings.mcp.apply"];
+    public string McpStatus => _mcpStatus.State switch
+    {
+        McpListenerState.Starting => S["settings.mcp.starting"],
+        McpListenerState.Listening => Localization.Format("settings.mcp.listening", _mcpStatus.Port),
+        McpListenerState.Failed => S["settings.mcp.failed"],
+        _ => S["settings.mcp.description"],
+    };
+
+    public bool McpEnabled
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(CanCopyMcpConfiguration));
+            if (!_applying) Persist(settings => settings with { McpEnabled = value });
+        }
+    }
+
+    public string? McpPortText
+    {
+        get;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref field, value);
+            RaiseMcpConfigurationChanged();
+        }
+    }
+
+    public string? McpTokenText
+    {
+        get;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref field, value);
+            RaiseMcpConfigurationChanged();
+        }
+    }
+
+    public bool HasMcpConfigurationChanges =>
+        McpPortText != _savedMcpPort.ToString(CultureInfo.InvariantCulture) ||
+        (McpTokenText ?? "") != (_savedMcpToken ?? "");
+
+    public bool CanCopyMcpConfiguration =>
+        McpEnabled && _mcpStatus.State == McpListenerState.Listening && !HasMcpConfigurationChanges;
+
+    public ReactiveCommand<RxVoid, RxVoid> CopyMcpConfiguration { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ApplyMcpConfiguration { get; }
+
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
         BrowseInstallRoot.ThrownExceptions,
         OpenInstallRoot.ThrownExceptions,
         ClearCache.ThrownExceptions,
+        CopyMcpConfiguration.ThrownExceptions,
+        ApplyMcpConfiguration.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
@@ -367,6 +434,15 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         _settings.LauncherChanged
             .ObserveOn(AvaloniaScheduler.Instance)
             .Subscribe(ReadFrom)
+            .DisposeWith(disposables);
+        _mcp.State
+            .ObserveOn(AvaloniaScheduler.Instance)
+            .Subscribe(state =>
+            {
+                _mcpStatus = state;
+                this.RaisePropertyChanged(nameof(McpStatus));
+                this.RaisePropertyChanged(nameof(CanCopyMcpConfiguration));
+            })
             .DisposeWith(disposables);
 
         Signal.FromAsync(MeasureCacheAsync)
@@ -391,6 +467,8 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
                 ?? (Languages.Count > 0 ? Languages[0] : null);
             SelectedPublisher = Publishers.FirstOrDefault(choice => choice.Region == settings.Publisher) ?? Publishers[0];
             AuditMode = settings.AuditMode;
+            McpEnabled = settings.McpEnabled;
+            ReadMcpConfiguration(settings);
 
             InstallRoot = settings.InstallRoot;
             MaxParallelDownloads = Math.Clamp(settings.MaxParallelDownloads, 1, 16);
@@ -414,6 +492,56 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     private void Persist(Func<LauncherSettings, LauncherSettings> mutate) =>
         _ = _settings.UpdateLauncherAsync(mutate);
+
+    private void ReadMcpConfiguration(LauncherSettings settings)
+    {
+        var port = GuiMcpServer.NormalizePort(settings.McpPort);
+        if (_savedMcpPort != port)
+        {
+            _savedMcpPort = port;
+            McpPortText = port.ToString(CultureInfo.InvariantCulture);
+        }
+        if (_savedMcpToken != settings.McpToken)
+        {
+            _savedMcpToken = settings.McpToken;
+            McpTokenText = settings.McpToken;
+        }
+    }
+
+    private void RaiseMcpConfigurationChanged()
+    {
+        this.RaisePropertyChanged(nameof(HasMcpConfigurationChanges));
+        this.RaisePropertyChanged(nameof(CanCopyMcpConfiguration));
+    }
+
+    private async Task ApplyMcpConfigurationAsync()
+    {
+        if (!int.TryParse(McpPortText, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            !GuiMcpServer.IsValidPort(port))
+        {
+            _toasts.Show(Tr("settings.mcp.invalid_port"), ToastKind.Warning);
+            return;
+        }
+
+        var token = string.IsNullOrEmpty(McpTokenText) ? GuiMcpServer.CreateToken() : McpTokenText;
+        if (!GuiMcpServer.IsValidToken(token))
+        {
+            _toasts.Show(Tr("settings.mcp.invalid_token"), ToastKind.Warning);
+            return;
+        }
+
+        McpPortText = port.ToString(CultureInfo.InvariantCulture);
+        McpTokenText = token;
+        await _settings.UpdateLauncherAsync(value => value with { McpPort = port, McpToken = token });
+        await _settings.FlushAsync();
+    }
+
+    private async Task CopyMcpConfigurationAsync()
+    {
+        if (_mcp.GetClientConfiguration() is not { } configuration) return;
+        await _platform.CopyToClipboardAsync(configuration);
+        _toasts.Show(Tr("settings.mcp.copied"), ToastKind.Success);
+    }
 
     private async Task ApplyRunAtLoginAsync(bool previous, bool value)
     {

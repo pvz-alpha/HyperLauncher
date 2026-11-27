@@ -31,7 +31,7 @@
                    Width="784" Height="448">
     <TabControl Name="SettingsPages"
                 Theme="{DynamicResource HlSettingsTabs}"
-                SelectedIndex="0">
+                SelectedIndex="{Binding InitialPageIndex, Mode=OneTime}">
       <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding S[gamesetting.game_resource]}">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <StackPanel Classes="settings-page">

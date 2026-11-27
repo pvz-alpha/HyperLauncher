@@ -108,6 +108,7 @@ public static class AppHost
         services.AddSingleton<Services.ContentLinkService>();
         services.AddSingleton<Services.CharacterBindingService>();
         services.AddSingleton<Services.GameUninstallSurveyService>();
+        services.AddSingleton<Services.GameUninstallFlow>();
         services.AddSingleton<Services.LauncherProtocolGate>();
         services.AddSingleton<IContentService>(sp => new ContentService(
             sp.GetRequiredService<LauncherApiClient>(),
@@ -176,6 +177,11 @@ public static class AppHost
         services.AddSingleton<Services.RunningGameGuard>();
         services.AddSingleton<Services.LauncherShortcutService>();
         services.AddSingleton<Services.INavigationService, Services.NavigationService>();
+        services.AddSingleton<Services.GuiMcpOperations>();
+        services.AddSingleton<Services.GuiMcpPresentationTools>();
+        services.AddSingleton<Services.GuiMcpAccountTools>();
+        services.AddSingleton<Services.GuiMcpSettingsTools>();
+        services.AddSingleton<Services.GuiMcpServer>();
     }
 
     private static void AddViewModels(IServiceCollection services)

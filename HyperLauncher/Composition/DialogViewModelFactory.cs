@@ -16,14 +16,14 @@ internal sealed class DialogViewModelFactory(
             dialogs, localization,
             Resolve<ISettingsService>(), Resolve<IDownloadCacheService>(), Resolve<MediaFileCache>(),
             Resolve<DiskResponseCache>(), Resolve<BootstrapContext>(), platform, Resolve<IRunAtLoginService>(),
-            Resolve<IToastService>()),
+            Resolve<IToastService>(), Resolve<GuiMcpServer>()),
 
         DialogRequest.GameSettings game => new GameSettingsViewModel(
             dialogs, localization,
             Resolve<ISettingsService>(), Resolve<IGameSelectionService>(), Resolve<IGameCatalogService>(),
             Resolve<IGameRegistry>(), Resolve<GameActionService>(), Resolve<PreDownloadService>(), Resolve<IToastService>(),
-            Resolve<IChannelSwitchService>(), platform, Resolve<RunningGameGuard>(), Resolve<GameUninstallSurveyService>(),
-            game.AppCode),
+            Resolve<IChannelSwitchService>(), platform, Resolve<GameUninstallFlow>(),
+            game.AppCode, game.Page),
 
         DialogRequest.PersonalCenter => new PersonalCenterViewModel(
             dialogs, localization,

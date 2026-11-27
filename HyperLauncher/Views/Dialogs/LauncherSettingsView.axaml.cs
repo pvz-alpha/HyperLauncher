@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -20,6 +21,13 @@ public partial class LauncherSettingsView : UserControl
 
         // 上方发行方选项改变页面高度，布局完成后保持底部开关可见。
         Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+    }
+
+    private void OnMcpConnectionToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { IsChecked: true }) return;
+        var fields = this.GetControl<Border>("McpConnectionFields");
+        Dispatcher.UIThread.Post(() => fields.BringIntoView(), DispatcherPriority.Loaded);
     }
 
     private void OnSpeedLimitKeyDown(object? sender, KeyEventArgs e)

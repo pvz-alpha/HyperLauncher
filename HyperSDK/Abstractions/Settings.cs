@@ -5,6 +5,7 @@ namespace HyperSDK.Abstractions;
 
 public sealed record LauncherSettings
 {
+    public const int DefaultMcpPort = 7999;
 
     public string Language { get; init; } = "zh-CN";
 
@@ -49,6 +50,11 @@ public sealed record LauncherSettings
     public bool ReduceMotion { get; init; }
 
     public bool AuditMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool McpEnabled { get; init; }
+    public int McpPort { get; init; } = DefaultMcpPort;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? McpToken { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DevMode { get; init; }

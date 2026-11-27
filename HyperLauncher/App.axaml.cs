@@ -224,6 +224,12 @@ namespace HyperLauncher
                 refreshTimer.Start();
                 processTimer.Tick += (_, _) => ScanGameProcesses();
                 processTimer.Start();
+                var mcp = services.GetRequiredService<GuiMcpServer>();
+                var mcpSubscription = settings.LauncherChanged
+                    .Select(value => (value.McpEnabled, value.McpPort, value.McpToken))
+                    .DistinctUntilChanged()
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .Subscribe(_ => mcp.ApplySettings());
 
                 desktop.Exit += (_, _) =>
                 {
@@ -236,6 +242,8 @@ namespace HyperLauncher
                     expirySubscription.Dispose();
                     restrictionSubscription.Dispose();
                     actionRequests.Dispose();
+                    mcpSubscription.Dispose();
+                    mcp.Dispose();
                     _trayLifecycle?.Dispose();
                     _trayLifecycle = null;
                     _mainViewModelActivation?.Dispose();
