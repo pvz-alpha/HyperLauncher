@@ -10,7 +10,7 @@ namespace HyperLauncher.Controls.Overlays;
 
 internal sealed class HoverTip
 {
-    private static readonly ConditionalWeakTable<Control, HoverTip> Tips = new();
+    private static readonly ConditionalWeakTable<Control, HoverTip> Tips = [];
 
     private readonly Control _owner;
     private readonly TextBlock _text;

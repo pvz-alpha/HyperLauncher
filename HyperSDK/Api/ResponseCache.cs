@@ -77,7 +77,8 @@ public sealed class MemoryResponseCache(TimeProvider? timeProvider = null) : IRe
 
         if (entry.ExpiresAt <= _time.GetUtcNow())
         {
-            _entries.TryRemove(key, out _);
+            // 按原条目精确移除，避免覆盖并发写入的新鲜缓存。
+            _entries.TryRemove(KeyValuePair.Create(key, entry));
             return ValueTask.FromResult<string?>(null);
         }
 

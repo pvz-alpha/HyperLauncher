@@ -40,8 +40,18 @@ public sealed class GameManifest
         Rejected = rejected;
         SourceFile = sourceFile;
         _byPath = new Dictionary<string, ManifestFile>(files.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var file in files) _byPath[file.Path] = file;
-        TotalSize = files.Sum(f => f.Size);
+        long totalSize = 0;
+        var largestFileSize = long.MinValue;
+        foreach (var file in files)
+        {
+            _byPath[file.Path] = file;
+            // 保持与 Enumerable.Sum(long) 一致的 checked 溢出语义及单次遍历统计。
+            totalSize = checked(totalSize + file.Size);
+            if (file.Size > largestFileSize) largestFileSize = file.Size;
+        }
+
+        TotalSize = totalSize;
+        LargestFileSize = files.Count == 0 ? 0 : largestFileSize;
     }
 
     public static GameManifest Empty { get; } = new([], []);
@@ -58,7 +68,7 @@ public sealed class GameManifest
 
     public int Count => Files.Count;
 
-    public long LargestFileSize => Files.Count == 0 ? 0 : Files.Max(f => f.Size);
+    public long LargestFileSize { get; }
 
     public ManifestFile? Find(string relativePath) =>
         _byPath.GetValueOrDefault(relativePath);

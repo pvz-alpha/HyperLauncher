@@ -158,7 +158,7 @@ public static class RootCommandFactory
                 await operations.ConvertChannelAsync(parsed.GetValue(convertGame)!, parsed.GetValue(convertChannel)!,
                     planOnly, parsed.GetValue(yes), output, cancellationToken).ConfigureAwait(false);
                 return output.Result(new CliStatusResult("channel convert", planOnly ? "planned" : "completed"),
-                    "channel conversion completed");
+                    planOnly ? "channel conversion planned" : "channel conversion completed");
             }, invocationToken));
 
             return new Command("channel", "管理游戏渠道") { list, select, convert };

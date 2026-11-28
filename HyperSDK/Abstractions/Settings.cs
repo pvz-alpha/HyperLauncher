@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json.Serialization;
 using HyperSDK.Models;
 
@@ -22,7 +23,7 @@ public sealed record LauncherSettings
     public IReadOnlyList<GameRoleBinding> GameRoleBindings { get; init; } = [];
 
     public IReadOnlyDictionary<LauncherRegion, string> AcceptedProtocolVersions { get; init; } =
-        new Dictionary<LauncherRegion, string>();
+        FrozenDictionary<LauncherRegion, string>.Empty;
 
     public int MaxParallelDownloads { get; init; } = 8;
 

@@ -57,6 +57,8 @@ public static class ProgressDisplay
     // 防止估算器在起步阶段给出天文数字时撑破布局；官方不设上限，但正常下载远低于此值。
     private const double MaxEtaHours = 9999;
 
+    private static readonly string[] ByteUnits = ["B", "KB", "MB", "GB"];
+
     public static bool HidesSpeed(DownloadPhase phase) =>
         phase is DownloadPhase.Decompress or DownloadPhase.Copy;
 
@@ -129,9 +131,8 @@ public static class ProgressDisplay
     {
         if (double.IsNaN(bytes) || bytes <= 0) return "0 B";
 
-        string[] units = ["B", "KB", "MB", "GB"];
         var index = 0;
-        while (bytes >= 1024 && index < units.Length - 1)
+        while (bytes >= 1024 && index < ByteUnits.Length - 1)
         {
             bytes /= 1024;
             index++;
@@ -139,7 +140,7 @@ public static class ProgressDisplay
 
         // toFixed 采用四舍五入（远离零），与 MidpointRounding.AwayFromZero 一致。
         var rounded = Math.Round(bytes, 1, MidpointRounding.AwayFromZero);
-        return rounded.ToString("0.#", CultureInfo.InvariantCulture) + " " + units[index];
+        return rounded.ToString("0.#", CultureInfo.InvariantCulture) + " " + ByteUnits[index];
     }
 
     public static string FormatSpeed(double bytesPerSecond) => FormatBytes(bytesPerSecond) + "/S";

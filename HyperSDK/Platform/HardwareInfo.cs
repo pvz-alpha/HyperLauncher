@@ -88,27 +88,15 @@ public sealed class HardwareInfo(ITelemetry? telemetry = null) : IHardwareInfo
 
     private static string? JoinGpus()
     {
-        var names = Try(HardwareProbe.GpuNames);
-        if (names is null || names.Count == 0) return null;
+        var names = Try(HardwareProbe.GpuNames, []);
+        if (names.Count == 0) return null;
 
         return names.Count == 1 ? names[0] : string.Join(GpuSeparator, names);
     }
 
     private static string Or(string? value) => string.IsNullOrEmpty(value) ? "unknown" : value;
 
-    private static T? Try<T>(Func<T?> read) where T : class
-    {
-        try
-        {
-            return read();
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    private static T Try<T>(Func<T> read, T fallback) where T : struct
+    private static T Try<T>(Func<T> read, T fallback = default!)
     {
         try
         {
@@ -117,18 +105,6 @@ public sealed class HardwareInfo(ITelemetry? telemetry = null) : IHardwareInfo
         catch (Exception)
         {
             return fallback;
-        }
-    }
-
-    private static uint? Try(Func<uint?> read)
-    {
-        try
-        {
-            return read();
-        }
-        catch (Exception)
-        {
-            return null;
         }
     }
 }

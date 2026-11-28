@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -39,6 +40,7 @@ public sealed class MediaFileCache : IDisposable
 
     private const string ImagesDirectoryName = "Images";
     private const string VideosDirectoryName = "Videos";
+    private const int CopyBufferSize = 81_920;
 
     private static readonly HashSet<string> ImageExtensions =
     [
@@ -193,26 +195,8 @@ public sealed class MediaFileCache : IDisposable
         }
 
         using var memory = new MemoryStream();
-        var buffer = new byte[81_920];
-        long total = 0;
-        while (true)
-        {
-            var read = await ReadAsync(source, buffer, downloadToken).ConfigureAwait(false);
-            if (read <= 0) break;
-
-            total += read;
-            if (total > maxBytes)
-            {
-                throw new HttpRequestException(
-                    "媒体文件超过缓存允许的单文件大小。",
-                    inner: null,
-                    HttpStatusCode.RequestEntityTooLarge);
-            }
-
-            memory.Write(buffer, 0, read);
-        }
-
-        return memory.Length == 0 ? null : memory.ToArray();
+        var total = await CopyBodyAsync(source, memory, maxBytes, downloadToken).ConfigureAwait(false);
+        return total == 0 ? null : memory.ToArray();
     }
 
     public Task<long> MeasureAsync(CancellationToken cancellationToken = default) =>
@@ -232,7 +216,8 @@ public sealed class MediaFileCache : IDisposable
             var length = EntryLength(path);
             if (length == 0 && !File.Exists(path)) return true;
             if (!TryDelete(path)) return false;
-            BytesFor(kind) -= length;
+            ref var total = ref BytesFor(kind);
+            total = Math.Max(0, total - length);
             return true;
         }
         finally
@@ -275,6 +260,7 @@ public sealed class MediaFileCache : IDisposable
                     candidate!,
                     generationToken),
                 LazyThreadSafetyMode.ExecutionAndPublication);
+            // 在同一锁内开始下载并链接代次令牌，清理随后才可释放旧代次。
             return _downloads.GetOrAdd(key, candidate).Value;
         }
     }
@@ -292,10 +278,7 @@ public sealed class MediaFileCache : IDisposable
         }
         finally
         {
-            if (_downloads.TryGetValue(key, out var current) && ReferenceEquals(current, owner))
-            {
-                _downloads.TryRemove(key, out _);
-            }
+            _downloads.TryRemove(KeyValuePair.Create(key, owner));
         }
     }
 
@@ -330,32 +313,16 @@ public sealed class MediaFileCache : IDisposable
             await using var source = await response.Content
                 .ReadAsStreamAsync(downloadToken)
                 .ConfigureAwait(false);
-            long total = 0;
+            long total;
             await using (var destination = new FileStream(
                 temporary,
                 FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.Read,
-                bufferSize: 81_920,
+                bufferSize: CopyBufferSize,
                 FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                var buffer = new byte[81_920];
-                while (true)
-                {
-                    var read = await ReadAsync(source, buffer, downloadToken).ConfigureAwait(false);
-                    if (read == 0) break;
-
-                    total = checked(total + read);
-                    if (total > maxBytes)
-                    {
-                        throw new HttpRequestException("媒体文件超过缓存允许的单文件大小。");
-                    }
-
-                    await destination.WriteAsync(
-                        buffer.AsMemory(0, read),
-                        downloadToken).ConfigureAwait(false);
-                }
-
+                total = await CopyBodyAsync(source, destination, maxBytes, downloadToken).ConfigureAwait(false);
                 await destination.FlushAsync(downloadToken).ConfigureAwait(false);
             }
 
@@ -438,6 +405,30 @@ public sealed class MediaFileCache : IDisposable
         return await source.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
     }
 
+    private async Task<long> CopyBodyAsync(Stream source, Stream destination, long maxBytes, CancellationToken ct)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try
+        {
+            long total = 0;
+            while (true)
+            {
+                var read = await ReadAsync(source, buffer.AsMemory(0, CopyBufferSize), ct).ConfigureAwait(false);
+                if (read == 0) return total;
+                if (read > maxBytes - total)
+                    throw new HttpRequestException("媒体文件超过缓存允许的单文件大小。",
+                        inner: null, HttpStatusCode.RequestEntityTooLarge);
+
+                total += read;
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     private async Task EvictOverBudgetAsync(MediaCacheKind kind, string protectedPath, int generation, CancellationToken ct)
     {
         var gate = kind == MediaCacheKind.Image ? _imageEviction : _videoEviction;
@@ -487,7 +478,7 @@ public sealed class MediaFileCache : IDisposable
             file.Refresh();
             if (!file.Exists || file.LastAccessTimeUtc > cutoff) continue;
             var length = file.Length;
-            if (TryDelete(file.FullName)) total -= length;
+            if (TryDelete(file.FullName)) total = Math.Max(0, total - length);
         }
     }
 
@@ -533,7 +524,7 @@ public sealed class MediaFileCache : IDisposable
                 _generationCancellation = new CancellationTokenSource();
                 _downloads.Clear();
             }
-            previousGeneration.Cancel();
+            using (previousGeneration) previousGeneration.Cancel();
 
             foreach (var kind in new[] { MediaCacheKind.Image, MediaCacheKind.Video })
             {
@@ -789,7 +780,7 @@ public sealed class MediaFileCache : IDisposable
         var handlers = Clearing;
         if (handlers is null) return;
 
-        foreach (EventHandler handler in handlers.GetInvocationList().Cast<EventHandler>())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {

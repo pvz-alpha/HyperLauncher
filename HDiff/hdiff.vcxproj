@@ -29,6 +29,7 @@
     <ClCompile>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <AdditionalIncludeDirectories>upstream\zlib;upstream\zstd;upstream\lzma;upstream\bzip2;upstream\lz4;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

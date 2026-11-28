@@ -22,8 +22,8 @@ internal static class Authenticode
                 dwUIChoice = WINTRUST_DATA_UICHOICE.WTD_UI_NONE,
                 dwUnionChoice = WINTRUST_DATA_UNION_CHOICE.WTD_CHOICE_FILE,
                 dwStateAction = WINTRUST_DATA_STATE_ACTION.WTD_STATEACTION_VERIFY,
+                pFile = &file,
             };
-            trust.pFile = &file;
             var policy = PInvoke.WINTRUST_ACTION_GENERIC_VERIFY_V2;
             try
             {
@@ -42,7 +42,7 @@ internal static class Authenticode
             finally
             {
                 trust.dwStateAction = WINTRUST_DATA_STATE_ACTION.WTD_STATEACTION_CLOSE;
-                PInvoke.WinVerifyTrust(default, &policy, &trust);
+                _ = PInvoke.WinVerifyTrust(default, &policy, &trust);
             }
         }
     }

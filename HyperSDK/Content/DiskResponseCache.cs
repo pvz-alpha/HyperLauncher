@@ -28,6 +28,9 @@ public sealed class DiskResponseCache : IResponseCache
         AllowTrailingCommas = true,
     });
 
+    private static readonly long MinUnixTimeMilliseconds = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+    private static readonly long MaxUnixTimeMilliseconds = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly ConcurrentDictionary<string, Entry> _memory = new(StringComparer.Ordinal);
@@ -62,7 +65,8 @@ public sealed class DiskResponseCache : IResponseCache
         if (_memory.TryGetValue(key, out var cached))
         {
             if (cached.ExpiresAt > now) return cached.Payload;
-            _memory.TryRemove(key, out _);
+            // 按原条目精确移除，避免覆盖并发写入的新鲜缓存。
+            _memory.TryRemove(KeyValuePair.Create(key, cached));
         }
 
         var path = PathFor(key);
@@ -88,6 +92,13 @@ public sealed class DiskResponseCache : IResponseCache
 
         if (!string.Equals(file.Key, key, StringComparison.Ordinal)) return null;
 
+        if (file.ExpiresAtUnixMilliseconds < MinUnixTimeMilliseconds ||
+            file.ExpiresAtUnixMilliseconds > MaxUnixTimeMilliseconds)
+        {
+            Trace.WriteLine("[cache] entry expiry out of range; treating as a miss.");
+            return null;
+        }
+
         var expiresAt = DateTimeOffset.FromUnixTimeMilliseconds(file.ExpiresAtUnixMilliseconds);
         if (expiresAt <= now)
         {
@@ -96,8 +107,9 @@ public sealed class DiskResponseCache : IResponseCache
             return null;
         }
 
-        _memory[key] = new Entry(file.Payload, expiresAt);
-        return file.Payload;
+        // 磁盘读取期间若有并发写入，应保留最新的内存条目。
+        var restored = _memory.GetOrAdd(key, new Entry(file.Payload, expiresAt));
+        return restored.ExpiresAt > now ? restored.Payload : null;
     }
 
     public async ValueTask SetAsync(
@@ -125,7 +137,7 @@ public sealed class DiskResponseCache : IResponseCache
         };
 
         var path = PathFor(key);
-        var temporary = path + ".tmp";
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
             Directory.CreateDirectory(_directory);

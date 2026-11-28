@@ -26,19 +26,19 @@ public sealed class InstallConfirmDetail(
 
     public string InstallPath
     {
-        get => field;
+        get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
     } = installPath;
 
     public string Space
     {
-        get => field;
+        get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
     } = string.Empty;
 
     public string? Problem
     {
-        get => field;
+        get;
         private set
         {
             if (field == value) return;
@@ -57,7 +57,7 @@ public sealed class InstallConfirmDetail(
 
     public bool CreateDesktopShortcut
     {
-        get => field;
+        get;
         set => this.RaiseAndSetIfChanged(ref field, value);
     } = createDesktopShortcut;
 

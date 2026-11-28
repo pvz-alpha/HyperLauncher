@@ -91,7 +91,7 @@ internal sealed class OfficialSdkTransfer
         };
         var transfer = new OfficialSdkTransfer(directory, current, paths);
         transfer.UpdateFileStatuses();
-        await WriteTasksAsync(directory, tasks.Where(task => task.VersionId != versionId).Append(current).ToArray(), ct)
+        await WriteTasksAsync(directory, [.. tasks.Where(task => task.VersionId != versionId), current], ct)
             .ConfigureAwait(false);
         return transfer;
 
@@ -110,7 +110,7 @@ internal sealed class OfficialSdkTransfer
         var tasks = await ReadTasksAsync(_directory, CancellationToken.None).ConfigureAwait(false);
         if (!tasks.Any(IsCurrent)) return;
         _task.Update = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        await WriteTasksAsync(_directory, tasks.Select(task => IsCurrent(task) ? _task : task).ToArray(),
+        await WriteTasksAsync(_directory, [.. tasks.Select(task => IsCurrent(task) ? _task : task)],
             CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -130,7 +130,7 @@ internal sealed class OfficialSdkTransfer
         }
 
         var tasks = await ReadTasksAsync(_directory, ct).ConfigureAwait(false);
-        await WriteTasksAsync(_directory, tasks.Where(task => !IsCurrent(task)).ToArray(), ct).ConfigureAwait(false);
+        await WriteTasksAsync(_directory, [.. tasks.Where(task => !IsCurrent(task))], ct).ConfigureAwait(false);
         DurableFile.PruneEmptyDirectories(Path.Combine(_directory, _task.VersionId), _directory);
         return results;
     }

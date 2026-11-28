@@ -8,7 +8,8 @@ namespace HyperLauncher.Presentation;
 
 public static class RemoteImage
 {
-    private static readonly Dictionary<string, Bitmap?> Cache = [];
+    private static readonly Lock CacheGate = new();
+    private static readonly Dictionary<(string Url, int Width), Bitmap> Cache = [];
 
     public static async Task<Bitmap?> LoadAsync(
         MediaFileCache mediaCache,
@@ -20,8 +21,8 @@ public static class RemoteImage
         if (string.IsNullOrWhiteSpace(url)) return null;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
 
-        var key = uri.AbsoluteUri + "@" + decodeWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        lock (Cache)
+        var key = (uri.AbsoluteUri, decodeWidth);
+        lock (CacheGate)
         {
             if (Cache.TryGetValue(key, out var cached)) return cached;
         }
@@ -46,12 +47,18 @@ public static class RemoteImage
             Trace.WriteLine($"[image] {uri} did not decode: {ex.Message}");
         }
 
-        lock (Cache)
+        if (bitmap is null) return null;
+
+        Bitmap winner;
+        lock (CacheGate)
         {
-            Cache[key] = bitmap;
+            if (Cache.TryAdd(key, bitmap)) return bitmap;
+            winner = Cache[key];
         }
 
-        return bitmap;
+        // 另一请求已交付缓存位图，当前重复实例从未交给界面。
+        bitmap.Dispose();
+        return winner;
     }
 
     private static async Task<Stream?> OpenReadAsync(

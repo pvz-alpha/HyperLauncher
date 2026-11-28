@@ -103,22 +103,27 @@ public static class GameVersionMcpTools
     private sealed class VersionReader(IGameCatalogService catalog, IGameRegistry registry,
         ISettingsService settings, LiveGameContentResolver content)
     {
-        public async ValueTask<CallToolResult> ReadVersionsAsync(string appCode, CancellationToken token)
-        {
-            var (context, error) = await LoadBuildAsync(appCode, forceRefresh: true, token).ConfigureAwait(false);
-            if (error is not null || context is not { } buildContext) return error!;
-
-            return JsonMcpTool.Result(
-                McpGameVersions.From(buildContext.AppCode, McpPublisher.Name(buildContext.Publisher),
-                    buildContext.Installed, buildContext.Build, buildContext.FileBase),
-                GameVersionMcpJsonContext.Default.McpGameVersions);
-        }
+        public async ValueTask<CallToolResult> ReadVersionsAsync(string appCode, CancellationToken token) =>
+            await LoadBuildAsync(appCode, forceRefresh: true, token).ConfigureAwait(false) switch
+            {
+                BuildContext buildContext => JsonMcpTool.Result(
+                    McpGameVersions.From(buildContext.AppCode, McpPublisher.Name(buildContext.Publisher),
+                        buildContext.Installed, buildContext.Build, buildContext.FileBase),
+                    GameVersionMcpJsonContext.Default.McpGameVersions),
+                CallToolResult error => error,
+            };
 
         public async ValueTask<CallToolResult> SearchFilesAsync(
-            string appCode, string normalizedQuery, int limit, CancellationToken token)
+            string appCode, string normalizedQuery, int limit, CancellationToken token) =>
+            await LoadManifestAsync(appCode, token).ConfigureAwait(false) switch
+            {
+                CallToolResult error => error,
+                ManifestContext manifestContext => FormatSearchResult(manifestContext, normalizedQuery, limit),
+            };
+
+        private static CallToolResult FormatSearchResult(
+            ManifestContext manifestContext, string normalizedQuery, int limit)
         {
-            var (loaded, error) = await LoadManifestAsync(appCode, token).ConfigureAwait(false);
-            if (error is not null || loaded is not { } manifestContext) return error!;
 
             var publisherName = McpPublisher.Name(manifestContext.Publisher);
             var (totalMatches, truncated, matches) = GameManifestFileLookup.Search(
@@ -145,10 +150,15 @@ public static class GameVersionMcpTools
         }
 
         public async ValueTask<CallToolResult> ReadFileDownloadAsync(
-            string appCode, string normalizedPath, CancellationToken token)
+            string appCode, string normalizedPath, CancellationToken token) =>
+            await LoadManifestAsync(appCode, token).ConfigureAwait(false) switch
+            {
+                CallToolResult error => error,
+                ManifestContext manifestContext => ResolveFileDownload(manifestContext, normalizedPath),
+            };
+
+        private static CallToolResult ResolveFileDownload(ManifestContext manifestContext, string normalizedPath)
         {
-            var (loaded, error) = await LoadManifestAsync(appCode, token).ConfigureAwait(false);
-            if (error is not null || loaded is not { } manifestContext) return error!;
 
             var publisherName = McpPublisher.Name(manifestContext.Publisher);
             return GameManifestFileLookup.ResolveForDownload(manifestContext.Manifest, normalizedPath) switch
@@ -200,11 +210,11 @@ public static class GameVersionMcpTools
             };
         }
 
-        private async ValueTask<(BuildContext? Context, CallToolResult? Error)> LoadBuildAsync(
+        private async ValueTask<McpLoadResult<BuildContext>> LoadBuildAsync(
             string appCode, bool forceRefresh, CancellationToken token)
         {
             if (catalog.Find(appCode) is not { } game)
-                return (null, JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games."));
+                return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games.");
 
             appCode = game.AppCode;
             var publisher = settings.Launcher.Publisher;
@@ -212,31 +222,37 @@ public static class GameVersionMcpTools
             var build = forceRefresh
                 ? await content.RefreshBuildAsync(appCode, token).ConfigureAwait(false)
                 : await content.GetBuildAsync(appCode, token).ConfigureAwait(false);
-            if (!IsCurrent(appCode, publisher, installed)) return (null, StateChanged());
+            if (!IsCurrent(appCode, publisher, installed)) return StateChanged();
             if (build is null)
-                return (null, JsonMcpTool.Error("version_unavailable", "The official service did not return version information."));
+                return JsonMcpTool.Error("version_unavailable", "The official service did not return version information.");
 
             var version = content.ToVersionInfo(build);
             var fileBase = version?.FileUrlPrefix is { UserInfo.Length: 0 } prefix ? prefix : null;
-            return (new BuildContext(appCode, publisher, installed, build, version, fileBase), null);
+            return new BuildContext(appCode, publisher, installed, build, version, fileBase);
         }
 
-        private async ValueTask<(ManifestContext? Context, CallToolResult? Error)> LoadManifestAsync(
-            string appCode, CancellationToken token)
+        private async ValueTask<McpLoadResult<ManifestContext>> LoadManifestAsync(
+            string appCode, CancellationToken token) =>
+            await LoadBuildAsync(appCode, forceRefresh: false, token).ConfigureAwait(false) switch
+            {
+                CallToolResult error => error,
+                BuildContext buildContext => await LoadManifestCoreAsync(buildContext, token).ConfigureAwait(false),
+            };
+
+        private async ValueTask<McpLoadResult<ManifestContext>> LoadManifestCoreAsync(
+            BuildContext buildContext, CancellationToken token)
         {
-            var (loaded, error) = await LoadBuildAsync(appCode, forceRefresh: false, token).ConfigureAwait(false);
-            if (error is not null || loaded is not { } buildContext) return (null, error);
 
             if (buildContext.Version is not { } version || buildContext.FileBase is not { } fileBase)
-                return (null, JsonMcpTool.Error("manifest_unavailable", "The released version has no downloadable file manifest."));
+                return JsonMcpTool.Error("manifest_unavailable", "The released version has no downloadable file manifest.");
 
             var manifest = await content.GetManifestAsync(version, token).ConfigureAwait(false);
             if (!IsCurrent(buildContext.AppCode, buildContext.Publisher, buildContext.Installed))
-                return (null, StateChanged());
+                return StateChanged();
             if (manifest is null)
-                return (null, JsonMcpTool.Error("manifest_unavailable", "The released version's file manifest could not be read."));
+                return JsonMcpTool.Error("manifest_unavailable", "The released version's file manifest could not be read.");
 
-            return (new ManifestContext(buildContext.AppCode, buildContext.Publisher, version.Version, fileBase, manifest), null);
+            return new ManifestContext(buildContext.AppCode, buildContext.Publisher, version.Version, fileBase, manifest);
         }
 
         private bool IsCurrent(string appCode, LauncherRegion publisher, InstalledGame? expected) =>

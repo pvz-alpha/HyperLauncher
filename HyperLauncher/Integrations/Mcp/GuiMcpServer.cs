@@ -207,7 +207,7 @@ internal sealed class GuiMcpServer(ISettingsService settings, GameMcpToolset sha
         var host = HostFor(port);
         var allowedOrigin = OriginFor(port);
         var credential = Encoding.ASCII.GetBytes("Bearer " + token);
-        app.Use((HttpContext context, RequestDelegate next) =>
+        app.Use((context, next) =>
         {
             var request = context.Request;
             if (!string.Equals(request.Host.Value, host, StringComparison.Ordinal) ||

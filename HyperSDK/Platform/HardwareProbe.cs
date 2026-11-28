@@ -180,13 +180,15 @@ internal static class HardwareProbe
             if (!id.StartsWith(@"PCI\VEN_", StringComparison.OrdinalIgnoreCase) || id.Length < 12 ||
                 !path.StartsWith(machinePrefix, StringComparison.OrdinalIgnoreCase)) continue;
 
-            GraphicsVendor? vendor = id.AsSpan(8, 4) switch
-            {
-                "10DE" => GraphicsVendor.Nvidia,
-                "1002" => GraphicsVendor.Amd,
-                "8086" => GraphicsVendor.Intel,
-                _ => null,
-            };
+            var vendorId = id.AsSpan(8, 4);
+            GraphicsVendor? vendor = vendorId.Equals("10DE", StringComparison.OrdinalIgnoreCase)
+                ? GraphicsVendor.Nvidia
+                : vendorId switch
+                {
+                    "1002" => GraphicsVendor.Amd,
+                    "8086" => GraphicsVendor.Intel,
+                    _ => null,
+                };
             if (vendor is null) continue;
 
             using var key = RegKey.LocalMachine(path[machinePrefix.Length..]);

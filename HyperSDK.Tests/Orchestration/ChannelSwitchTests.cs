@@ -102,7 +102,7 @@ public sealed class ChannelSwitchTests
                 "[Game]\nappcode=GzD1CpaWgmSq1wew\nchannel=2\nsub_channel=2\nversion=76.0.0\n"));
 
             var game = new InstalledGame { AppCode = "GzD1CpaWgmSq1wew", InstallPath = root, Version = "76.0.0" };
-            var registry = new StubRegistry(game);
+            using var registry = new StubRegistry(game);
             var handler = new CaptureHandler();
             using var http = new HttpClient(handler);
             var resolver = new LiveGameContentResolver(
@@ -148,7 +148,7 @@ public sealed class ChannelSwitchTests
             PaddingMode.PKCS7);
     }
 
-    private sealed class StubRegistry(InstalledGame game) : IGameRegistry
+    private sealed class StubRegistry(InstalledGame game) : IGameRegistry, IDisposable
     {
         private readonly StateSignal<IReadOnlyList<InstalledGame>> _installed = new([game]);
 
@@ -159,6 +159,8 @@ public sealed class ChannelSwitchTests
         public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task RegisterAsync(InstalledGame value, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public void Dispose() => _installed.Dispose();
     }
 
     private sealed class CaptureHandler : HttpMessageHandler
@@ -178,11 +180,4 @@ public sealed class ChannelSwitchTests
         }
     }
 
-    private sealed class ThrowingHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            throw new Xunit.Sdk.XunitException($"Unexpected network request: {request.RequestUri}");
-    }
 }

@@ -93,7 +93,7 @@ internal sealed class GuiMcpPresentationTools(
             links.TryOpenAsync, GuiMcpDispatch.InvokeAsync, LocateAnnouncementAsync),
     ];
 
-    private static McpServerTool CreateTool(string name, string description, JsonElement input,
+    private static JsonMcpTool CreateTool(string name, string description, JsonElement input,
         Func<IReadOnlyDictionary<string, JsonElement>?, CancellationToken, ValueTask<CallToolResult>> handler,
         McpToolDispatch? dispatch = null) =>
         new JsonMcpTool(new Tool

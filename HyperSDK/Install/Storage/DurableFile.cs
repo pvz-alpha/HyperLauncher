@@ -13,6 +13,8 @@ public static class DurableFile
 
     internal const int HashBufferSize = 1024 * 1024;
 
+    private static long _temporarySequence;
+
     public static async Task<bool> ReplaceAsync(string source, string destination, CancellationToken ct)
     {
         var src = LongPath.Full(source);
@@ -33,7 +35,7 @@ public static class DurableFile
 
     private static async Task CrossVolumeReplaceAsync(string src, string dst, CancellationToken ct)
     {
-        var staged = $"{dst}.{Environment.ProcessId:x}.hltmp";
+        var staged = TemporaryPath(dst, ".hltmp");
         try
         {
             await CopyAsync(src, staged, null, ct).ConfigureAwait(false);
@@ -80,7 +82,7 @@ public static class DurableFile
     {
         var full = LongPath.Full(path);
         EnsureDirectory(Path.GetDirectoryName(full));
-        var temp = $"{full}.{Environment.ProcessId:x}.tmp";
+        var temp = TemporaryPath(full, ".tmp");
 
         try
         {
@@ -240,18 +242,20 @@ public static class DurableFile
 
     public static void PruneEmptyDirectories(string directory, string stopAt)
     {
-        var stop = LongPath.Full(stopAt).TrimEnd(Path.DirectorySeparatorChar);
+        var stop = LongPath.Full(stopAt);
+        var prefix = Path.EndsInDirectorySeparator(stop) ? stop : stop + Path.DirectorySeparatorChar;
         var current = LongPath.Full(directory);
 
-        while (current.Length > stop.Length &&
-               current.StartsWith(stop, StringComparison.OrdinalIgnoreCase))
+        while (current.Length > prefix.Length && current.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         {
             try
             {
                 var io = LongPath.Ext(current);
-                if (!Directory.Exists(io)) { }
-                else if (Directory.EnumerateFileSystemEntries(io).Any()) return;
-                else Directory.Delete(io);
+                if (Directory.Exists(io))
+                {
+                    if (Directory.EnumerateFileSystemEntries(io).Any()) return;
+                    Directory.Delete(io);
+                }
             }
             catch (IOException) { return; }
             catch (UnauthorizedAccessException) { return; }
@@ -261,6 +265,9 @@ public static class DurableFile
             current = parent;
         }
     }
+
+    private static string TemporaryPath(string path, string extension) =>
+        $"{path}.{Environment.ProcessId:x}.{Interlocked.Increment(ref _temporarySequence):x}{extension}";
 
     internal static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 }

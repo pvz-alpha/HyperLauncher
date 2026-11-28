@@ -87,7 +87,7 @@ public static class AnnouncementMcpTools
         ArgumentNullException.ThrowIfNull(readContent);
 
         return CreateCore(
-            readContent: async (_, _, token) => (await readContent(token).ConfigureAwait(false), null),
+            readContent: async (_, _, token) => await readContent(token).ConfigureAwait(false),
             allowAppCode: false,
             open: open,
             dispatch: dispatch,
@@ -95,7 +95,7 @@ public static class AnnouncementMcpTools
     }
 
     private static IReadOnlyList<McpServerTool> CreateCore(
-        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        Func<string?, bool, CancellationToken, ValueTask<McpLoadResult<ContentUpdate>>> readContent,
         bool allowAppCode,
         Func<string, bool, CancellationToken, Task<bool>>? open,
         McpToolDispatch? dispatch,
@@ -106,7 +106,7 @@ public static class AnnouncementMcpTools
             {
                 Name = "list_announcements",
                 Description = allowAppCode
-                    ? "List announcements, news, and information items from all tabs for the selected or specified game (optional app_code from list_games), returning opaque item IDs, titles, tab names, and dates. Pass an item's id to open_announcement."
+                    ? "List announcements, news, and information items from all tabs for the selected or specified game (optional app_code from list_games), returning item IDs, titles, tab names, and dates. Pass an item's id to open_announcement. For announcement carousel images, use get_game_home_content."
                     : "List the current game's announcements, news, and information from all tabs, with item IDs, titles, tab names, and dates. Pass an item's id to open_announcement.",
                 InputSchema = allowAppCode ? ListWithAppCodeInput : JsonMcpTool.EmptyInput,
                 Annotations = ListAnnotations,
@@ -145,7 +145,7 @@ public static class AnnouncementMcpTools
         return [listTool, openTool];
     }
 
-    private static async ValueTask<(ContentUpdate? Update, CallToolResult? Error)> ReadFromServicesAsync(
+    private static async ValueTask<McpLoadResult<ContentUpdate>> ReadFromServicesAsync(
         IGameCatalogService catalog,
         IGameSelectionService selection,
         ISettingsService settings,
@@ -160,15 +160,15 @@ public static class AnnouncementMcpTools
             if (requestedAppCode is not null)
             {
                 if (catalog.Find(requestedAppCode) is not { } requestedGame)
-                    return (null, JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games for the active publisher."));
+                    return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games for the active publisher.");
                 if (!string.Equals(selection.CurrentGame?.AppCode, requestedGame.AppCode, StringComparison.Ordinal))
                 {
-                    return (null, JsonMcpTool.Error("not_selected",
-                        "Locating an announcement in the launcher requires that game to be selected. Call select_game first, or use action='open' with app_code to open it in the browser."));
+                    return JsonMcpTool.Error("not_selected",
+                        "Locating an announcement in the launcher requires that game to be selected. Call select_game first, or use action='open' with app_code to open it in the browser.");
                 }
             }
 
-            return (McpContentSnapshot.ReadCurrent(selection, settings, localization, content), null);
+            return McpContentSnapshot.ReadCurrent(selection, settings, localization, content);
         }
 
         return await McpContentSnapshot.LoadAsync(
@@ -177,7 +177,7 @@ public static class AnnouncementMcpTools
     }
 
     private static async ValueTask<CallToolResult> ListAnnouncementsAsync(
-        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        Func<string?, bool, CancellationToken, ValueTask<McpLoadResult<ContentUpdate>>> readContent,
         bool allowAppCode,
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken token)
@@ -196,19 +196,21 @@ public static class AnnouncementMcpTools
             }
         }
 
-        var (loaded, error) = await readContent(requestedAppCode, false, token).ConfigureAwait(false);
-        if (error is not null || loaded is not { } update) return error!;
-
-        var payload = new McpAnnouncementList(
-            update.AppCode ?? string.Empty,
-            McpPublisher.Name(update.Publisher),
-            update.Language ?? string.Empty,
-            [.. ReadAnnouncements(update).Select(static item => item.Summary)]);
-        return JsonMcpTool.Result(payload, AnnouncementMcpJsonContext.Default.McpAnnouncementList);
+        return await readContent(requestedAppCode, false, token).ConfigureAwait(false) switch
+        {
+            CallToolResult error => error,
+            ContentUpdate update => JsonMcpTool.Result(
+                new McpAnnouncementList(
+                    update.AppCode ?? string.Empty,
+                    McpPublisher.Name(update.Publisher),
+                    update.Language ?? string.Empty,
+                    [.. ReadAnnouncements(update).Select(static item => item.Summary)]),
+                AnnouncementMcpJsonContext.Default.McpAnnouncementList),
+        };
     }
 
     private static async ValueTask<CallToolResult> OpenAnnouncementAsync(
-        Func<string?, bool, CancellationToken, ValueTask<(ContentUpdate? Update, CallToolResult? Error)>> readContent,
+        Func<string?, bool, CancellationToken, ValueTask<McpLoadResult<ContentUpdate>>> readContent,
         bool allowAppCode,
         Func<string, bool, CancellationToken, Task<bool>> open,
         Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate,
@@ -229,8 +231,23 @@ public static class AnnouncementMcpTools
                 });
         }
 
-        var (loaded, error) = await readContent(requestedAppCode, locateAction, token).ConfigureAwait(false);
-        if (error is not null || loaded is not { } update) return error!;
+        return await readContent(requestedAppCode, locateAction, token).ConfigureAwait(false) switch
+        {
+            CallToolResult error => error,
+            ContentUpdate update => await ExecuteOpenAnnouncementAsync(
+                update, id, locateAction, allowAppCode, open, locate, token).ConfigureAwait(false),
+        };
+    }
+
+    private static async ValueTask<CallToolResult> ExecuteOpenAnnouncementAsync(
+        ContentUpdate update,
+        string id,
+        bool locateAction,
+        bool allowAppCode,
+        Func<string, bool, CancellationToken, Task<bool>> open,
+        Func<AnnouncementLocation, CancellationToken, Task<McpOperationResult>>? locate,
+        CancellationToken token)
+    {
 
         var notice = ReadAnnouncements(update).FirstOrDefault(item => item.Summary.Id == id);
         if (notice is null)

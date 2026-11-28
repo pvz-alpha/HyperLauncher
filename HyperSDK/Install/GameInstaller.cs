@@ -622,15 +622,15 @@ public sealed partial class GameInstaller
         if (!Directory.Exists(io)) return [];
 
         var entries = new FileSystemEnumerable<string>(io,
-            (ref FileSystemEntry entry) => Path.GetRelativePath(io, entry.ToFullPath()).Replace('\\', '/'),
+            (ref entry) => Path.GetRelativePath(io, entry.ToFullPath()).Replace('\\', '/'),
             new EnumerationOptions
             {
                 RecurseSubdirectories = true,
                 AttributesToSkip = FileAttributes.ReparsePoint,
             })
         {
-            ShouldIncludePredicate = static (ref FileSystemEntry entry) => !entry.IsDirectory,
-            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
+            ShouldIncludePredicate = static (ref entry) => !entry.IsDirectory,
+            ShouldRecursePredicate = (ref entry) =>
                 !entry.Directory.SequenceEqual(io) ||
                 !IsExcludedRootDirectory(entry.FileName, excludedRootDirectories),
         };

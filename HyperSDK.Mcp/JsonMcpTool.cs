@@ -43,9 +43,11 @@ public sealed class JsonMcpTool : McpServerTool
         try
         {
             var arguments = AsReadOnlyArguments(request.Params?.Arguments);
-            return await (_dispatch is null
-                ? _invoke(arguments, cancellationToken)
-                : _dispatch(() => _invoke(arguments, cancellationToken), cancellationToken)).ConfigureAwait(false);
+            if (_dispatch is null)
+                return await _invoke(arguments, cancellationToken).ConfigureAwait(false);
+
+            return await _dispatch(() => _invoke(arguments, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error)

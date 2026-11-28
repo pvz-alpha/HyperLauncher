@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using HyperSDK.Install;
 
 namespace HyperSDK.Games;
@@ -12,7 +13,9 @@ public static class DirectorySize
 
     public static long Measure(string directory, CancellationToken cancellationToken = default)
     {
-        if (!DurableFile.DirectoryExists(directory)) return 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        var path = LongPath.Io(directory);
+        if (!Directory.Exists(path)) return 0;
 
         var options = new EnumerationOptions
         {
@@ -27,10 +30,13 @@ public static class DirectorySize
 
         try
         {
-            foreach (var file in new DirectoryInfo(LongPath.Io(directory)).EnumerateFiles("*", options))
+            var lengths = new FileSystemEnumerable<long>(path, static (ref entry) => entry.Length, options)
             {
-
-                total += file.Length;
+                ShouldIncludePredicate = static (ref entry) => !entry.IsDirectory,
+            };
+            foreach (var length in lengths)
+            {
+                total += length;
 
                 if (++counted % CancellationCheckInterval == 0)
                     cancellationToken.ThrowIfCancellationRequested();

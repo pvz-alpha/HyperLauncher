@@ -32,7 +32,7 @@ public static class GameMcpTools
         new JsonMcpTool(new Tool
         {
             Name = "list_games",
-            Description = "List supported games in display order for the active publisher, including each game's canonical app_code, product_name (such as 'Arknights', 'Endfield', 'POPUCOM'), localized display name, selection flag, and local installations. Call this first to discover app_code values required by other game tools.",
+            Description = "Find games by localized name or stable product_name ('Arknights', 'Endfield', 'POPUCOM') in the active publisher's catalogue. Returns canonical app_code for other game tools, display order, and selection. For local installation folders, read installations[].path. The current installation has is_active=true; an empty installations list means no registered local copies.",
             InputSchema = JsonMcpTool.EmptyInput,
             Annotations = ReadOnly,
         }, async (arguments, token) =>
@@ -176,11 +176,11 @@ public static class GameMcpTools
             return invoke(appCode, installPath, token);
         }, dispatch);
 
-    private static McpServerTool CreateStatusTool(IGameMcpOperations operations) =>
+    private static JsonMcpTool CreateStatusTool(IGameMcpOperations operations) =>
         new JsonMcpTool(new Tool
         {
             Name = "get_game_status",
-            Description = "Read a game's installation, running, update, and download state, including separate main_progress, pre_download_progress, and last_request. Set refresh=true to check remote update and pre-download availability first. Use this after submitting an async game operation to track progress, and use get_game_versions for exact version numbers, download links, or archive extraction passwords.",
+            Description = "Read the current game installation directory (install_path) and installed_version, plus running, update, and download state. An absent install_path means there is no active installation. To see every registered path, use list_games. Set refresh=true to check remote update and pre-download availability first. Track async operations with main_progress, pre_download_progress, and last_request. Use get_game_versions for remote versions, download links, or archive extraction passwords.",
             InputSchema = StatusInput,
             Annotations = ReadRemote,
         }, async (arguments, token) =>

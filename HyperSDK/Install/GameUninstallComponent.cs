@@ -50,7 +50,7 @@ internal static class GameUninstallComponent
             {
                 if (process is null) throw new InstallException("The game uninstall component could not be started.");
                 // 开始后等待供应商组件退出，避免在进程仍访问文件时删除游戏内容。
-                await process.WaitForExitAsync().ConfigureAwait(false);
+                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
                 if (process.ExitCode != 0)
                     throw new InstallException($"The game uninstall component returned {process.ExitCode}.");
             }

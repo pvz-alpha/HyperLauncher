@@ -1178,6 +1178,8 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         if (_ioContext != null)
         {
             var context = _ioContext;
+            // 探测可能替换缓冲，需释放上下文当前持有的指针。
+            ffmpeg.av_freep(&context->buffer);
             ffmpeg.avio_context_free(&context);
             _ioContext = null;
         }

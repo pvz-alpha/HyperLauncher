@@ -30,7 +30,8 @@ public sealed class AccountApiClientTests
             return Json("{\"data\":{\"hgId\":\"user-42\",\"phone\":\"186****0000\",\"email\":\"user@example.invalid\",\"identityNum\":\"id****0000\",\"identityName\":\"张**\",\"nickName\":null,\"isMinor\":false,\"isLatestUserAgreement\":true},\"msg\":\"OK\",\"status\":0,\"type\":\"A\"}");
         });
 
-        var client = new AccountApiClient(new HttpClient(handler), Context);
+        using var http = new HttpClient(handler);
+        var client = new AccountApiClient(http, Context);
         var user = await client.SignInWithPasswordAsync("13800138000", "password", verify: null, CancellationToken.None);
 
         Assert.Equal("user-42", user.UserId);
@@ -51,7 +52,8 @@ public sealed class AccountApiClientTests
             ? Json("{\"status\":0,\"token\":\"code-token\",\"hgId\":\"legacy-id\"}")
             : Json("{\"status\":0,\"data\":{\"hgId\":\"user-43\",\"nickName\":\"Test User\",\"isMinor\":false,\"isLatestUserAgreement\":true}}"));
 
-        var client = new AccountApiClient(new HttpClient(handler), Context);
+        using var http = new HttpClient(handler);
+        var client = new AccountApiClient(http, Context);
         var user = await client.SignInWithPhoneCodeAsync("13800138000", "000000", verify: null, CancellationToken.None);
 
         Assert.Equal("user-43", user.UserId);
@@ -63,7 +65,8 @@ public sealed class AccountApiClientTests
     public async Task CaptchaChallengeIsReportedBeforeBasicRequest()
     {
         var handler = new RoutingHandler((_, _) => Json("{\"status\":0,\"data\":{\"captcha\":{\"new_captcha\":true}}}"));
-        var client = new AccountApiClient(new HttpClient(handler), Context);
+        using var http = new HttpClient(handler);
+        var client = new AccountApiClient(http, Context);
 
         var exception = await Assert.ThrowsAsync<AccountAuthenticationException>(() =>
             client.SignInWithPhoneCodeAsync("13800138000", "000000", verify: null, CancellationToken.None));

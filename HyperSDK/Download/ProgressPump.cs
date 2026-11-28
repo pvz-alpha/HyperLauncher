@@ -18,10 +18,8 @@ internal sealed class ProgressPump : IAsyncDisposable
     private readonly DownloadPhase _phase;
     private readonly bool _fakeData;
     private readonly TimeSpan _interval;
-    private readonly long[] _sampleTicks;
-    private readonly long[] _sampleValues;
-    private readonly long[] _sampleBytes;
-    private readonly int _windowSlots;
+    private readonly Lock _sampleGate = new();
+    private readonly Sample[] _samples;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _heartbeat;
 
@@ -51,10 +49,7 @@ internal sealed class ProgressPump : IAsyncDisposable
         _value = initialValue;
         _bytes = initialBytes;
 
-        _windowSlots = Math.Max(2, (int)Math.Ceiling(options.SpeedWindow / options.ProgressInterval) + 1);
-        _sampleTicks = new long[_windowSlots];
-        _sampleValues = new long[_windowSlots];
-        _sampleBytes = new long[_windowSlots];
+        _samples = new Sample[Math.Max(2, (int)Math.Ceiling(options.SpeedWindow / options.ProgressInterval) + 1)];
 
         Push(Stopwatch.GetTimestamp(), _value, _bytes);
         _heartbeat = sink is null ? Task.CompletedTask : Task.Run(HeartbeatAsync);
@@ -80,18 +75,18 @@ internal sealed class ProgressPump : IAsyncDisposable
         double? speed = null;
         double? remaining = null;
 
-        lock (_sampleTicks)
+        lock (_sampleGate)
         {
             if (_sampleCount > 0)
             {
-                var oldest = (_sampleHead - _sampleCount + _windowSlots) % _windowSlots;
-                var seconds = (double)(now - _sampleTicks[oldest]) / Stopwatch.Frequency;
+                var oldest = (_sampleHead - _sampleCount + _samples.Length) % _samples.Length;
+                var sample = _samples[oldest];
+                var seconds = Stopwatch.GetElapsedTime(sample.Ticks, now).TotalSeconds;
                 if (seconds > 0.05)
                 {
-                    var bytesPerSecond = (bytes - _sampleBytes[oldest]) / seconds;
-                    speed = bytesPerSecond < 0 ? 0 : bytesPerSecond;
+                    speed = Math.Max(0, (bytes - sample.Bytes) / seconds);
 
-                    var unitsPerSecond = (value - _sampleValues[oldest]) / seconds;
+                    var unitsPerSecond = (value - sample.Value) / seconds;
                     var left = to - value;
                     remaining = unitsPerSecond > 0 && left > 0 ? left / unitsPerSecond : 0;
                 }
@@ -147,13 +142,13 @@ internal sealed class ProgressPump : IAsyncDisposable
 
     private void Push(long ticks, long value, long bytes)
     {
-        lock (_sampleTicks)
+        lock (_sampleGate)
         {
-            _sampleTicks[_sampleHead] = ticks;
-            _sampleValues[_sampleHead] = value;
-            _sampleBytes[_sampleHead] = bytes;
-            _sampleHead = (_sampleHead + 1) % _windowSlots;
-            if (_sampleCount < _windowSlots) _sampleCount++;
+            _samples[_sampleHead] = new(ticks, value, bytes);
+            _sampleHead = (_sampleHead + 1) % _samples.Length;
+            if (_sampleCount < _samples.Length) _sampleCount++;
         }
     }
+
+    private readonly record struct Sample(long Ticks, long Value, long Bytes);
 }

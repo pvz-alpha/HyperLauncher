@@ -63,8 +63,8 @@ public sealed class AccountMcpTools(
 
         try
         {
-            // 固定注销目标，发行方切换后仍只清理请求开始时的会话。
-            await account.SignOutAsync().ConfigureAwait(false);
+            // 固定注销目标，在进入账号锁前响应取消，进入后由 SDK 按原子边界完成会话清理。
+            await account.SignOutAsync(token).ConfigureAwait(false);
             return JsonMcpTool.Result(new McpOperationResult("ok"));
         }
         finally
@@ -124,7 +124,7 @@ public sealed class AccountMcpTools(
                     result.HasDashboard, result.HasDashboard ? result : null), AccountMcpJsonContext.Default.McpGameDashboard);
     }
 
-    private static McpServerTool WithoutArguments(string name, string description, ToolAnnotations annotations,
+    private static JsonMcpTool WithoutArguments(string name, string description, ToolAnnotations annotations,
         Func<CancellationToken, ValueTask<CallToolResult>> invoke, McpToolDispatch? dispatch) =>
         new JsonMcpTool(new Tool
         {

@@ -3,6 +3,9 @@ using ModelContextProtocol.Protocol;
 
 namespace HyperSDK.Mcp;
 
+/// <summary>MCP 内部只读加载结果，以非空值结果或结构化失败响应取代可空元组与空值宽容。</summary>
+internal readonly union McpLoadResult<T>(T, CallToolResult) where T : struct;
+
 /// <summary>统一读取当前上下文或指定游戏的主页内容快照，避免在多个工具与宿主中重复匹配游戏、发行方与语言。</summary>
 public static class McpContentSnapshot
 {
@@ -24,7 +27,7 @@ public static class McpContentSnapshot
     }
 
     /// <summary>按可选 app_code 解析主页内容；命中当前快照时直接复用同一实例，否则通过 SDK 预取而不切换界面选择。</summary>
-    internal static async ValueTask<(ContentUpdate? Update, CallToolResult? Error)> LoadAsync(
+    internal static async ValueTask<McpLoadResult<ContentUpdate>> LoadAsync(
         IGameCatalogService catalog,
         IGameSelectionService selection,
         ISettingsService settings,
@@ -36,9 +39,9 @@ public static class McpContentSnapshot
     {
         var target = requestedAppCode ?? selection.CurrentGame?.AppCode;
         if (string.IsNullOrWhiteSpace(target))
-            return (null, JsonMcpTool.Error("no_game_selected", "Select a game or provide an app_code from list_games."));
+            return JsonMcpTool.Error("no_game_selected", "Select a game or provide an app_code from list_games.");
         if (catalog.Find(target) is not { } game)
-            return (null, JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games for the active publisher."));
+            return JsonMcpTool.Error("game_not_found", "Use an app_code returned by list_games for the active publisher.");
 
         var publisher = settings.Launcher.Publisher;
         var language = localization.Language;
@@ -47,7 +50,7 @@ public static class McpContentSnapshot
             string.Equals(snapshot.Language, language, StringComparison.OrdinalIgnoreCase) &&
             snapshot.Content is not null)
         {
-            return (snapshot, null);
+            return snapshot;
         }
 
         var page = await content.PreloadAsync(game.AppCode, language, token).ConfigureAwait(false);
@@ -57,15 +60,15 @@ public static class McpContentSnapshot
             !string.Equals(localization.Language, language, StringComparison.OrdinalIgnoreCase) ||
             (requestedAppCode is null && selection.CurrentGame?.AppCode != game.AppCode))
         {
-            return (null, JsonMcpTool.Error("state_changed", "The game, publisher, or language changed. Query again."));
+            return JsonMcpTool.Error("state_changed", "The game, publisher, or language changed. Query again.");
         }
 
         if (page is null && requireContent)
         {
-            return (null, JsonMcpTool.Error("content_unavailable",
-                "Home-page content is unavailable in the active language and publisher."));
+            return JsonMcpTool.Error("content_unavailable",
+                "Home-page content is unavailable in the active language and publisher.");
         }
 
-        return (new ContentUpdate(game.AppCode, language, page, publisher), null);
+        return new ContentUpdate(game.AppCode, language, page, publisher);
     }
 }

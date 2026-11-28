@@ -1,11 +1,14 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using ReactiveUI.Primitives.Signals;
 using HyperSDK.Abstractions;
 using HyperSDK.Install;
 using HyperSDK.Orchestration;
 using Windows.Win32;
+using Windows.Win32.Foundation;
 using Windows.Win32.System.Threading;
 
 namespace HyperSDK.Games;
@@ -246,6 +249,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             .Select(static game => (game.AppCode, Root: Path.TrimEndingDirectorySeparator(game.Root!)))
             .Where(static game => game.Root != Path.GetPathRoot(game.Root))
             .OrderByDescending(static game => game.Root.Length)
+            // 预先构造目录边界前缀，避免在每个 PID × 安装根配对中重复拼接分隔符。
+            .Select(static game => (game.AppCode, Prefix: game.Root + Path.DirectorySeparatorChar))
             .ToArray();
 
         if (roots.Length == 0) return;
@@ -265,9 +270,9 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
                 var path = ProcessImage(process);
                 if (path is null || IsForeignLauncherBinary(path)) continue;
 
-                foreach (var (appCode, root) in roots)
+                foreach (var (appCode, prefix) in roots)
                 {
-                    if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     // 使用进程句柄追踪退出，后续扫描无需重复读取该进程的映像路径。
@@ -638,12 +643,32 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         if (handle.IsNull) return null;
         try
         {
+            // 先使用 512 字符小栈缓冲覆盖常规路径，仅在超长路径时租借大缓冲，避免每次扫描在栈上分配 64 KiB。
+            const int initialPath = 512;
+            var stackPath = stackalloc char[initialPath];
+            var count = (uint)initialPath;
+            if (PInvoke.QueryFullProcessImageName(handle, 0, stackPath, &count))
+                return Normalise(new string(stackPath, 0, (int)count));
+
+            if (Marshal.GetLastPInvokeError() != (int)WIN32_ERROR.ERROR_INSUFFICIENT_BUFFER)
+                return null;
+
             const int maxPath = 32_768;
-            var path = stackalloc char[maxPath];
-            var count = (uint)maxPath;
-            return PInvoke.QueryFullProcessImageName(handle, 0, path, &count)
-                ? Normalise(new string(path, 0, (int)count))
-                : null;
+            var rented = ArrayPool<char>.Shared.Rent(maxPath);
+            try
+            {
+                fixed (char* heapPath = rented)
+                {
+                    count = (uint)rented.Length;
+                    return PInvoke.QueryFullProcessImageName(handle, 0, heapPath, &count)
+                        ? Normalise(new string(heapPath, 0, (int)count))
+                        : null;
+                }
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
         finally { PInvoke.CloseHandle(handle); }
     }
