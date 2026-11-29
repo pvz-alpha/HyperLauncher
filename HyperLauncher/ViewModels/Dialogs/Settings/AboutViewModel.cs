@@ -90,8 +90,13 @@ public sealed class AboutViewModel : DialogViewModelBase
         new("ReactiveUI", "MIT", "https://github.com/reactiveui/ReactiveUI/blob/main/LICENSE"),
         new(".NET Runtime", "MIT", "https://github.com/dotnet/runtime/blob/main/LICENSE.TXT"),
         new("SkiaSharp", "MIT", "https://github.com/mono/SkiaSharp/blob/main/LICENSE.md"),
-        new("Inter", "SIL Open Font License 1.1", "https://github.com/rsms/inter/blob/master/LICENSE.txt"),
+        new("FFmpeg", "LGPL-3.0-or-later", "https://ffmpeg.org/legal.html"),
+        new("FFmpeg.AutoGen", "MIT", "https://github.com/Ruslan-B/FFmpeg.AutoGen/blob/master/LICENSE.txt"),
         new("HDiffPatch", "MIT", "https://github.com/sisong/HDiffPatch/blob/master/LICENSE"),
+        new("ModelContextProtocol", "Apache-2.0", "https://github.com/modelcontextprotocol/csharp-sdk/blob/main/LICENSE"),
+        new("Iced", "MIT", "https://github.com/icedland/iced/blob/master/LICENSE.txt"),
+        new("QRCoder", "MIT", "https://github.com/Shane32/QRCoder/blob/master/LICENSE.txt"),
+        new("Inter", "SIL Open Font License 1.1", "https://github.com/rsms/inter/blob/master/LICENSE.txt"),
     ];
 
     public ReactiveCommand<RxVoid, RxVoid> CopyDeviceInfo { get; }
