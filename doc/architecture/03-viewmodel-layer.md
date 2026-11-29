@@ -1,158 +1,113 @@
-# ViewModel 层
+# ViewModel 与响应式层
 
-> 核对日期：2026-09-02。响应式代码使用 lean `ReactiveUI.Primitives`；本页旧示例中的传统 Rx 名称仅用于概念对照，
-> 新代码不得引入 `System.Reactive` 或 `.Reactive` 兼容包。
+## 1. Lean 响应式体系（`ReactiveUI.Primitives`）
 
-## 概述
+全仓库使用 `ReactiveUI.Avalonia 12.1.7` 与 `ReactiveUI.Primitives 10.0.0`，**完全不依赖 `System.Reactive`**。`HyperLauncher/GlobalUsings.cs` 统一引入以下核心命名空间：
 
-项目使用 ReactiveUI（lean ReactiveUI.Primitives 分支）作为 MVVM 框架。ViewModel 继承 ViewModelBase : ReactiveObject，通过 RaiseAndSetIfChanged、ObservableAsPropertyHelper、ReactiveCommand、WhenAnyValue 等实现响应式 UI。
+- `ReactiveUI`、`ReactiveUI.Avalonia`
+- `ReactiveUI.Primitives`、`ReactiveUI.Primitives.Concurrency`、`ReactiveUI.Primitives.Disposables`、`ReactiveUI.Primitives.Extensions`、`ReactiveUI.Primitives.Signals`
 
-## ViewModelBase
+常用原语对照：
+
+| 场景 | 本项目用法 |
+| :--- | :--- |
+| 无返回值占位 | `RxVoid`（如 `ReactiveCommand<RxVoid, RxVoid>`） |
+| 一次性/多订阅释放 | `MultipleDisposable`、`ActionDisposable`、`.DisposeWith(disposables)` |
+| 事件流 / 状态流 | `Signal<T>`、`StateSignal<T>`、`ReplaySignal<T>` |
+| 异步切换取消旧请求 | `Signal.FromAsync(ct => ...)` + **`.SwitchTo()`**（注意 lean 版是 `SwitchTo`，不是 `Switch`） |
+| 组合与去重 | `Signal.Merge`、`Signal.CombineLatest`、`DistinctUntilChanged`、`DistinctUntilChangedBy`、`Throttle` |
+| 线程调度 | `.ObserveOn(AvaloniaScheduler.Instance)`、`TaskPoolSequencer.Instance` |
+
+---
+
+## 2. ViewModel 基类与激活生命周期
+
+- **`ViewModelBase`**（[HyperLauncher/ViewModels/ViewModelBase.cs](../../HyperLauncher/ViewModels/ViewModelBase.cs)）：继承 `ReactiveObject` 并实现 `IActivatableViewModel`，持有 `ViewModelActivator Activator { get; }`。
+- **`DialogViewModelBase`**（[HyperLauncher/ViewModels/Dialogs/DialogViewModelBase.cs](../../HyperLauncher/ViewModels/Dialogs/DialogViewModelBase.cs)）：在 `WhenActivated` 中自动订阅 `ILocalizationService.LanguageChanged`（触发 `OnLanguageChanged()` 刷新 `LocalizedStrings S` 与属性通知）及合并 `CommandFailures` 记录诊断日志，子类只需重写 `OnActivated(MultipleDisposable disposables)`。
+
+视图激活约定：
+- 页面/控件使用 `ReactiveUserControl<TViewModel>` 或 `ReactiveWindow<TViewModel>`，在构造函数调用 `this.WhenActivated(disposables => ...)`。
+- 拥有子 ViewModel 时（如 `GameHomeViewModel` 持有 `Action`、`Dashboard`；`GameSettingsViewModel` 持有 `Injection`），由父级在自身激活周期中显式转发 `child.Activator.Activate().DisposeWith(disposables)`。
+
+属性写法优先使用 C# 15 `field` 关键字与 `this.RaiseAndSetIfChanged(ref field, value)`：
 
 ```csharp
-public abstract class ViewModelBase : ReactiveObject, IActivatableViewModel
-{
-    public ViewModelActivator Activator { get; } = new();
-}
-```
-所有 ViewModel 通过 IActivatableViewModel 支持生命周期管理（WhenActivated）。
-
-## 属性通知
-
-### RaiseAndSetIfChanged
-
-最核心的通知方法，兼具相等判断、字段更新和 PropertyChanged 通知：
-
-```csharp
-public bool HasVideo
+public bool DeepProfiler
 {
     get;
-    private set
+    set
     {
+        if (!SupportsTroubleshooting || field == value) return;
         this.RaiseAndSetIfChanged(ref field, value);
-        this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
-        this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+        if (!_applying) PersistGame(g => g with { DeepProfiler = value });
     }
 }
 ```
-**工作流程：**
-1. EqualityComparer<T>.Default.Equals(field, value) 判断新旧值是否相同
-2. 相同 → 直接返回 false（不发通知）
-3. 不同 → 先发 PropertyChanging，再更新字段，最后发 PropertyChanged
-4. 返回 	rue
 
-**使用 field 关键字（C# 14）：** ef field 直接引用编译器的隐式后备字段，get; 是自动 getter，无需手动声明字段。
+---
 
-### RaisePropertyChanged
+## 3. ViewModel 目录划分
 
-只发通知，不更新字段。用于计算属性（无后备字段）的联动通知：
-
-```csharp
-// 计算属性
-public bool ShowDynamicWallpaper => HasVideo && IsDynamicWallpaper;
-
-// 当 HasVideo 或 IsDynamicWallpaper 改变时，手动通知
-private set
-{
-    this.RaiseAndSetIfChanged(ref field, value);
-    this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
-}
+```text
+HyperLauncher/ViewModels/
+├── ViewModelBase.cs
+├── Shell/
+│   ├── MainViewModel.cs              # 壳层导航、顶栏账号菜单、微代码提醒、沉浸态
+│   └── ShellConverters.cs            # 页面可见性等轻量静态转换器
+├── Home/
+│   ├── GameHomeViewModel.cs          # 游戏主页内容、双层壁纸/热点、右侧媒体栏与看板协调
+│   ├── PrimaryActionViewModel.cs     # 主按钮、预下载圆钮、悬停进度卡与设置菜单
+│   ├── DashboardViewModel.cs         # 角色看板状态机、1Hz 倒计时、角色绑定与主题投影
+│   ├── BannerCarouselViewModel.cs    # 轮播图预加载、水平切换与 5 秒自动轮播
+│   ├── NoticePanelViewModel.cs       # 公告/新闻/活动页签与 MCP 条目定位
+│   ├── SurveyViewModel.cs            # 右侧栏问卷入口与红点状态
+│   └── MediaLink.cs                  # 媒体栏条目与工具弹层模型
+├── Games/
+│   ├── GameRailViewModel.cs          # GameListViewModel 基类 + 左侧游戏栏 + GameTileViewModel
+│   └── AllGamesViewModel.cs          # 全部游戏网格、背景预览、悬停预取与横向排序
+└── Dialogs/
+    ├── DialogViewModelBase.cs        # 对话框统一基类、LocalizedStrings、Humanise
+    ├── IDialogPlatform.cs            # 文件/目录选择、剪贴板、外链、WebView2 验证平台抽象
+    ├── Accounts/                     # LoginViewModel、PersonalCenterViewModel、AccountRestrictionViewModel
+    ├── Confirmations/                # ConfirmViewModel 及 Install/Update/Choice/Character/McpTools/Protocol/Purchase/UninstallSurvey 详情模型
+    ├── Notifications/                # MessageCenterViewModel、MicrocodeNoticeViewModel、SingleEntViewModel
+    └── Settings/                     # LauncherSettingsViewModel、AboutViewModel、GameSettingsViewModel、InjectionSettingsViewModel
 ```
-## 派生属性（ObservableAsPropertyHelper）
 
-将 IObservable<T> 的最新值自动变成只读属性，并自动发通知：
+---
 
-```csharp
-// 1. 声明 OAPH 字段
-private readonly ObservableAsPropertyHelper<AppPage> _currentPage;
+## 4. 核心数据流示例
 
-// 2. 从流创建
-_currentPage = navigation.Current
-    .ObserveOn(AvaloniaScheduler.Instance)
-    .ToProperty(this, nameof(CurrentPage), navigation.CurrentPage);
-
-// 3. 公开只读属性
-public AppPage CurrentPage => _currentPage.Value;
-```
-**原理：**
-- ToProperty 订阅流，缓存每次发射的最新值
-- 每次新值到达，自动 RaisePropertyChanged
-- _currentPage.Value 只读缓存，不触发订阅
-- OAPH 是 IDisposable，需随 ViewModel 一起释放
-
-## ReactiveCommand
-
-基于 IObservable<bool> 的 ICommand 实现：
-
-```csharp
-var canRefresh = this.WhenAnyValue(x => x.Query, q => !string.IsNullOrWhiteSpace(q));
-Refresh = ReactiveCommand.CreateFromTask(RefreshAsync, canRefresh);
-
-// IsExecuting、ThrownExceptions、CanExecute 都是流
-Refresh.IsExecuting.ToProperty(this, x => x.IsBusy);
-Refresh.ThrownExceptions.Subscribe(ex => LastError = ex.Message);
-```
-## WhenAnyValue
-
-将属性变化转换为 IObservable<T> 流：
-
-```csharp
-// 单属性
-this.WhenAnyValue(x => x.Query)
-    .Select(q => !string.IsNullOrWhiteSpace(q))
-    .ToProperty(this, x => x.CanRefresh);
-
-// 多属性组合
-this.WhenAnyValue(x => x.FirstName, x => x.LastName, (f, l) => $"{f} {l}")
-    .ToProperty(this, x => x.FullName);
-```
-WhenAnyValue 使用表达式树（反射），但项目通过 TrimmerRootAssembly 保留被引用的属性元数据，并用 [UnconditionalSuppressMessage] 抑制 IL2026 警告，确保 Native AOT 兼容。
-
-## 生命周期（WhenActivated）
-
-管理 ViewModel 激活/停用，统一清理订阅防止泄漏：
-
-```csharp
-this.WhenActivated(disposables =>
-{
-    selection.Current
-        .Select(game => ...)
-        .Switch()
-        .Subscribe(...)
-        .DisposeWith(disposables);   // 停用时自动 dispose
-});
-```
-**调用链：**
-- View 附加到视觉树 → _model.Activator.Activate()
-- View 脱离视觉树 → _model.Activator.Deactivate()
-- 停用时所有通过 DisposeWith 注册的订阅自动释放
-
-## 内容加载与游戏切换
-
-GameHomeViewModel 不直接按游戏创建多个实例，而是通过 IGameSelectionService.Current 观察当前选中游戏，流式加载内容：
+### 异步内容切换（`GameHomeViewModel`）
+`GameHomeViewModel` 联合监听选中游戏、界面语言和当前发行方，先同步准备入场隐藏状态，再并发加载远端主页内容并通过 `.SwitchTo()` 取消旧请求：
 
 ```csharp
 selection.Current
-    .Select(game => string.IsNullOrWhiteSpace(game?.AppCode)
-        ? Signal.Emit<MainContent?>(null)
-        : Signal.FromAsync(token => _content.LoadAsync(game.AppCode, token)))
-    .Switch()
-    .Subscribe(...)
+    .CombineLatest(
+        localization.LanguageChanged.StartWith(localization.Language),
+        publishers,
+        static (game, language, publisher) => (Game: game, Language: language, Publisher: publisher))
+    .DistinctUntilChangedBy(static x => (x.Game?.AppCode, x.Language, x.Publisher))
+    .ObserveOn(AvaloniaScheduler.Instance)
+    .Select(request =>
+    {
+        if (request.Game is not { } game)
+            return Signal.Emit<(Game?, MainContent?)>((null, null));
+
+        PrepareGameSelection(game);
+        return Signal.FromAsync(token =>
+            _content.LoadAsync(game.AppCode, request.Language, token)
+                .ContinueWith<(Game?, MainContent?)>(t => (game, t.Result), token,
+                    TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default));
+    })
+    .SwitchTo()
+    .ObserveOn(AvaloniaScheduler.Instance)
+    .Subscribe(ApplyPresentation)
+    .DisposeWith(disposables);
 ```
-Switch() 确保新游戏选择时自动取消旧请求，只关注最新内容。
 
-## 主操作与预下载快照
-
-`PrimaryActionViewModel` 不把服务状态逐个暴露给 XAML，而是将主操作和预下载分别折叠为稳定快照：
-
-- 主操作公开 `State`、`Label`、`Readout`、`Ratio`、`IsIndeterminate`、`Menu` 和 `MainDownloadCard`。
-- 预下载公开 `PreDownloadButtonPresentation`，其中同时包含状态、提示、可访问名称、下载浮窗模型和 `GameTheme`。
-- `GameHomeView` 只绑定该快照并根据主题布置按钮伪类；悬停逻辑由视图维护，下载、暂停、恢复和取消仍由编排服务处理。
-
-把主题和可见状态放进同一个预下载快照可避免游戏切换或高频进度更新期间，按钮颜色、图标和浮窗属于不同游戏的短暂错配。
-
-## 响应式调度
-
-- **UI 更新**：AvaloniaScheduler.Instance（ObserveOn）
-- **后台工作**：Signal.FromAsync 在线程池执行
-- **流组合**：CombineLatest、DistinctUntilChanged、Throttle 等标准 Rx 操作符
+### 主按钮与下载卡片投影（`PrimaryActionViewModel`）
+`PrimaryActionViewModel` 订阅 `GameActionService`、`IPreDownloadService`、`IChannelSwitchService`、`IGameSelectionService` 与语言变更流，向视图投影：
+- 主按钮状态：`State`（`MainButtonState`）、`Label`、`HoverLabel`、`Tooltip`、`SubLine`、`Ratio`、`Accent`、`IsMenuVisible`、`Menu`、`MenuLabel`。
+- 独立悬停进度卡与预下载圆钮：`MainDownloadCard`（`DownloadCardModel`）、`PreDownloadButton`（`PreDownloadButtonPresentation`），通过 `ProgressCardChanged` 驱动 `HoverPopup` 显隐与刷新；不再使用旧版 `Readout` 或 `IsIndeterminate` 文本属性。
+- 具体交互确认（安装位置选择、更新确认、完整性校验、购买提示、显卡驱动建议）委托给 `GamePrimaryActionFlow` 与 `GameIntegrityFlow`。

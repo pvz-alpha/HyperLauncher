@@ -1,123 +1,41 @@
 # MainViewModel
 
-> 核对日期：2026-09-02。根 ViewModel 在应用生命周期中保持激活，负责窗口级设置、导航和媒体入口。
+- **源码位置**：[HyperLauncher/ViewModels/Shell/MainViewModel.cs](../../HyperLauncher/ViewModels/Shell/MainViewModel.cs)
+- **对应视图**：[HyperLauncher/Views/MainWindow.axaml](../../HyperLauncher/Views/MainWindow.axaml)
 
-## 概述
+---
 
-MainViewModel 是应用的根 ViewModel，管理主窗口的全局状态：导航、用户信息、沉浸模式、窗口控制、媒体链接。
+## 1. 构造依赖（9 项）
 
-## 构造函数依赖
+`IAccountService`、`IGameSelectionService`、`IContentService`、`ISettingsService`、`ILocalizationService`、`IDialogService`、`INavigationService`、`IMicrocodeService`、`BootstrapContext`。
 
-| 参数 | 类型 | 用途 |
-|------|------|------|
-|
-avigation | INavigationService | 页面导航（GameHome / AllGames） |
-| dialogs | IDialogService | 打开对话框 |
-| settings | ISettingsService | 持久化设置（沉浸模式） |
-| localization | ILocalizationService | 多语言字符串 |
-| selection | IGameSelectionService | 当前选中游戏 |
-| Account | IAccountService | 登录状态 |
-| content | IContentService | 主页内容（侧栏媒体链接） |
+> 右侧媒体栏（`MediaLinks` 与 `OpenLink`）已迁至 `GameHomeViewModel`，不再由 `MainViewModel` 负责。
 
-## 属性
+---
 
-### 读/写属性（RaiseAndSetIfChanged）
+## 2. 导航、沉浸态与页面状态
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| IsImmersion | bool | 沉浸模式开关。变更时持久化到 ISettingsService |
-| IsWindowMaximized | bool | 窗口是否最大化（使用 field 关键字半自动属性） |
+- `CurrentPage`（`AppPage`）：支持 `GameHome`、`AllGames` 与 `NotAvailable`（404 占位页，配合 `NoGameContent`）。
+- **会话级沉浸态**：
+  - `IsImmersion` 与 `ToggleImmersion`（调用 `SetImmersion(!IsImmersion)`）**仅切换当前页面本次访问的临时沉浸状态，不改写 `ISettingsService`**。
+  - 切换游戏或切换页面时自动恢复为 `_settings.Launcher.ImmersionMode` 的持久化偏好。
+- `UseMotion`：随 `LauncherSettings.ReduceMotion` 实时更新。
 
-### 派生属性（OAPH + ToProperty）
+---
 
-| 属性 | 类型 | 来源流 | 说明 |
-|------|------|--------|------|
-| CurrentPage | AppPage |
-avigation.Current | 当前页面（GameHome / AllGames） |
-| CurrentGame | Game? | selection.Current | 当前选中游戏，null 表示无游戏 |
-| User | UserInfo? | Account.User | 当前登录用户 |
-| Strings | ChromeStrings | localization.LanguageChanged | 窗口装饰字符串（登录、设置、沉浸等） |
+## 3. 顶栏账号菜单、充值入口与 BIOS 微代码提醒
 
-所有派生属性通过 ObserveOn(AvaloniaScheduler.Instance) 切回 UI 线程。
+- **账号区**：
+  - `ShowAccountEntry`（仅 `bootstrap.Channel == LauncherChannel.Official` 显示）、`AccountCaption`（登录后异步解析国服默认角色或国际服绑定角色的 UID 显示）、`AccountTooltip`、`IsAccountMenuOpen`、`HasAccountActions`。
+  - `ShowAccount`：未登录时打开登录弹窗；已登录时切换账号下拉 `Popup`（并关闭微代码弹层），下拉项分别执行 `OpenAccountCentre`、`ShowGameRoles`（打开 `DialogRequest.PersonalCenter`）与 `SignOut`。
+- **充值入口**：`HasTopUp` 与 `OpenTopUp` 校验 `UrlConfig.PaymentUrl` 属于官方站点（`user.hypergryph.com` / `user.gryphline.com`）后经浏览器短时登录码打开。
+- **终末地 Intel BIOS 微代码提醒**：
+  - 在终末地主页通过 `IMicrocodeService.CheckAsync` 检测受影响 Intel 第 13/14 代设备；存在提醒时置位 `HasMicrocodeNotice` 并填充 `HardwareNoticeRows`（`HardwareNoticeRow(Label, Value)`）。
+  - 首次未确认（`!MicrocodeNoticeAcknowledged`）自动展开 `IsMicrocodeNoticeOpen`，之后点击顶栏 `ShowMessageCenter` 铃铛可再次展开/收起，`OpenHardwareAdvisory` 打开官方公告页。
 
-### 集合属性
+---
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| MediaLinks | ObservableCollection<MediaLink> | 右侧媒体栏的链接列表。由 ReplaceMediaLinks 在内容更新时填充 |
+## 4. 本地化文案与响应式管道
 
-## 命令
-
-| 命令 | 类型 | 说明 |
-|------|------|------|
-| ShowAccount | ReactiveCommand<RxVoid, RxVoid> | 未登录 → 登录对话框；已登录 → 个人中心 |
-| ShowMessageCenter | ReactiveCommand<RxVoid, RxVoid> | 打开消息中心 |
-| ShowSettings | ReactiveCommand<RxVoid, RxVoid> | 打开启动器设置 |
-| ToggleAllGames | ReactiveCommand<RxVoid, RxVoid> | 切换主页 / 全部游戏页 |
-| ToggleImmersion | ReactiveCommand<RxVoid, RxVoid> | 切换沉浸模式（异步持久化到设置） |
-| OpenLink | ReactiveCommand<string?, RxVoid> | 打开外部链接（SafeLink.Open） |
-
-## WhenActivated 订阅
-
-```csharp
-this.WhenActivated(disposables =>
-{
-    // 1. 监听设置变化中沉浸模式的同步
-    _settings.LauncherChanged
-        .Select(s => s.ImmersionMode)
-        .DistinctUntilChanged()
-        .ObserveOn(AvaloniaScheduler.Instance)
-        .Subscribe(v => IsImmersion = v);
-
-    // 2. 内容更新时刷新侧栏媒体链接
-    _content.Content
-        .DistinctUntilChanged()
-        .ObserveOn(AvaloniaScheduler.Instance)
-        .Subscribe(ReplaceMediaLinks);
-
-    // 3. 命令异常日志
-    Signal.Merge(所有命令的 ThrownExceptions)
-        .Subscribe(ex => Trace.WriteLine(...));
-});
-```
-## 关键方法
-
-### ReplaceMediaLinks
-
-当 IContentService.Content 更新时，从内容的 Sidebars 字段提取媒体链接，替换 MediaLinks 集合：
-
-```csharp
-private void ReplaceMediaLinks(MainContent? content)
-{
-    MediaLinks.Clear();
-    if (content is null) return;
-    foreach (var item in content.Sidebars)
-    {
-        if (string.IsNullOrWhiteSpace(item.Media)) continue;
-        MediaLinks.Add(MediaLink.From(item));
-    }
-}
-```
-## 相关类型
-
-### ChromeStrings
-
-窗口装饰的本地化字符串记录：
-
-```csharp
-public sealed record ChromeStrings(
-    string SignIn, string MessageCenter, string Settings,
-    string EnterImmersion, string ExitImmersion,
-    string Minimize, string Maximize, string Restore, string Close);
-```
-### MediaLink
-
-媒体栏链接项，每个 SidebarItem 扩展为一个 MediaLink：
-
-- Media：媒体标识（"BILIBILI"、"CS" 等）
-- JumpUrl：点击跳转 URL
-- Monogram：缩略图单字母（≤2 字符直显，否则截取前 2 字符）
-- IconKey：媒体图标资源键（"IconMediaBilibili"、"IconMediaCs" 等）
-
-内容更新事件必须携带 `AppCode`。MainViewModel 应先确认事件身份与当前选择一致，再替换媒体列表，避免缓存命中后的后台
-刷新把旧游戏的侧栏媒体串入当前页面。
+- `ChromeStrings` 包含 19 项顶栏与硬件提醒文案（登录/个人中心/角色/登出/充值/消息/设置/沉浸开关/最小化/最大化/还原/关闭/微代码警告与建议文案）。
+- `WhenActivated` 使用 `ReactiveUI.Primitives`（`Signal.Merge`、`Signal.FromAsync`、`.SwitchTo()`、`.DistinctUntilChangedBy(...)`）驱动角色 UID 标题加载、终末地微代码检测及无效游戏 404 路由。

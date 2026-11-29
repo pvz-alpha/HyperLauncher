@@ -1,71 +1,64 @@
-# HyperLauncher 技术文档
+# HyperLauncher 代码架构与设计文档
 
-本文档以当前代码和生产接口实测为准，说明 HyperLauncher 的运行时结构、状态流、更新管线和 UI 实现方式。
-`Temp/` 下的逆向材料只用于解释官方行为的证据来源，不是实现规范；发生冲突时以代码、生产响应和实际运行结果为准。
+本目录面向开发者与维护者，按当前仓库代码结构记录 `HyperLauncher` 桌面应用、`HyperSDK` 核心库、`HyperSDK.Mcp` 共享 MCP 工具集、`HyperLauncher.Cli` 命令行与 `HDiff` 原生补丁库的设计与模块边界。
 
-文档状态：2026-09-04。本文档描述的是 Windows x64、.NET 11 Preview 7、Avalonia 12.1 的当前实现，旧文档中的接口签名和示例
-可能已经过时，具体以 `HyperSDK/Abstractions/` 和 `HyperLauncher/Composition/AppHost.cs` 为准。
+- **当前平台与技术栈**：Windows x64（`win-x64`）、`.NET 11`（`net11.0`，C# 15）、`Avalonia 12.1.6`、`ReactiveUI.Avalonia 12.1.7` + `ReactiveUI.Primitives 10.0.0`（lean 响应式管线，不依赖 `System.Reactive`）、`Microsoft.Extensions.DependencyInjection 11.0.0`、`FFmpeg.AutoGen 9.0.1.1`、`ModelContextProtocol 2.4.0`、`CsWin32 0.3.371`、`HDiffPatch 5.1.3`（`HDiff/hdiff.lib`）。
+- **开源协议**：全仓库采用 `GPL-3.0-or-later`，详见根目录 [LICENSE](../LICENSE) 与 [HyperLauncher/THIRD-PARTY-NOTICES.md](../HyperLauncher/THIRD-PARTY-NOTICES.md)。
 
-## 从这里开始
+---
 
-完整设计说明见 [当前架构设计](architecture/current-design.md)。它按一次用户操作的调用链组织内容，适合新接手者从启动、选择游戏、下载到弹窗逐层阅读。
+## 文档导航
 
-| 主题 | 入口 |
-| --- | --- |
-| 分层、启动和依赖注入 | [当前架构设计：启动与组合根](architecture/current-design.md#1-启动与组合根) |
-| ReactiveUI.Primitives 生命周期 | [当前架构设计：状态与生命周期](architecture/current-design.md#3-状态与生命周期) |
-| 主题资源与 `ControlTheme` | [当前架构设计：主题系统](architecture/current-design.md#4-主题系统) |
-| 游戏主页、背景和轮播 | [当前架构设计：主页渲染](architecture/current-design.md#5-主页渲染) |
-| 对话框、确认框和浮层 | [当前架构设计：弹层系统](architecture/current-design.md#6-弹层系统) |
-| 下载浮窗、预下载和更新 | [当前架构设计：安装与下载](architecture/current-design.md#7-安装与下载) |
-| 渠道切换、缓存和验证边界 | [当前架构设计：业务服务](architecture/current-design.md#8-业务服务与数据安全) |
+### 1. 整体架构
+- [架构总览与分层](architecture/01-overview.md) — 解决方案工程分布、技术栈、依赖边界与构建特性。
+- [当前设计说明](architecture/current-design.md) — 端到端主链路：启动、DI、状态管理、UI 渲染、下载/热更新、账号、游戏进程与 MCP。
+- [依赖注入容器（AppHost / CliHost）](architecture/02-di-container.md) — GUI 与 CLI 组合根注册模式、Keyed 服务与 `DialogViewModelFactory`。
+- [ViewModel 与响应式层](architecture/03-viewmodel-layer.md) — `ReactiveUI.Primitives`（`Signal`/`StateSignal`/`SwitchTo`/`MultipleDisposable`）、`ViewModelBase` 与激活生命周期。
+- [View 与主题控件层](architecture/04-view-layer.md) — 固定窗口外框、主题资源、自绘控件、背景模糊与浮层管理。
+- [服务层与跨层接口](architecture/05-services.md) — `HyperLauncher/Services`、`Integrations/Mcp` 与 `HyperSDK/Abstractions` 契约说明。
 
-## 关键调用链
+### 2. 核心 SDK 与服务
+- [HyperSDK 模块总览](hyperSDK/README.md) — 独立 `HyperSdkClient` 入口、目录分层与 `HyperSDK.Mcp` / CLI 复用关系。
+- [API 客户端与缓存](hyperSDK/api-client.md) — `LauncherApiClient`、源生成 JSON、`ResponseCache` / `DiskResponseCache` 与区域配置。
+- [内容解析与媒体缓存](hyperSDK/content-cache.md) — `ContentService`、`MediaFileCache`、`RemoteImage` 与多语言本地化。
+- [下载、安装、更新与会话](hyperSDK/download-install-session.md) — 分块下载、官方 v2 热更新、`NativeHdiffPatchApplier` 与国服/国际服会话。
+- [游戏探测、启动与注入](hyperSDK/games.md) — `GameProbe`、`GameRegistry`、`GameProcessLauncher`、`GamesExeParentLauncher` 与 `WindowsGameInjectionService`。
+- [状态机与业务编排](hyperSDK/orchestration.md) — `MainButtonStateMachine`、`GameActionService`、`PreDownloadService`、`IntegrityService`、`ChannelSwitchService` 与 `DownloadHost`。
+- [设置与本地服务](services/SettingsAndServices.md) — `SettingsService`、运行状态持久化、桌面快捷方式、自启、托盘与 MCP 宿主服务。
 
-### 启动器启动
+### 3. 专题与界面模块
+- [FFmpeg 动态壁纸控件](features/ffmpeg-video-surface.md) — `FfmpegVideoSurface` 的 D3D11VA 硬解、软件回退、动态缩放、`HighResolutionWaiter` 与双缓冲绘制。
+- [媒体与背景管线](features/media-pipeline.md) — 静态图/视频缓存、内存源回退、`ArtworkCache` 与壁纸切换衔接。
+- [界面动效与过渡](features/ui-animations.md) — 壁纸交叉淡化、双层热点、沉浸过渡、看板入场、轮播、弹层与拖拽排序。
+- [视图与自定义控件清单](views/Views.md) — `MainWindow`、页面视图、对话框视图及各自定义控件职责。
+- ViewModel 专题：
+  - [MainViewModel](viewmodels/MainViewModel.md)
+  - [GameHomeViewModel](viewmodels/GameHomeViewModel.md)
+  - [GameRailViewModel & AllGamesViewModel](viewmodels/GameRailViewModel.md)
+  - [PrimaryActionViewModel](viewmodels/PrimaryActionViewModel.md)
+  - [DashboardViewModel](viewmodels/DashboardViewModel.md)
+  - [NoticePanel、BannerCarousel 与对话框 ViewModel](viewmodels/NoticePanelAndDialogs.md)
 
-`Program.Main` 建立单实例门禁并启动 Avalonia，`App` 调用 `AppHost.Build` 构造组合根。设置加载、开机启动项同步、
-托盘生命周期和主窗口创建在 UI 首帧前完成；账号恢复、注册表刷新、主页内容和预下载刷新随后并行执行。任何网络请求
-都不能成为窗口首帧的同步前置条件。
+---
 
-### 游戏主页
+## 核心执行链路速览
 
-`IGameSelectionService.Current` 发出当前游戏后，`GameHomeViewModel` 以选择代次取消旧内容请求，同时更新背景、公告、轮播、
-热点、媒体侧栏、角色看板和 `PrimaryActionViewModel`。视图只负责生命周期、指针悬停和动画；下载、安装和更新由
-`GameActionService`、`PreDownloadService` 与 `GameInstaller` 执行。
+1. **启动与初始化**：`Program.Main` 解析命令行/协议参数（含 `--register-links`、`--enable-run-at-login`、`--remove-managed-games`、`--game`、`hyperlauncher://open?ta=...`）并通过 `SingleInstanceGuard` 保持单实例；`App.Initialize` 启用全局 `HoverTip.UseForTextTips()`；`App.OnFrameworkInitializationCompleted` 构建 `AppHost`、加载设置、创建 `MainWindow` 与 `TrayLifecycleService`，同时启动进程重连/扫描、5 分钟内容刷新、系统恢复监听与按设置启停的 `GuiMcpServer`。
+2. **主页内容与呈现**：`GameHomeViewModel` 联合观察当前选中游戏、界面语言与发行方变化，触发 `IContentService.LoadAsync(appCode, language, token)` 并通过 `.SwitchTo()` 自动取消过期请求；壁纸静态图经 `BackgroundArt` + `ArtworkCache` 渲染，动态视频由 `FfmpegVideoSurface`（优先 D3D11VA 硬解）播放，热点按静态/动态壁纸分为 `StaticHotspot` 与 `VideoHotspot` 两层。
+3. **安装、官方 v2 热更新与预下载**：`GameActionService` 与 `PreDownloadService` 共用 `DownloadHost` 的后台调度队列、限速预算与系统防休眠请求；更新与预下载直接复用官方 `launcher_tmp/<UUID>` 暂存结构与 `OfficialUpdateState`（`update_state.data`），AOT 发布下通过静态链接的 `HDiff/hdiff.lib`（`NativeHdiffPatchApplier`）应用 `HDIFFSF20` / `HDIFF13` / `HDIFFW26` 差分，缺失或损坏项按 `verify_files` 回退完整文件修复。
+4. **游戏启动与辅助链路**：`GameProcessLauncher` 构造官方参数顺序的命令行，支持终末地 512 MiB 启动空间检查、`Launcher.meta` 写入、异常排查自动计数、可选 `Games.exe` 父进程启动（`GamesExeParentLauncher`）及 Windows x64 DLL 注入（`WindowsGameInjectionService`）。
 
-### 官方 v2 更新
+---
 
-`LiveGameContentResolver` 通过 `batch_proxy` 携带当前安装版本请求响应。`pre_patch` 阶段只下载没有密码的加密分卷并记录
-源/目标版本；正式 `patch` 阶段取得 `cd_key` 后，只有同身份分卷完整命中时才复用并解密它们，否则下载 `patch.url` 的
-普通 ZIP。两条来源都校验分卷和元数据，读取 `patch.json` 和加密 `verify_files`，执行 `HDIFFSF20` 或完整文件回退。
-文件复制完成后按 `verify_files` 的 `move`/`patch` 子集校验，再处理删除清单并提交安装状态。
-
-### 主题与浮窗
-
-游戏主题由 `GameTheme` 表示。主按钮、预下载按钮、公告、看板和对话框分别通过伪类、资源键或资源转换器取得对应
-画刷。主按钮与预下载按钮各自维护悬停标志和 `Popup`，下载卡只读显示百分比、数量、速度和剩余时间，不参与操作输入。
-
-## 专题文档
-
-旧专题文档仍保留，适合查询单个模块的代码细节：
-
-- [架构旧版概览](architecture/01-overview.md)、[DI 容器](architecture/02-di-container.md)、[ViewModel 层](architecture/03-viewmodel-layer.md)、[View 层](architecture/04-view-layer.md)、[服务层](architecture/05-services.md)
-- [ViewModel 详解](viewmodels/)、[View 详解](views/)、[服务实现](services/SettingsAndServices.md)
-- [媒体管线](features/media-pipeline.md)、[UI 动画](features/ui-animations.md)、[FFmpeg 视频控件](features/ffmpeg-video-surface.md)
-- [HyperSDK 业务层](hyperSDK/README.md)，以及 [API](hyperSDK/api-client.md)、[缓存](hyperSDK/content-cache.md)、[游戏系统](hyperSDK/games.md)、[编排](hyperSDK/orchestration.md)、[下载/安装/会话](hyperSDK/download-install-session.md)
-
-## 验证基线
+## 本地构建与验证基线
 
 ```powershell
+# Debug 构建与单元测试（HyperSDK.Tests 当前包含 19 个测试文件 / 64 项用例）
 dotnet restore HyperLauncher.slnx
 dotnet build HyperLauncher.slnx -c Debug
 dotnet test HyperLauncher.slnx -c Debug --no-build
-dotnet publish HyperLauncher/HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
-```
 
-单元测试覆盖纯逻辑、清单解析、预下载状态和隔离安装事务；当前共 99 项测试。全新安装已按官方 `pkg.packs[]` 普通 ZIP 分卷链路下载、校验、解压和补偿缺失文件。明日方舟 `76.0.0 -> 77.0.0` 预下载已
-实测完成并验证重复复用，`75.0.0 -> 76.0.0` 的 AES `patch.patches[]` 已实测下载、解压和元数据解析，但无缓存时的
-正式普通 `patch.url` 只做了 Range 格式/长度确认，没有完整下载；也没有 75.0.0 基础目录，因此未伪造最终替换。
-真实大文件暂停恢复、权限、磁盘不足、跨机器恢复和完整 UI 自动化仍需单独验证。只要改动涉及视图、
-主题、弹窗或动画，还应在 `1312 x 754` 窗口中检查正常态、三款游戏主题色、悬停态、弹层边界和减少动态效果设置。
+# Native AOT 发布（GUI 发布需 Visual Studio「使用 C++ 的桌面开发」工具链编译 HDiff/hdiff.lib）
+dotnet publish HyperLauncher.Cli\HyperLauncher.Cli.csproj -c Release -r win-x64 /p:PublishAot=true
+dotnet publish HyperLauncher\HyperLauncher.csproj -c Release -r win-x64 /p:PublishAot=true
+```

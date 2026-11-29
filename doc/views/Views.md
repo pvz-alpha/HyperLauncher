@@ -1,191 +1,39 @@
-# MainWindow
+# 视图与自定义控件清单
 
-> 核对日期：2026-09-02。页面尺寸、主题和弹层行为以当前 XAML 为准。
+本清单汇总 `HyperLauncher/Views/` 与 `HyperLauncher/Controls/` 中当前全部视图与控件的实际位置和职责。
 
-## 概述
+---
 
-主窗口，固定尺寸 1312 x 754，CanResize=False。使用透明背景 + 圆角边框实现无标题栏窗口。
+## 1. 壳层与页面视图（`HyperLauncher/Views/`）
 
-## 布局
+| 视图 | 位置 | 职责与结构要点 |
+| :--- | :--- | :--- |
+| `MainWindow` | `Views/MainWindow.axaml(.cs)` | 固定 `1312×754` 透明无框窗口；外框边距 `16,16,16,18`（`HlWindowFrameMargin`）、圆角 `24px`、内边距 `11,12`；`88,8,*` 主网格配双独立投影层；顶栏含账号下拉 `Popup`、充值、BIOS 微代码提醒 `Popup`、设置、沉浸开关、最小化与关闭；右侧承载 `GameHomeView`、`AllGamesView`、404 不可用占位与 `DialogHost`（内含 `ToastHost`） |
+| `WindowVisibilityTransition` | `Views/WindowVisibilityTransition.cs` | 最小化、托盘隐藏与恢复时的 `260ms` `OpacityMask` 渐隐/渐显 |
+| `GameHomeView` | `Views/Pages/GameHomeView.axaml(.cs)` | 始终驻留底层以保留壁纸；底层为 `BackgroundArt` + `FfmpegVideoSurface`（默认无全局遮罩）；顶部 `180×80` `WallpaperHotZone` 呼出 `90px` 顶部渐暗与 `BackdropBlur 4px` 的 `WallpaperSwitch` 胶囊；`IsPageActive` 前景层包含 `HomeFeed`（轮播+公告）、`PreDownloadButton`（按普通样式类 `Classes.endfield`/`arknights`/`popucom` 着色）+ `PrimaryActionButton` + 各自 `HoverPopup` 下载卡、`DashboardPanel`（绑定 `IsOpen`）、`HotspotPanel` 与 `MediaRail` |
+| `AllGamesView` | `Views/Pages/AllGamesView.axaml(.cs)` | 透明根容器 `Panel#Root`（不遮断主页底层壁纸）；`Panel#CatalogueBackdrop` 含 `BackgroundArt#CatalogueArt`（`400ms` 淡入与 `1→1.027` 缩放）；`ListBox#RowList` 展示 `GameCard` 横向网格与拖拽 `DropIndicator`，悬停 `200ms` 触发背景预览与主页预取 |
+| `DashboardPanel` | `Views/Panels/DashboardPanel.axaml(.cs)` | `ReactiveUserControl<DashboardViewModel>`，官方 1.6.0 样式 `100px` 高度（`80px` 主体 + `20px` 弧形凸起），组合 `DashboardVector`、`DashboardTaskBar` 与 `arknights-pattern.png` |
+| `ThemeIcons` | `Views/Panels/ThemeIcons.cs` | 按游戏主题提供对应图标与视觉映射 |
 
-```xml
-<Window Width="1312" Height="754" CanResize="False"
-        Background="Transparent" TransparencyLevelHint="Transparent"
-        ExtendClientAreaToDecorationsHint="True">
-    <Border Margin="16" CornerRadius="..." Background="..."
-            BoxShadow="...">
-        <Grid ColumnDefinitions="88,8,*">
-            <!-- 左侧游戏栏 -->
-            <controls:GameRail Grid.Column="0" IsVisible="{Binding !IsImmersion}"/>
+---
 
-            <!-- 右侧主内容 -->
-            <Border Grid.Column="2" CornerRadius="..." Background="...">
-                <Panel>
-                    <!-- 页面区域（IsVisible 切换） -->
-                    <pages:GameHomeView IsVisible="{Binding CurrentPage, Converter=IsGameHome}" />
-                    <pages:AllGamesView IsVisible="{Binding CurrentPage, Converter=IsAllGames}" />
+## 2. 对话框框架与弹窗视图（`HyperLauncher/Views/Dialogs/`）
 
-                    <!-- 顶栏按钮 -->
-                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" ...>
-                        <Button Command="{Binding ShowAccount}" />
-                        <Button Command="{Binding ShowMessageCenter}" />
-                        <Button Command="{Binding ShowSettings}" />
-                        <Button Command="{Binding ToggleImmersion}" />
-                    </StackPanel>
-                </Panel>
-            </Border>
-        </Grid>
-    </Border>
-</Window>
-```
-## 设计要点
+| 分组 | 视图 | 说明 |
+| :--- | :--- | :--- |
+| 容器 | `DialogHost.axaml(.cs)`、`DialogFrame.axaml(.cs)` | 经 `DialogViewModelFactory` 按 `DialogRequest` 构建弹窗并托管到 `OverlayLayer`，支持嵌套 `ConfirmLayer` 与 `ToastHost`，同时实现 `IDialogPlatform`（文件/目录选择自动释放 `IStorageItem` COM 句柄、WebView2 验证、剪贴板、外链） |
+| `Accounts/` | `LoginView`、`PersonalCenterView`、`AccountRestrictionView`、`AccountVerificationWindow.cs` | 登录（密码/短信/扫码）、个人中心角色、账号受限提示及 WebView2 极验验证窗口 |
+| `Confirmations/` | `ConfirmView` | 统一确认框，按 `ConfirmViewModel.Detail` 模板化渲染安装位置、更新确认、卸载问卷、MCP 工具一览、协议确认等详情 |
+| `Notifications/` | `MessageCenterView`、`MicrocodeNoticeView`、`SingleEntView` | 消息中心、BIOS 微代码提醒与活动详情弹窗 |
+| `Settings/` | `LauncherSettingsView`、`AboutView`、`GameSettingsView`、`InjectionSettingsView` | 启动器设置（含关于页与 MCP 设置）、游戏设置（管理/高级/日志/终末地审计模式 `Games.exe` 启动/开发模式 DLL 注入页） |
 
-- Margin=16 给透明阴影和圆角留空间
-- 主内容网格 88,8,*：左栏 88px + 8px 透明缝 + 右侧页面
-- 左栏和右侧页面是两个独立表面
-- 窗口控制（最小化、最大化、关闭）由 ChromeStrings 和 TrayLifecycleService 处理
+---
 
-# GameHomeView
+## 3. 自定义控件（`HyperLauncher/Controls/`）
 
-## 概述
-
-游戏主页，是应用的核心视图。包含动态/静态壁纸背景、壁纸切换按钮、渐变遮罩、页脚（轮播+公告+主按钮）、热点面板、媒体侧栏、角色看板。
-
-## 层级结构
-
-```
-Panel (Root)
-├── Border (静态背景色 HlSurfaceBrush)
-├── BackgroundArt (静态壁纸)
-├── FfmpegVideoSurface (动态壁纸，Opacity=0，IsVisible 绑定 ShowDynamicWallpaper)
-├── 顶栏渐变遮罩 (HlTopScrimGradient, 96px)
-├── 底栏渐变遮罩 (HlBottomScrimGradient, 300px)
-├── 壁纸切换按钮 (悬停显示，切动态/静态)
-├── Grid (主内容区)
-│   ├── 页脚区域 (FooterArea)
-│   │   ├── BannerCarousel (轮播)
-│   │   ├── NoticePanel (公告)
-│   │   └── PrimaryActionButton (主按钮)
-│   └── 空状态提示 (无内容时显示)
-├── DashboardPanel (角色看板，底部 100px)
-├── HotspotPanel (热点面板，Margin 188px)
-└── MediaRail (右侧媒体栏)
-```
-## 壁纸切换
-
-- 动态/静态壁纸切换按钮在 WallpaperHotZone 中，默认不可见，悬停时淡入
-- 按钮样式由 wallpaper-tab 类控制，`active` 类绑定 IsDynamicWallpaper
-- 切换通过 UseDynamicWallpaper / UseStaticWallpaper 命令
-
-## 页脚
-
-- 轮播和公告共享外层 Border（圆角 + 边框 + 阴影）
-- 中间无分隔条
-- 紧凑模式（IsCompact）时隐藏轮播
-
-## 视频控件
-
-- FfmpegVideoSurface 绑定 BackgroundVideoSource，Stretch=UniformToFill
-- Opacity=0 初始透明，FirstFramePresented 事件后 Opacity=1 淡入
-- 过渡时长 800ms，缓动 0.42, 0, 0.58, 1
-- IsVisible 绑定 ShowDynamicWallpaper
-
-# AllGamesView
-
-## 概述
-
-全部游戏页，使用 ReorderGesture 支持横向拖拽排序游戏卡片。
-
-## 布局
-
-```
-Grid
-├── 顶栏 (返回按钮 + 标题)
-└── ListBox (游戏卡片网格)
-    ├── GameCard (每个游戏的卡片)
-    │   ├── 游戏图标
-    │   ├── 游戏名称
-    │   ├── 状态文字
-    │   └── 快捷操作按钮
-    └── ...
-```
-## 排序
-
-- ReorderGesture 横向拖拽排序
-- 排序结果持久化到 IGameSelectionService
-- 同时影响左侧栏的纵向排序
-
-## 动画
-
-- MotionContent 控件：200ms 入场 / 100ms 退场
-- 根 Border 深色背景始终不透明
-
-# GameRail
-
-## 概述
-
-左侧游戏栏，显示三款游戏（终末地、明日方舟、泡姆泡姆）。
-
-## 布局
-
-```
-Grid (Width=88)
-├── 游戏瓷砖列表 (纵向)
-│   ├── GameTile (终末地)
-│   ├── GameTile (明日方舟)
-│   └── GameTile (泡姆泡姆)
-└── 全部游戏按钮 (底部)
-```
-## 排序
-
-- ReorderGesture 纵向拖拽排序
-- 排序结果持久化到 IGameSelectionService
-- 同时影响全部游戏页的横向排序
-
-# 其他控件
-
-## MediaRail
-
-右侧媒体栏，宽 56px。显示侧栏媒体链接图标。弹层内容宽度按 20 + 列数 * 68 计算。
-
-## HotspotPanel
-
-热点面板，显示活动入口（SingleEnt）。
-
-## DashboardPanel
-
-角色看板面板，底部 100px，IsVisible 绑定 IsDashboardPanelVisible。
-
-## PrimaryActionButton
-
-主按钮，显示下载/启动/更新状态。State、Label、Readout、Ratio、IsIndeterminate、Accent、Menu 由 PrimaryActionViewModel 提供。
-
-## NoticePanel
-
-公告面板，上下部分直角连接，只有外边框圆角。文章列表比上方图片区域略亮，滚到底部后隐藏下方渐暗遮罩。
-
-## BannerCarousel
-
-轮播图，水平滑动切换，自动切换间隔 5 秒。
-
-## ToastHost
-
-消息提示容器，显示短暂的 Toast 通知。
-
-## DialogHost
-
-对话框容器，通过 AppDialog 枚举和 switch 分发不同的对话框视图。
-
-## SidebarFlyout
-
-右侧媒体弹层，Popup 独立顶层窗口。
-
-## 更新与预下载按钮
-
-主页底部操作区由两个相邻但相互独立的按钮组成。主按钮承载安装、更新、校验、修复、启动和渠道切换；预下载按钮只在
-服务端提供 `pre_patch` 时出现。两者各自绑定 `DownloadCardModel` 并维护悬停 Popup，任务结束时通过
-`ProgressCardChanged` 在 Render 优先级关闭陈旧浮窗。
-
-预下载按钮的背景不是固定的全局黄色：`PrimaryActionViewModel` 将当前 `GameTheme` 放入
-`PreDownloadButtonPresentation`，`GameHomeView.axaml` 将其映射为主题伪类，`PreDownloadButtonTheme` 再选取
-`HlAccentEndfield*`、`HlAccentArknights*` 或 `HlAccentPopucom*` 资源。这样正常、悬停和按下状态与主按钮保持同一主题色。
+| 分组 | 控件 | 职责 |
+| :--- | :--- | :--- |
+| `Rendering/` | `FfmpegVideoSurface`、`HighResolutionWaiter`、`BackgroundArt`（含 `ArtworkCache`）、`BackdropBlur` | FFmpeg D3D11VA/软解视频控件、高精度等待器、高分静态壁纸缓存绘制、Skia 镜像边界背景模糊 |
+| `Games/` | `GameRail`（含共享 `ReorderGesture`）、`GameCard`、`GameStateBadge`、`PrimaryActionButton`、`ActionPillButton`、`ActionMenuButton`（含 `FadingMenuFlyout`）、`DownloadProgressCard`、`ProgressVisuals`（`ActionProgressRing`、`HatchedProgressBar`） | 左栏游戏切换与纵向排序、全部游戏卡片与徽章、主按钮与外圈进度环、三横线↔X 菜单按钮、320px 下载进度浮卡与斜纹进度条 |
+| `Home/` | `BannerCarousel`、`NoticePanel`、`MediaRail`、`MediaRailHighlight`、`HotspotPanel`、`SidebarFlyout`、`DashboardVisuals`（`DashboardVector`、`DashboardTaskBar`） | 轮播图、公告板、右侧 `56px` 玻璃媒体栏与共用 `30px` 悬停高亮、双层热点、工具/二维码跨窗口弹层与看板矢量绘制 |
+| `Overlays/` | `HoverPopup`、`HoverTip`、`TooltipBubble`、`ToastHost`、`ToastCard` | 跨层悬停弹层（支持模态层抑制）、全局自定义文本提示气泡与底部 Toast 堆栈 |

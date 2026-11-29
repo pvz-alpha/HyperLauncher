@@ -1,78 +1,119 @@
-# DI 容器
+# 依赖注入容器（AppHost 与 CliHost）
 
-> 核对日期：2026-09-02。服务注册以 `HyperLauncher/Composition/AppHost.cs` 为准；普通构造函数服务优先使用泛型注册。
+项目采用 `Microsoft.Extensions.DependencyInjection 11.0.0`，GUI 与 CLI 各自维护独立的组合根，禁止在业务服务或 ViewModel 中散落隐式服务定位。
 
-## 概述
+- **GUI 组合根**：[HyperLauncher/Composition/AppHost.cs](../../HyperLauncher/Composition/AppHost.cs)
+- **对话框工厂**：[HyperLauncher/Composition/DialogViewModelFactory.cs](../../HyperLauncher/Composition/DialogViewModelFactory.cs)
+- **CLI 组合根**：[HyperLauncher.Cli/Composition/CliHost.cs](../../HyperLauncher.Cli/Composition/CliHost.cs)
 
-项目的 DI 容器由 HyperLauncher/Composition/AppHost.cs 实现，是一个静态类，持有 IServiceProvider。
+---
+
+## 1. GUI 组合根（`AppHost`）生命周期
+
+`AppHost` 是进程唯一的 GUI 静态组合根，在 `App.OnFrameworkInitializationCompleted()` 中构建一次，在应用退出时通过 `AppHost.Shutdown()` 释放 `ServiceProvider`（级联释放 `SettingsService`、`GameProcessLauncher`、`DownloadHost`、`MediaFileCache`、`GuiMcpServer` 等 `IDisposable` 单例）。
 
 ```csharp
-public static class AppHost
+public static IServiceProvider Build(BootstrapContext bootstrap, ISingleInstanceGuard? guard = null)
 {
-    private static IServiceProvider? _services;
-
-    public static IServiceProvider Build(BootstrapContext bootstrap, ISingleInstanceGuard? guard = null)
-    {
-        var services = new ServiceCollection();
-        AddServices(services, bootstrap, guard);  // 服务注册
-        AddViewModels(services);                  // ViewModel 注册
-        _services = services.BuildServiceProvider();
-        return _services;
-    }
+    var services = new ServiceCollection();
+    AddServices(services, bootstrap, guard);
+    AddViewModels(services);
+    _services = services.BuildServiceProvider();
+    return _services;
 }
 ```
-## 注册方式
 
-当前注册分为三种情形：
+- `AppHost.Get<T>()`：仅在组合边界（如 `App`、`MainWindow`、`GuiMcpOperations` 等入口）解析服务。
+- `AppHost.GetForDesign<T>()` / `DesignBuild()`：仅供 XAML 设计器无参构造函数使用。
 
-1. **直接泛型注册**：构造函数依赖都能由容器解析时使用 `AddSingleton<IService, Service>()`，例如账号、注册表、进程
-   启动、选择、完整性和渠道切换服务。
-2. **具体类型加接口转发**：一个实例需要同时作为具体类型和多个接口使用时，先注册具体类型，再用
-   `sp.GetRequiredService<T>()` 转发，避免容器创建两个实例。`GameCatalogService`、`GameActionService` 和
-   `PreDownloadService` 属于此类。
-3. **显式工厂**：只有需要运行时参数、配置导入、共享 HTTP 客户端或初始化副作用时才使用工厂。`SettingsService`、
-   `DownloadHost`、`LiveGameContentResolver` 和 `DownloadCacheService` 使用此方式；不能为了“保险”给普通服务写冗余 lambda。
+---
 
-### 1. 泛型注册（推荐）
+## 2. `AddServices` 的四种注册模式
 
-对于构造参数均可从 DI 解析的服务，使用泛型注册。.NET 11 Preview 的 DI 源生成器会在编译期生成 AOT 安全的构造代码：
+### 模式 A：普通泛型注册（AOT 首选）
+无运行时特殊参数的服务直接注册为 `AddSingleton<TInterface, TImpl>()` 或 `AddSingleton<T>()`，由编译期构造路径保证 AOT 兼容：
 
 ```csharp
 services.AddSingleton<ITelemetry, FileTelemetry>();
-services.AddSingleton<IGameSelectionService, GameSelectionService>();
-services.AddSingleton<ITokenStore, TokenStore>();
+services.AddSingleton<IHardwareInfo, HardwareInfo>();
+services.AddSingleton<LauncherHardwareRulesClient>();
+services.AddSingleton<IMicrocodeService, MicrocodeService>();
+services.AddSingleton<IShortcutService, ShortcutService>();
+services.AddSingleton<IRunAtLoginService, WindowsRunAtLoginService>();
+services.AddSingleton<IGameRegistry, GameRegistry>();
+services.AddSingleton<IGameInjectionService, WindowsGameInjectionService>();
+services.AddSingleton<IPatchApplier, NativeHdiffPatchApplier>();
+services.AddSingleton<IIntegrityService, IntegrityService>();
+services.AddSingleton<IChannelSwitchService, ChannelSwitchService>();
 ```
-包含可选参数（默认值）的构造函数也支持泛型注册，源生成器会使用默认值。
 
-### 2. 显式工厂（lambda）
+### 模式 B：Keyed Services（按发行方/用途区分同类型依赖）
+当同一服务类型需要按区域或 HTTP 策略区分多个实例时，使用 `AddKeyedSingleton`：
 
-当服务需要特殊构造逻辑时使用显式工厂：
+| Key | 服务类型 | 用途 |
+| :--- | :--- | :--- |
+| `LauncherRegion.Global` | `LauncherApiClient` | GRYPHLINE 国际服 API 客户端 |
+| `nameof(AccountService)` | `HttpClient` | 禁用自动重定向（`allowAutoRedirect: false`），用于账号登录与换码 |
+| `LauncherRegion.Global` | `AccountService` | 国际服独立账号服务与独立 `TokenStore` |
+
+`RegionalAccountService` 聚合默认国服 `AccountService` 与 `[FromKeyedServices(LauncherRegion.Global)] AccountService`，按当前发行方切换活动会话并对外暴露为 `IAccountService`。
+
+### 模式 C：具体类型注册 + 接口转发（共享同一实例）
+当 GUI 内部需要具体类型能力，而其他层只需接口时，先注册具体类再转发接口：
 
 ```csharp
-// 传递命名参数/特定值
+services.AddSingleton<DiskResponseCache>();
+services.AddSingleton<IResponseCache>(sp => sp.GetRequiredService<DiskResponseCache>());
+
+services.AddSingleton<RegionalAccountService>();
+services.AddSingleton<IAccountService>(sp => sp.GetRequiredService<RegionalAccountService>());
+
+services.AddSingleton<GameCatalogService>();
+services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
+services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());
+
+services.AddSingleton<GameActionService>();
+services.AddSingleton<IGameActionService>(sp => sp.GetRequiredService<GameActionService>());
+
+services.AddSingleton<PreDownloadService>();
+services.AddSingleton<IPreDownloadService>(sp => sp.GetRequiredService<PreDownloadService>());
+```
+
+### 模式 D：显式工厂（含运行时配置或初始化副作用）
+用于注入 `BootstrapContext` 衍生选项、绑定设置或开启 GUI 专用能力：
+
+```csharp
 services.AddSingleton<ISettingsService>(sp => new SettingsService(
     sp.GetRequiredService<BootstrapContext>(), importOfficialOnFirstRun: true));
 
-// 初始化后调用方法
+services.AddSingleton<IGameProcessLauncher>(sp => new GameProcessLauncher(
+    sp.GetRequiredService<BootstrapContext>(), sp.GetRequiredService<ISettingsService>(),
+    localization: sp.GetRequiredService<ILocalizationService>(), telemetry: sp.GetRequiredService<ITelemetry>(),
+    injection: sp.GetRequiredService<IGameInjectionService>(), writeLauncherMetadata: true));
+
 services.AddSingleton<DownloadHost>(sp =>
 {
-    var host = new DownloadHost();
+    var host = new DownloadHost(new OrchestrationOptions
+    {
+        ScheduleGameDownloads = true,
+        KeepSystemAwakeDuringGameTasks = true,
+        Installer = new InstallerOptions { PatchConcurrency = Math.Min(4, Environment.ProcessorCount) },
+    });
     host.BindSettings(sp.GetRequiredService<ISettingsService>());
     return host;
 });
 ```
-### 3. 转发注册
 
-将同一实例暴露为多个接口（避免泛型注册创建第二个实例）：
+### GUI 专属应用服务与 MCP 服务
+除 `HyperSDK` 业务服务外，`AddServices` 还注册：
+- **业务流与平台服务**：`ContentLinkService`、`CharacterBindingService`、`GameUninstallSurveyService`、`GameUninstallFlow`、`LauncherProtocolGate`、`GameIntegrityFlow`、`GamePrimaryActionFlow`、`GamePurchaseGate`、`EndfieldDriverAdvisory`、`RunningGameGuard`、`LauncherShortcutService`、`IToastService`、`IDialogService`、`INavigationService`。
+- **MCP 工具与宿主**：`GameMcpStateReader`、`GameMcpToolset`、`GuiMcpOperations`、`GuiMcpPresentationTools`、`AccountMcpTools`、`GuiMcpAccountTools`、`GuiMcpCharacterTools`、`SettingsMcpTools`、`GuiMcpSettingsTools`、`GuiMcpServer`。
 
-```csharp
-services.AddSingleton<GameCatalogService>();
-services.AddSingleton<IGameCatalogService>(sp => sp.GetRequiredService<GameCatalogService>());
-services.AddSingleton<IGameStateSink>(sp => sp.GetRequiredService<GameCatalogService>());
-```
-## ViewModel 注册
+---
 
-ViewModel 统一注册在 AddViewModels 方法中，与 AddServices 分开：
+## 3. `AddViewModels` 与 `DialogViewModelFactory`
+
+所有长期存活的页面/壳层 ViewModel 与对话框工厂集中注册在 `AddViewModels`：
 
 ```csharp
 private static void AddViewModels(IServiceCollection services)
@@ -81,22 +122,19 @@ private static void AddViewModels(IServiceCollection services)
     services.AddSingleton<GameHomeViewModel>();
     services.AddSingleton<AllGamesViewModel>();
     services.AddSingleton<GameRailViewModel>();
+    services.AddSingleton<BannerCarouselViewModel>();
     services.AddSingleton<NoticePanelViewModel>();
     services.AddSingleton<PrimaryActionViewModel>();
+    services.AddSingleton<DialogViewModelFactory>();
 }
 ```
-页面级 ViewModel 使用 Singleton 生命周期（保持状态，跨页面切换复用）。对话框 ViewModel 暂未迁移到 DI（含运行时参数）。
 
-## 解析
+短生命周期的对话框 ViewModel 不注册为容器单例，而是由 `DialogViewModelFactory.Create(DialogRequest request, IDialogPlatform platform)` 按请求即时构造（涵盖 `LauncherSettings`、`GameSettings`、`PersonalCenter`、`Login`、`AccountRestricted`、`MessageCenter`、`Activity`、`MicrocodeNotice`），依赖均从 `IServiceProvider` 解析，避免在 ViewModel 内部引入静态 `Resolve<T>()`。
 
-- **构造注入**：MainViewModel 等通过 DI 构造函数注入依赖
-- **静态访问**：AppHost.Get<T>() 提供便捷的静态解析（App.axaml.cs 等处使用）
-- **ViewModel 解析**：视图代码通过 AppHost.Get<XxxViewModel>() 获取已注册的 ViewModel 实例
+---
 
-## AOT 兼容性
+## 4. CLI 组合根（`CliHost`）
 
-.NET 11 Preview 的 Microsoft.Extensions.DependencyInjection 包含源生成器，在 PublishAot=true 时自动为 AddSingleton<T>() 等泛型注册生成无反射的构造代码。项目已验证通过 AOT 发布。
-
-## 设计时支持
-
-AppHost.GetForDesign<T>() 在 AppHost.Build() 尚未运行时自动调用 Build() 提供设计时数据，供 XAML 设计器使用。
+`HyperLauncher.Cli/Composition/CliHost.cs` 构建无 Avalonia、无 GUI 服务的精简 `ServiceProvider`：
+- 注册 `BootstrapContext`、`FileTelemetry`、`SettingsService`、`LocalizationService`、`LauncherApiClient`、`DiskResponseCache`、`AccountService`、`ContentService`、`GameRegistry`、`WindowsGameInjectionService`、`GameProcessLauncher`、`DownloadHost`、`GameCatalogService`、`GameSelectionService`、`LiveGameContentResolver`、`IntegrityService`、`ChannelSwitchService`、`GameActionService`、`PreDownloadService` 及 `CliOperationService`。
+- 命令行结束后随 `using var services = CliHost.Build(...)` 自动释放全部资源。

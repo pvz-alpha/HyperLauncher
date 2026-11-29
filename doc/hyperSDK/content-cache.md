@@ -1,103 +1,41 @@
-# 媒体缓存
+# 内容解析与媒体缓存
 
-> 核对日期：2026-09-02。媒体缓存只服务实际渲染字段，不是游戏下载缓存，也不保存账号或更新签名。
+## 1. `MediaFileCache`（远程图片与视频缓存）
 
-## 概述
+[HyperSDK/Content/MediaFileCache.cs](../../HyperSDK/Content/MediaFileCache.cs) 负责主页静态背景、轮播图、热点素材、侧栏图标与动态壁纸视频的持久化缓存与并发去重。
 
-MediaFileCache 是媒体文件的磁盘缓存层，管理图片和视频的下载、存储、淘汰和生命周期。
+### 存储目录与预算（`MediaFileCacheOptions`）
 
-## 架构
+| 类别 | 路径 | 总预算 | 单文件上限 | 新鲜期 |
+| :--- | :--- | :--- | :--- | :--- |
+| 图片（`MediaKind.Image`） | `<DataDirectory>\Cache\Media\Images` | 256 MiB | 16 MiB | 30 天 |
+| 视频（`MediaKind.Video`） | `<DataDirectory>\Cache\Media\Videos` | 512 MiB | 512 MiB | 30 天 |
 
-```csharp
-public class MediaFileCache : IDisposable
-{
-    private readonly HttpClient _http;
-    private readonly ConcurrentDictionary<CacheKey, Lazy<Task<string?>>> _downloads;
-    private readonly SemaphoreSlim _imageEviction;
-    private readonly SemaphoreSlim _videoEviction;
-    private readonly Lock _commitGate;
-    private readonly Lock _stateGate;
-}
-```
-## 缓存策略
+- 其他默认策略：`RequestTimeout = 2 分钟`（约束响应头与单次读流停滞，不限制完整视频总时长）、`EvictionGracePeriod = 1 分钟`（保护刚交付给界面的文件不被立即淘汰）。
+- **文件命名**：去除 URL Fragment 后计算 SHA-256，保留白名单安全扩展名（图片 `.avif/.bmp/.gif/.jpeg/.jpg/.png/.webp`，视频 `.avi/.m4v/.mkv/.mov/.mp4/.ts/.webm`）。
 
-| 参数 | 图片 | 视频 |
-|------|------|------|
-| 存储路径 | Cache/Media/Images | Cache/Media/Videos |
-| 软预算 | 256 MiB | 512 MiB |
-| 新鲜期 | 30 天 | 30 天 |
-| 文件身份 | URL SHA-256 | URL SHA-256 |
+### 核心 API 与下载流程
+- `TryGetFresh(url, kind)`：同步检查本地是否存在且未过期的缓存文件。
+- `GetAsync(url, kind, ct)`：
+  1. 若磁盘已有文件（即使过期），立即刷新访问时间并返回本地路径；过期文件同时在后台发起刷新下载，实现离线回退。
+  2. 磁盘无文件时，按 `(kind, url)` 在 `_downloads` 中去重共享同一任务并等待完成。
+  3. 响应校验（`ValidateResponse`）核对 `Content-Length`（非零且不超过单文件上限）与 `Content-Type`（`image/*`、`video/*`、`application/mp4` 或通用二进制流），经 `ArrayPool<byte>` 写入临时文件，校验后在 `SemaphoreSlim _commitGate` 下原子提交并触发按最近使用时间淘汰。
+- `GetBytesAsync(url, kind, ct)`：用于清理缓存期间为正在播放的动态壁纸提供内存副本；当 `Content-Length` 已知且合法时直接 `GC.AllocateUninitializedArray<byte>` 避免多余拷贝，未知长度时回退 `MemoryStream`。
+- `Discard(url, kind)`：丢弃损坏或解码失败的缓存文件。
+- `MeasureAsync(ct)` / `ClearAsync(ct)`：统计占用并清理缓存；清理前触发 `Clearing` 事件并递增代次取消正在进行的旧下载，防止旧下载在清空后回写。
+- **生命周期**：构造函数接收 `bool disposeHttpClient = false`（GUI `AppHost` 传 `true`，`HyperSdkClient` 传 `false`），按所有权决定 `Dispose()` 时是否释放 `HttpClient`。
 
-## 下载流程
+---
 
-```csharp
-public async Task<string?> GetAsync(string url, MediaCacheKind kind, CancellationToken ct)
-{
-    // 1. 校验 URL（仅 HTTP/HTTPS 绝对 URL）
-    var canonicalUrl = ValidateAndCanonicalizeUrl(url);
+## 2. `DiskResponseCache` 与 `ArtworkCache` / `RemoteImage`
 
-    // 2. 检查已有缓存
-    if (IsFresh(path)) { Touch(path); return path; }
+- **`DiskResponseCache`**（`HyperSDK/Content/DiskResponseCache.cs`）：存储于 `<DataDirectory>\cache\api`，使用语义键（`ResponseCacheKeys`）缓存接口 JSON，仅受 7 天 TTL 约束，不与 `Cache\Media\` 混用。
+- **`ArtworkCache`**（`HyperLauncher/Controls/Rendering/BackgroundArt.cs`）：GUI 侧解码位图 LRU 缓存（64 MiB 预算），主页静态壁纸以 `OriginalWidth = 0` 按原分辨率解码后由 `BackgroundArt` 绘制缩放，轮播图等按目标宽度解码。
+- **`RemoteImage`**（`HyperLauncher/Presentation/RemoteImage.cs`）：面向图标/封面等小图的轻量解码缓存，使用 `Lock` 与 `(path, decodeWidth)` 元组键，失败不负缓存，避免离线恢复后永久失效。
 
-    // 3. 启动下载（去重：同一 URL 不重复下载）
-    var shared = StartDownload(key, path);
+---
 
-    // 4. 等待下载完成
-    return await shared.WaitAsync(ct);
-}
-```
-下载流程：
-1. SendAsync 发送 HTTP GET 请求
-2. ValidateResponse 检查 Content-Length（空响应、超限拒绝）
-3. 流式写入临时文件（81_920 字节缓冲）
-4. 原子替换：File.Move(temporary, final)
-5. 触发 EvictFiles 按 LRU 淘汰超预算文件
+## 3. UI 侧衔接（`GameHomeViewModel` 与 `FfmpegVideoSurface`）
 
-## 内存下载
-
-GetBytesAsync 直接将媒体下载到内存（不落盘），用于清除缓存后本次会话内循环播放：
-
-```csharp
-public async Task<byte[]?> GetBytesAsync(string url, MediaCacheKind kind, CancellationToken ct)
-{
-    // 与 GetAsync 相同的校验和响应检查
-    // 使用 MemoryStream 替代 FileStream
-    // 返回 byte[] 而非文件路径
-}
-```
-## 并发控制
-
-- **下载去重**：ConcurrentDictionary<CacheKey, Lazy<Task<string?>>> 确保同一 URL 不重复下载
-- **淘汰锁**：SemaphoreSlim 保护图片/视频淘汰操作
-- **提交锁**：Lock 保护文件提交的原子性
-
-## 生命周期
-
-- Clearing 事件：清除缓存前通知（ResetCachedVideoSource 监听到此事件）
-- Dispose：取消所有进行中的下载，释放 HttpClient
-
-## 容量管理
-
-- 启动时无保护收敛（EvictFiles 直接淘汰）
-- 运行期刚交付的路径保留 1 分钟淘汰保护
-- 并发突发可暂时超预算
-
-## 响应缓存
-
-DiskResponseCache 对 API 响应进行缓存，与 MediaFileCache 独立：
-
-- 缓存键：基于请求 URL 和参数
-- 容量管理：基于新鲜期和文件大小
-- 与 MediaFileCache 共享 BootstrapContext 数据目录
-
-## 代次与提交
-
-每个媒体下载使用 URL SHA-256 作为身份，并在同目录生成唯一临时文件。清理或新一轮刷新会推进缓存代次并取消旧任务；
-旧任务即使稍后完成，也不能越过代次检查重新提交。文件提交采用同卷原子替换，空响应、错误内容类型和超过单文件上限的
-响应直接丢弃。
-
-## UI 使用边界
-
-主背景、轮播、热点、公告侧栏和动态视频按需读取缓存。视频首次未命中时先在线播放并后台缓存，只有在 `MediaEnded` 循环
-边界才切换到本地文件或内存源，避免播放中途跳回开头。清理下载缓存不会清理媒体缓存；设置页的全量清理才会同时处理接口、
-媒体和游戏下载暂存。
+- 静态背景加载采用 200ms 远端预算，超时先展示包内回退图，远端图到达后按代次校验再交叉淡化替换。
+- 动态视频优先命中本地缓存，未命中时先在线流播同时后台完整下载，待当前循环触发 `FfmpegVideoSurface.MediaEnded` 时无缝切到本地文件；用户执行「清理缓存」触发 `MediaFileCache.Clearing` 时，`GameHomeViewModel` 通过 `GetBytesAsync` 切到内存源（`VideoMemorySource`），释放磁盘文件锁；若缓存视频解码失败，通过 `TryRecoverFromCachedVideoFailure` 调用 `MediaFileCache.Discard` 并重试。

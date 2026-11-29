@@ -1,149 +1,44 @@
-# 媒体管线
+# 媒体与背景管线
 
-> 核对日期：2026-09-02。媒体管线只负责主页实际使用的图片、视频和侧栏素材；游戏下载与热更新缓存是另一套生命周期。
+本项目的主页与全部游戏页背景由以下组件协同完成：
 
-## 概述
+- **远程文件缓存**：[HyperSDK/Content/MediaFileCache.cs](../../HyperSDK/Content/MediaFileCache.cs)
+- **静态壁纸绘制与位图缓存**：[HyperLauncher/Controls/Rendering/BackgroundArt.cs](../../HyperLauncher/Controls/Rendering/BackgroundArt.cs)（含 `ArtworkCache`）
+- **小图缓存**：[HyperLauncher/Presentation/RemoteImage.cs](../../HyperLauncher/Presentation/RemoteImage.cs)
+- **动态视频播放**：[HyperLauncher/Controls/Rendering/FfmpegVideoSurface.cs](../../HyperLauncher/Controls/Rendering/FfmpegVideoSurface.cs) + [HighResolutionWaiter.cs](../../HyperLauncher/Controls/Rendering/HighResolutionWaiter.cs)
+- **背景模糊**：[HyperLauncher/Controls/Rendering/BackdropBlur.cs](../../HyperLauncher/Controls/Rendering/BackdropBlur.cs)
 
-项目的动态壁纸功能使用 FFmpeg.AutoGen 进行视频解码。视频帧通过 sws_scale 转换为 BGRA 格式，再经 Avalonia Skia 绘制到界面。缓存和源切换有完整的生命周期管理。
+---
 
-## 技术栈
+## 1. FFmpeg 依赖与分发
 
-| 组件 | 用途 |
-|------|------|
-| FFmpeg.AutoGen 9.0.1 | FFmpeg 绑定（静态 DllImport） |
-| avcodec-63 / avformat-63 / avutil-61 / swscale-10 | 原生 FFmpeg 库 |
-| Avalonia.Skia | Skia 渲染 |
-| MediaFileCache | 磁盘缓存 |
-| FfmpegVideoSurface | 自定义控件 |
+- `HyperLauncher` 引用 `FFmpeg.AutoGen 9.0.1.1`，原生 LGPL-3.0 共享库位于 `HyperLauncher/runtimes/win-x64/native/`（含 `avcodec-63.dll`、`avdevice-63.dll`、`avfilter-12.dll`、`avformat-63.dll`、`avutil-61.dll`、`swresample-7.dll`、`swscale-10.dll`），发布时随 `Licenses/FFmpeg-LGPL-3.0.txt`、`Licenses/GPL-3.0.txt` 与 `Licenses/FFmpeg-NOTICE.txt` 一并输出。
 
-## FfmpegVideoSurface
+---
 
-### 架构
+## 2. 静态壁纸管线（`BackgroundArt` + `ArtworkCache`）
 
-```
-FfmpegVideoSurface (Avalonia Control)
-├── 解码线程 (FfmpegVideoSurfaceDecode)
-│   ├── avformat_open_input (打开文件/URL/内存)
-│   ├── av_find_best_stream → avcodec (解码器)
-│   ├── sws_scale (YUV → BGRA)
-│   └── 循环: av_read_frame → avcodec_send_packet → avcodec_receive_frame
-├── 双缓冲 (BGRA 帧)
-│   ├── 缓冲 0 (解码/渲染交替)
-│   └── 缓冲 1
-├── Skia 渲染 (ICustomDrawOperation)
-│   └── SKImage.FromPixels → SKCanvas.DrawImage
-└── 事件
-    ├── MediaOpening / MediaOpened
-    ├── FirstFramePresented
-    ├── MediaEnded
-    └── MediaFailed
-```
-### 解码循环
+1. `GameHomeViewModel` 收到主页内容后，以 `RemoteBackgroundBudget = 200ms` 等待远程静态图：若 200ms 内命中缓存或下载完成，直接展示远程图；超时先展示包内回退图，远程图到达后核对 `_artworkGeneration` 再交叉淡化切换。
+2. `ArtworkCache` 维护 `64 MiB` 解码位图 LRU；主页静态壁纸按 `OriginalWidth = 0`（原图分辨率）解码，交由 `BackgroundArt` 在 Skia 绘制时按 `object-cover` 居中裁剪并应用 `Overscan = 1.027`。
+3. 游戏切换时不清空旧静态图，保留至目标图就绪后执行 `400ms ease-in-out` 双层交叉淡化。
 
-```csharp
-private void DecodeLoop(string source, int generation, CancellationToken ct)
-{
-    EnsureLibraryPath();  // 设置 ffmpeg.RootPath
-    TryOpen(...);         // 打开媒体源
-    TryEnsureBuffers();   // 分配双缓冲
+---
 
-    while (!ct.IsCancellationRequested)
-    {
-        av_read_frame → avcodec_send_packet → avcodec_receive_frame
-        → sws_scale (转 BGRA)
-        → ConvertAndPublishFrame (写入缓冲 + 通知 UI)
-        → PaceFrame (帧率控制)
-    }
-}
-```
-### 循环处理
+## 3. 动态壁纸与缓存清理管线
 
-EOF 时先通知 UI 层（MediaEnded），等待上层决定是否继续循环：
+1. **缓存优先与流播切换**：
+   - `GameHomeViewModel` 先查 `MediaFileCache.TryGetFresh(url, MediaKind.Video)`；命中则直接播本地文件。
+   - 未命中时先将 `Source` 指向在线 URL 立即播放，同时后台调用 `MediaFileCache.GetAsync` 完整下载（按 `(kind, url)` 去重，2 分钟响应头/读停滞超时，512 MiB 总预算与单文件上限，1 分钟刚交付保护期）。
+   - 下载完成后等待 `FfmpegVideoSurface.MediaEnded` 在循环边界无缝切换到本地文件；若本地缓存文件解码失败，`TryRecoverFromCachedVideoFailure` 调用 `MediaFileCache.Discard` 丢弃坏文件并回退重试。
+2. **清理缓存时的无缝衔接**：
+   - 用户点击「清理缓存」时，`MediaFileCache.ClearAsync` 先发出 `Clearing` 事件并递增代次取消在途下载。
+   - `GameHomeViewModel` 监听 `Clearing`，通过 `MediaFileCache.GetBytesAsync` 加载内存字节并赋值给 `BackgroundVideoMemory`（`VideoMemorySource`），绑定到 `FfmpegVideoSurface.MemorySource`；控件检测到 `memory.Url == Source` 时切换为自定义 `AVIOContext` 内存源重开，释放磁盘文件句柄。
+3. **切换游戏与壁纸模式切换**：
+   - 切换游戏时旧视频立即启动 `300ms` 淡出（`CloseDelay = 300ms`），淡出结束后才停止解码；新视频在首帧就绪后 `800ms` 淡入。
+   - 同游戏内切换静态/动态壁纸时，视频与双层热点同步按 `800ms` 淡入或淡出（切静态时 `CloseDelay = 800ms`）。
 
-```csharp
-// 解码线程
-IsEnded = true;
-_loopGate.Reset();
-RaiseOnUi(MediaEnded);
+---
 
-// 等待上层: Play() 或源切换
-while (generation == _mediaGeneration && !_loopGate.Wait(50))
-    ;
+## 4. 实时背景模糊（`BackdropBlur`）
 
-// 如果上层调了 Play() → 继续循环
-// 如果上层切换了源 → 退出循环
-```
-上层（GameHomeViewModel）在 MediaEnded 时检查缓存是否就绪，决定切源还是继续。
-
-### 源切换（远程 → 缓存）
-
-当缓存下载完成，TryUseCachedVideoAtLoopBoundary() 切换源时：
-
-1. 保留上一帧渲染（preserveFrame）
-2. 不触发 MediaOpening（避免 Opacity 归零闪现静态背景）
-3. 旧解码线程通过 CancellationToken + _mediaGeneration 退出
-4. 新解码线程打开缓存文件，复用相同尺寸的缓冲
-5. 首帧就绪后原子切换到新帧
-
-### 内存源
-
-清除缓存后，MediaFileCache.GetBytesAsync 下载远程视频到内存，RegisterMemorySource 注册。后续循环从内存读取，避免 HTTP seek 卡顿：
-
-```csharp
-// 自定义 AVIO 从 byte[] 读取
-var io = avio_alloc_context(buffer, size, 0, opaque, MemoryRead, null, MemorySeek);
-formatContext->pb = io;
-formatContext->flags |= AVFMT_FLAG_CUSTOM_IO;
-avformat_open_input(&formatContext, "", null, null);
-```
-内存源通过 MemorySourceRegistered 事件通知实例自动 Reload()。
-
-## 媒体缓存
-
-### MediaFileCache
-
-- 图片和视频分别缓存到 Cache/Media/Images 和 Cache/Media/Videos
-- URL SHA-256 作为文件身份
-- 新鲜期 30 天，图片/视频软预算 256 MiB / 512 MiB
-- 按显式更新时间维护 LRU 淘汰
-- 下载使用同目录临时文件 + 原子替换
-
-### 缓存策略
-
-- 缓存实际渲染的媒体（主背景、热点、轮播、侧栏），不预下载未使用的字段
-- 视频首次未命中时在线播放 + 后台缓存
-- 缓存完成后在 MediaEnded 循环边界切换，不中途替换
-- 过期媒体回退旧文件 + 后台合并刷新
-
-### 清除缓存后的处理
-
-清除缓存后，MediaFileCache.GetBytesAsync 下载远程视频到内存，注册到 FfmpegVideoSurface.MemorySources。下载完成前有一小段远程播放，完成后自动切到内存源，避免 HTTP seek 循环卡顿。下次启动时重新下载磁盘缓存。
-
-## 帧率控制
-
-PaceFrame 使用 PTS（Presentation Time Stamp）和 Stopwatch 控制帧率：
-
-```csharp
-private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
-{
-    while (!ct.IsCancellationRequested)
-    {
-        var delta = targetSeconds - sw.Elapsed.TotalSeconds;
-        if (delta <= 0) return;
-        if (delta > 0.004) Thread.Sleep(1);
-        else Thread.Yield();
-    }
-}
-```
-## 主题和页面切换
-
-媒体资源不携带主题色。游戏切换时由 `GameHomeViewModel` 先提交目标身份、清除旧游戏的内容列表，再并行读取媒体；
-`GameHomeView` 保留旧背景直到目标帧就绪。按钮和公告等 UI 画刷由 `GameTheme` 独立解析，避免把背景缓存或远程内容
-当成颜色配置来源。
-
-## 线程模型
-
-- **解码线程**：FfmpegVideoSurfaceDecode（后台线程，IsBackground = true）
-- **渲染线程**：Avalonia 渲染线程（通过 ICustomDrawOperation）
-- **UI 线程**：事件通知、MediaEnded → Play() 循环决策
-- **同步**：Lock 类型锁保护双缓冲，ManualResetEventSlim 协调 EOF 循环决策
+- 顶部壁纸切换胶囊（`BlurRadius = 4`）与右侧媒体栏（`BlurRadius = 6`）使用 `BackdropBlur`：在 Skia 绘制阶段直接采样当前帧已绘制的壁纸内容，将取样范围限制在控件矩形并沿边界镜像（`SKShaderTileMode.Mirror`），输出按圆角裁剪；没有可用 Skia 上下文时回退纯半透明暗层。

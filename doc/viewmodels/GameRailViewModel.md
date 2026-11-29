@@ -1,84 +1,40 @@
-# GameRailViewModel
+# GameRailViewModel 与 AllGamesViewModel
 
-> 核对日期：2026-09-02。`GameRailViewModel` 和全部游戏页共享游戏列表与排序规则；服务实例由 DI 提供，不再使用静态 Resolve。
+- **源码位置**：
+  - [HyperLauncher/ViewModels/Games/GameRailViewModel.cs](../../HyperLauncher/ViewModels/Games/GameRailViewModel.cs)（含共享基类 `GameListViewModel` 与 `GameTileViewModel`）
+  - [HyperLauncher/ViewModels/Games/AllGamesViewModel.cs](../../HyperLauncher/ViewModels/Games/AllGamesViewModel.cs)
+- **对应视图**：`Controls/Games/GameRail.axaml`、`Views/Pages/AllGamesView.axaml`
 
-## 概述
+---
 
-GameRailViewModel 是左侧游戏栏的 ViewModel，管理三款游戏的列表展示、选中状态、进度/徽章和拖拽排序。它同时是 AllGamesViewModel 的基类（通过 GameListViewModel）。
+## 1. 共享基类 `GameListViewModel` 与 `GameRailViewModel`
 
-## 继承链
+- **构造依赖（9 项）**：`IGameCatalogService`、`IGameRegistry`、`IGameSelectionService`、`ISettingsService`、`ILocalizationService`、`INavigationService`、`GameActionService`（具体类型）、`IPreDownloadService`、`GamePrimaryActionFlow`。
+- **核心成员**：
+  - `Games`（`ObservableCollection<GameTileViewModel>`）、`Strings`（`GameCatalogStrings`）。
+  - 命令：`OpenGame`（`ReactiveCommand<GameTileViewModel, RxVoid>`）、`PersistOrder`（`ReactiveCommand<RxVoid, RxVoid>`），以及排序操作 `Move(int, int)` / `IndexOf(GameTileViewModel)`。
+- **`GameRailViewModel`** 补充：
+  - `ToggleAllGames`（`ReactiveCommand<RxVoid, RxVoid>`）：在 `GameHome` 与 `AllGames` 之间切换（打开全部游戏页时仅高亮全部游戏入口，返回主页恢复当前游戏高亮）。
+  - `UseMotion`：跟踪 `LauncherSettings.ReduceMotion` 变化控制左栏微动效。
 
-```
-ViewModelBase
-├── GameListViewModel (GameRailViewModel 的基类，AllGamesViewModel 也继承它)
-│   ├── GameRailViewModel (左侧游戏栏)
-│   └── AllGamesViewModel (全部游戏页)
-```
-GameListViewModel 提供共享的排序逻辑；ViewModel 依赖通过组合根注入。
+---
 
-## 构造函数依赖
+## 2. `GameTileViewModel`
 
-| 参数 | 类型 | 用途 |
-|------|------|------|
-| catalog | IGameCatalogService | 游戏目录（三款游戏列表） |
-| egistry | IGameRegistry | 已安装游戏状态 |
-| selection | IGameSelectionService | 当前选中游戏和顺序 |
-| settings | ISettingsService | 启动器设置 |
-| localization | ILocalizationService | 多语言 |
-| 
-avigation | INavigationService | 导航（切到全部游戏页） |
-| Actions | IGameActionService | 游戏操作（快捷操作） |
+封装单款游戏在左栏与全部游戏卡片中的展示与交互状态：
+- **标识与视觉**：`AppCode`、`DisplayName`、`Monogram`、`Theme`（`GameTheme?`）、`Accent`（`IBrush`）、`Icon`（`IImage?`）、`Cover`（`IImage?`，优先远端 `RemoteCover`，失败回退包内对应语言封面）、`HasIcon`、`HasCover`、`IsPreviewed`。
+- **状态与徽章**：
+  - `Badge`（`GameBadgeKind` 枚举：`NotInstalled`、`Booked`、`Queued`、`Downloading`、`Paused`、`Error`、`Update`、`Installed`）、`BadgeIcon`（`Geometry?`）、`HasBadgeLabel`、`ActionLabel`、`SizeText`、`ProgressText`。
+  - 左栏状态叠加：`HasTransferState`、`ShowRailStatusIcon`、`IsRailQueued`、`ShowRailProgress`、`ShowRailDownloadArrow`、`ShowBookingMark`（依据 `BookedDownloadableMark`）、`RailTooltip`。
 
-## 属性
+---
 
-### 读/写属性（field 关键字半自动属性）
+## 3. `AllGamesViewModel`
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| Games | IReadOnlyList<GameTileViewModel> | 游戏瓷砖列表 |
-| HasGames | bool | 是否有游戏（field 半自动属性） |
-
-### 派生属性（OAPH）
-
-| 属性 | 类型 | 来源流 | 说明 |
-|------|------|--------|------|
-| IsAllGamesOpen | bool | 是否打开全部游戏页 |
-avigation.Current | 是否在全部游戏页 |
-
-### 命令
-
-| 命令 | 类型 | 说明 |
-|------|------|------|
-| SelectGame | ReactiveCommand<GameTileViewModel, RxVoid> | 选中游戏 |
-| QuickAction | ReactiveCommand<GameTileViewModel, RxVoid> | 快捷操作（启动/下载） |
-| NavigateToAllGames | ReactiveCommand<RxVoid, RxVoid> | 导航到全部游戏页 |
-
-## GameTileViewModel
-
-游戏栏中的单个游戏瓷砖：
-
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| Game | Game | 游戏对象 |
-| IsSelected | bool | 是否选中（field 半自动属性） |
-| CanQuickAction | bool | 是否可快捷操作（field 半自动属性） |
-| HasProgress | bool | 是否显示进度（field 半自动属性） |
-| Progress | double | 进度百分比（field 半自动属性） |
-| Badge | string? | 徽章图标（field 半自动属性） |
-| BadgeIcon | string? | 徽章图标键（field 半自动属性） |
-| BadgeFill | IBrush? | 徽章填充色（field 半自动属性） |
-| BadgeStroke | IBrush? | 徽章描边色（field 半自动属性） |
-| BadgeStrokeThickness | double | 徽章描边粗细（field 半自动属性） |
-| BadgeLabel | string? | 徽章标签文字 |
-
-## 游戏排序
-
-ReorderGesture（在 GameRail.axaml.cs 中）支持左侧栏的纵向拖拽排序。排序结果持久化到 IGameSelectionService，同时影响全部游戏页的横向排序。
-
-## AllGamesViewModel
-
-AllGamesViewModel 继承 GameListViewModel，是全部游戏页的 ViewModel。构造函数依赖与 GameRailViewModel 相同，额外支持：
-
-- 游戏卡片网格布局
-- 横向拖拽排序（共享 ReorderGesture）
-- ColumnCount（根据窗口宽度适应的列数）
+- **构造依赖（11 项）**：在 `GameListViewModel` 9 项基础上额外注入 `IContentService` 与 `MediaFileCache`，实现 `IDisposable`。
+- **网格与背景预览**：
+  - `Rows`（`ObservableCollection<GameGridRowViewModel>`）、`CardWidth`（范围 `208–256px`，由 `SetViewportWidth(double)` 动态计算）、`ColumnCount`、`GoBack`、`Background`（`IImage?`）、`IsBackdropVisible`、`IsMotionReduced`。
+  - 通过 `StateSignal<GameTileViewModel?> _preview` 与 `Preview(GameTileViewModel)` 统一驱动目录背景与卡片主题色预览边框；进入时预览当前游戏，悬停切换预览并在移开后保留最后一张，实际选择仍由点击触发。
+- **批量素材与悬停预取**：
+  - 进入全部游戏页时调用 `RefreshInstalledGamesAsync`，并通过 `LoadGameImagesAsync`（先 `CacheOnly` 后 `Refresh`）批量读取 `get_game_image_rsp.bg` 与 `cover` 按 `appcode` 绑定。
+  - `PreloadAsync(GameTileViewModel)` 在卡片悬停 `200ms` 后匿名预取该游戏主页 6 项内容并预热背景、首张轮播与静态热点（不切换主页，也不发起看板或问卷请求）。

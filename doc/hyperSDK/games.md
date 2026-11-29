@@ -1,101 +1,65 @@
-# 游戏系统
+# 游戏探测、启动、渠道与进程管理
 
-> 核对日期：2026-09-05。实际模型是 `InstalledGame`，业务唯一键为官方 `appcode`；同 appcode 的多个安装保存在
-> `InstalledGame.Installations`，安装路径和版本来自注册表探测、加密 `config.ini` 或 HyperLauncher
-> 状态文件；下文的旧接口片段只表达职责，不应直接复制到生产代码。
+## 1. 已知游戏定义（`KnownGames`）
 
-## 概述
+[HyperSDK/Games/KnownGames.cs](../../HyperSDK/Games/KnownGames.cs) 以官方 `appcode` 作为跨渠道稳定标识，声明三款支持游戏及能力开关：
 
-游戏系统管理三款游戏（终末地、明日方舟、泡姆泡姆）的安装探测、注册、启动和选择。
+| 游戏 | 国服 `AppCode` | 国际服 `GlobalAppCode` | `ProductName` | 默认 / 官方目录名 | 专属能力 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 明日方舟 | `GzD1CpaWgmSq1wew` | — | `Arknights` | `Arknights` / `Arknights Game` | — |
+| 明日方舟：终末地 | `6LL0KJuqHBVz33WK` | `YDUTE5gscDZ229CW` | `Endfield` | `Arknights Endfield` / `Endfield Game` | `SupportsRenderMode`、`SupportsDeepProfiler`、`SupportsGamesExeLaunch` |
+| 泡姆泡姆 | `Vp2jukCCSUGztqli` | — | `POPUCOM` | `POPUCOM` / `POPUCOM Game` | — |
 
-## GameRegistry
+`KnownGames.PublisherAppCode(appCode, LauncherRegion)` 按发行方映射对应 `appcode`；所有远端 CDN 地址均由运行时接口下发，不写死在 `KnownGames` 中。
 
-```csharp
-public interface IGameRegistry
-{
-    IObservable<IReadOnlyList<InstalledGame>> Installed { get; }
-    IReadOnlyList<InstalledGame> Current { get; }
-    InstalledGame? Find(string appCode);
-    IReadOnlyList<InstalledGame> FindAll(string appCode);
-    Task<bool> SelectInstallationAsync(string appCode, string channelId,
-        CancellationToken cancellationToken = default);
-    Task RefreshAsync(CancellationToken cancellationToken = default);
-    Task RegisterAsync(InstalledGame game, CancellationToken cancellationToken = default);
-    Task UnregisterAsync(string appCode, CancellationToken cancellationToken = default);
-}
-```
-**实现：**
-- 从官方启动器安装目录探测已安装游戏
-- 支持多游戏并发探测
-- 游戏目录按只读证据源处理，不主动写入
-- `GameProbe` 读取加密的 `config.ini`、`launcher_tmp/HyperLauncher/install.state`、可执行文件和 Unity `_Data` 目录；尺寸扫描在后台执行，
-  不阻塞首帧。
+---
 
-## KnownGames
+## 2. 安装探测与注册表聚合（`GameProbe` & `GameRegistry`）
 
-KnownGames.cs 统一定义游戏能力和配置：
+- **`GameProbe`**（[HyperSDK/Games/GameProbe.cs](../../HyperSDK/Games/GameProbe.cs)）：
+  - 解析安装目录中的加密 `config.ini`（`GameConfigIni`）、Unity `<ProductName>_Data/app.info` 与可执行文件路径，识别渠道、子渠道与版本。
+  - `FindInstallForRelinkAsync` 支持在用户手选目录或其子目录中定位有效安装以便重关联。
+- **`GameRegistry`**（[HyperSDK/Games/GameRegistry.cs](../../HyperSDK/Games/GameRegistry.cs)）：
+  - 汇总 `GameSettings.InstallPath`、`GameRegistryOptions.AdditionalRoots`、`InstallLocations.ParentRoot` 以及 `OfficialInstallLocator.FindLauncherRoots`（同时读取 `HKCU\Software\Hypergryph\Launcher`、`HKCU\Software\GRYPHLINK\Launcher` 及 Uninstall 注册表项）。
+  - 按 `appcode` 将同一游戏多个渠道目录聚合为一个 `InstalledGame`（内含 `Installations` 列表与活动实例），后台调用 `DirectorySize.MeasureAsync`（基于 `FileSystemEnumerable<long>` 并跳过重解析点）异步统计磁盘占用。
 
-- 三款游戏的 AppCode、默认安装目录、官方 CDN
-- **渲染模式能力**：SupportsRenderMode 仅终末地为真
-- 设置页、主按钮菜单和 GameLaunchProfile 都使用这份能力定义
+---
 
-身份字段约定：业务层统一使用 `AppCode`；服务端返回的渠道实例 UUID 映射到 `Game.ChannelUuid`；安装目录加密
-`config.ini` 中的 `GameConfigIni.Uuid` 是按 `appcode + channel + region` 派生的真实渠道 UUID，不参与游戏条目聚合。
+## 3. 命令行构造与进程启动（`GameProcessLauncher`）
 
-## GameProcessLauncher
+[HyperSDK/Games/GameProcessLauncher.cs](../../HyperSDK/Games/GameProcessLauncher.cs) 实现 `IGameProcessLauncher`（暴露 `Running`、`Exited`、`IsRunning`、`LaunchAsync`、`ReattachAsync`、`ScanInstalledProcessesAsync`、`CloseTrackedGameAsync`）：
 
-```csharp
-public interface IGameProcessLauncher
-{
-    Task<GameLaunchResult> LaunchAsync(InstalledGame game, GameSettings settings,
-        CancellationToken cancellationToken = default);
-}
-```
-**启动命令行构造：**
-- AppCode（游戏标识）
-- 渠道（官服/哔哩哔哩服）
-- 渲染模式（仅终末地）
-- 自定义启动参数（LaunchArguments，三款游戏通用）
-- 桌面快捷方式携带相同参数
+### 启动参数顺序（`GameCommandLineBuilder` & `GameLaunchProfile`）
+按官方模板顺序拼接（不把 `AppCode` 作为命令行参数）：
+1. 语言：`-launcher_lang={0}`
+2. 渲染模式（仅终末地支持）：`DirectX11` 时附加 `-force-d3d11`（`Vulkan` 默认不附加开关）
+3. 异常排查模式（仅终末地支持）：开启时附加 `-BeyondGameDeepProfiler`，成功启动累计 10 次后自动关闭（`DeepProfilerLaunchCount`）
+4. 用户自定义参数：`GameSettings.LaunchArguments`（按字符数上限 `MaxUserArgumentLength = 500` 截断）
+5. 可选追踪参数：`-tracking_code="{0}"`
+6. 子渠道：`-launcher_sub_channel={0}`
 
-## GameSelectionService
+### 启动前后行为
+- **安全门禁与磁盘预检**：拒绝启动外部启动器二进制（`Launcher.exe`、`Games.exe`、`Updater.exe`、`Patch.exe`、`Uninstall.exe`）；终末地启动前检查目标卷至少 512 MiB 可用空间（不足时返回 `IsBlockedByLowDiskSpace = true`）。
+- **权限与启动方式**：默认使用普通 `CreateProcess`（继承启动器当前用户权限），独立宿主遇到 `ERROR_ELEVATION_REQUIRED (740)` 时自动回退 `runas`。
+- **终末地 `Games.exe` 父进程启动（`GamesExeParentLauncher`）**：当 `GameSettings.UseGamesExeLaunch` 为真且游戏支持 `SupportsGamesExeLaunch` 时，按 SHA-256 校验将游戏目录的 `PlatformProcess.exe` 原子复制为启动器运行目录下的 `Games.exe`，以 `CREATE_SUSPENDED | CREATE_NO_WINDOW` 启动并通过 `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` 启动游戏；创建完成后将 `Games.exe` 纳入 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 作业对象并移交 `TrackedProcess`，游戏或启动器退出时自动终止 `Games.exe` 且不影响运行中的游戏。
+- **元数据写入**：GUI 宿主开启 `writeLauncherMetadata: true`，启动终末地成功后将渠道对应的启动器 `appCode` 编码写入 `U8Data/config/Launcher.meta`（`EndfieldLauncherMetadata`）。
+- **进程追踪与跨重启重连**：通过 `RunningGameStore` 持久化 PID、启动时间与映像路径；启动器重启后经 `ReattachAsync` 核对启动时间与映像路径恢复追踪，周期性 `ScanInstalledProcessesAsync` 使用 512 字符栈缓冲 + `ArrayPool<char>` 回退的 `QueryFullProcessImageName` 发现外部启动的游戏。
 
-```csharp
-public interface IGameSelectionService
-{
-    IObservable<Game?> Current { get; }
-    Game? CurrentGame { get; }
-    Task SelectAsync(string appCode, CancellationToken cancellationToken = default);
-    Task ReorderAsync(IReadOnlyList<string> appCodesInOrder, CancellationToken cancellationToken = default);
-}
-```
-**实现：**
-- 当前选中游戏持久化到 ISettingsService
-- 游戏顺序可通过拖拽排序（ReorderGesture）
-- Current 流驱动 GameHomeViewModel 的内容加载
-- 游戏切换时不清空背景，执行交叉淡化过渡
+---
 
-## 渠道切换
+## 4. Windows x64 DLL 注入（`WindowsGameInjectionService`）
 
-三款游戏均已接入渠道切换（官服 ↔ 哔哩哔哩服），游戏条目按 appcode 聚合：
+[HyperSDK/Games/WindowsGameInjectionService.cs](../../HyperSDK/Games/WindowsGameInjectionService.cs) 实现 `IGameInjectionService`：
+- 仅当 `GameSettings.Injection.Enabled == true` 且 `DllPaths` 非空时触发；前置校验全部绝对 `.dll` 路径（拒绝相对路径、不存在文件与 NTFS ADS），并在失败时如实汇报 `InjectedCount = 0`。
+- 通过 `IsWow64Process` 拒绝 32 位目标进程，等待 loader 就绪后以本地 RVA + 目标进程 `kernelbase.dll` 基址（`Module32FirstW`/`Module32NextW`）解析导出地址。
+- 支持两种策略：
+  - **`RemoteThread`**：分配远程路径页并以 `CreateRemoteThread` 调用 `LoadLibraryW`；超时或等待失败时保留远程页避免 UAF，`GetExitCodeThread` 为 0 时回查远程模块完整路径处理 4 GiB 边界截断。
+  - **`ThreadContext`**：使用 `Iced` 生成 `cld` + `sub rsp, 0x20` + `LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)` + `GetLastError` + `pause` 自旋桩；单页对齐数据块、代码页 `PAGE_READWRITE -> PAGE_EXECUTE_READ` + `FlushInstructionCache`；在统一 `finally` 中先暂停并恢复原始 `CONTEXT_FULL_AMD64`，确认脱钩后再释放远程内存与恢复挂起计数。
+- 注入失败或调用取消时，`GameProcessLauncher` 立即终止刚创建的游戏进程（及挂起的 `Games.exe`）且不登记为运行中。
 
-- 先读取加密 config.ini 识别当前渠道
-- 目标只使用代码内置的官方服（1/1）和哔哩哔哩服（2/2）
-- 设置页显示差异文件清单
-- 切换执行：比较 API 清单的 Size/Md5 → 下载差异文件 → 校验 → 事务替换
-- 主按钮显示进度和阶段文字
-- 切换进行时禁止启动游戏
+---
 
-注册表会为同一 appcode 保留多个绝对安装路径及其 `channel/sub_channel`。设置页选择已安装渠道时只更新活动安装路径，
-不会执行文件差异替换；目标渠道没有独立安装时，才调用 `ChannelSwitchService` 原地修改当前目录。
+## 5. 多渠道与渠道转换（`ChannelSwitchService`）
 
-渠道切换不会修改注册表。它只读取安装目录 `config.ini` 识别 `channel/sub_channel`，用代码内置的 `1/1` 与 `2/2`
-请求上下文，比较目标清单的 `Size/Md5` 并通过安装事务替换差异。成功后才写入新的游戏配置；目标清单获取失败时不生成
-删除计划。
-
-## 更新与版本身份
-
-普通游戏更新请求必须带当前安装版本，官方服务可能直接返回跨多个版本的专用 patch，例如 `75.0.0 -> 76.0.0`；
-不能假设必须逐版本升级。`LiveGameContentResolver` 使用 native `batch_proxy` 响应，避免把直连接口返回的另一套分卷
-计划与正式元数据混用。正式普通 `patch.url`、预下载缓存分卷和 `cd_key` 都以同一次响应为身份边界；只有完整匹配的
-预下载缓存才使用 `cd_key` 解密，未命中时不下载或解密 `patch.patches[]`。
+- `GameChannel`（[HyperSDK/Orchestration/ChannelSwitchModels.cs](../../HyperSDK/Orchestration/ChannelSwitchModels.cs)）定义已知渠道：`Official`（`1/1`，国服）、`Bilibili`（`2/2`，国服）与 `Gryphline`（`6/6`，国际服，启动器 `appCode = "TiaytKBUIEdoEwRT"`）。
+- 目标渠道已存在本地安装目录时，设置页仅通过 `IGameRegistry.SelectInstallationAsync` 切换活动实例；目标渠道未安装时，由 `ChannelSwitchService` 拉取源/目标正式清单计算差异，规划后经 `GameInstaller.UpdateAsync` 原子替换差异文件并移除源渠道独有文件。

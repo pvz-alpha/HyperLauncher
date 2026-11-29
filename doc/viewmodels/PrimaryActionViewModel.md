@@ -1,90 +1,33 @@
 # PrimaryActionViewModel
 
-> 核对日期：2026-09-02。实际类型和属性以 `HyperLauncher/ViewModels/PrimaryActionViewModel.cs` 为准；本页不再把主题枚举
-> 误写成画刷类型。
+- **源码位置**：[HyperLauncher/ViewModels/Home/PrimaryActionViewModel.cs](../../HyperLauncher/ViewModels/Home/PrimaryActionViewModel.cs)
+- **对应控件**：`Controls/Games/PrimaryActionButton.axaml`（含 `ActionPillButton`、`ActionMenuButton`、`ActionProgressRing`）与 `Controls/Games/DownloadProgressCard.axaml`
 
-## 概述
+---
 
-PrimaryActionViewModel 是游戏主页右下角主按钮的 ViewModel，管理下载/安装/启动/更新/校验等操作的状态和 UI 展示。
+## 1. 构造依赖（11 项）
 
-## 构造函数依赖
+`IGameActionService`、`IPreDownloadService`、`IGameSelectionService`、`ILocalizationService`、`IDialogService`、`IToastService`、`IDownloadCacheService`、`LauncherShortcutService`、`IChannelSwitchService`、`GameIntegrityFlow`、`GamePrimaryActionFlow`。
 
-| 参数 | 类型 | 用途 |
-|------|------|------|
-| Action | IGameActionService | 游戏操作（下载、更新、校验） |
-| selection | IGameSelectionService | 当前选中游戏 |
-| localization | ILocalizationService | 多语言字符串 |
-| settings | ISettingsService | 启动器设置 |
-| egistry | IGameRegistry | 游戏注册信息 |
-| cache | IDownloadCacheService | 下载缓存清理 |
-| shortcuts | IShortcutService | 桌面快捷方式 |
-| dialogs | IDialogService | 打开对话框 |
-| toasts | IToastService | 消息提示 |
+---
 
-## 属性
+## 2. 核心属性、命令与事件
 
-### 读/写属性（field 关键字半自动属性）
+- **主按钮投影**：
+  - `State`（`MainButtonState`）、`Label`、`HoverLabel`、`Tooltip`、`SubLine`（仅承载业务状态提示，不拼装游戏版本号）、`Ratio`（驱动外圈 `ActionProgressRing`）、`Accent`、`IsMenuVisible`、`Menu`、`MenuLabel`。
+  - 早期 `Readout` 与 `IsIndeterminate` 属性已移除，下载详情统一由独立 `HoverPopup` 中的 `DownloadProgressCard` 展示。
+- **进度卡与预下载按钮**：
+  - `MainDownloadCard`（`DownloadCardModel`）：展示百分比、已处理量、实时速度、剩余时间及斜纹进度条（暂停/排队/异常时隐藏陈旧速率）。
+  - `PreDownloadButton`（`PreDownloadButtonPresentation`）：主游戏处于进度态时自动隐藏；携带游戏主题布尔值（`IsEndfield`/`IsArknights`/`IsPopucom`，在 XAML 中映射为普通样式类）、阶段状态布尔值（`ShowArrow`/`IsDownloading`/`ShowPause`/`ShowAlert`/`ShowSolidRing`/`ShowChecking`/`ShowQueue`/`ShowRetryOnHover`/`IsComplete`）及异常持久提示 `PersistentTip`。
+  - `ProgressCardChanged` 事件：通知 `GameHomeView` 同步更新悬停进度卡。
+- **命令（均为 `ReactiveCommand<RxVoid, RxVoid>`）**：
+  - `Primary`、`Pause`、`Resume`、`Cancel`（渠道切换取消）、`ClearDownloadCache`、`OpenGameSettings`、`CheckGameComplete`、`AddDesktopShortcut`、`PreDownload`。
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| Tooltip | string? | 主按钮提示文字 |
-| SubLine | string? | 主按钮副文字（如速度、剩余时间） |
-| Readout | string? | 主按钮读数（如百分比） |
-| Ratio | double | 进度比率（0.0-1.0） |
-| IsIndeterminate | bool | 是否不确定进度（旋转动画） |
+---
 
-### 计算属性
+## 3. 响应式订阅与菜单构成
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| State | ActionState | 按钮状态（Idle/Downloading/Installing/Ready/Updating/Verifying） |
-| Label | string | 按钮文字（下载/暂停/启动/更新） |
-| Accent | GameTheme | 主按钮主题枚举；ControlTheme 根据伪类选择画刷 |
-| Menu | IReadOnlyList<ActionMenuEntry> | 按钮菜单项（清理缓存、创建快捷方式等） |
-| IsMenuVisible | bool | 菜单是否可见 |
-| MenuTooltip | string? | 菜单按钮提示 |
-
-## WhenActivated 订阅
-
-```csharp
-this.WhenActivated(disposables =>
-{
-    // 1. 监听游戏操作状态变化
-    action.State
-        .ObserveOn(AvaloniaScheduler.Instance)
-        .Subscribe(OnStateChanged);
-
-    // 2. 监听游戏选择变化
-    selection.Current
-        .ObserveOn(AvaloniaScheduler.Instance)
-        .Subscribe(OnGameChanged);
-
-    // 3. 监听设置变化（语言等）
-    ...
-});
-```
-## 状态机
-
-```
-Idle → Downloading → Installing → Ready → (Launch)
-                ↓
-              Paused
-Ready → Updating → Installing → Ready
-Ready → Verifying → Ready
-```
-## 菜单项
-
-主按钮的上下文菜单包含：
-
-- 清理下载缓存（IDownloadCacheService）
-- 创建桌面快捷方式（IShortcutService）
-- 游戏设置（IDialogService → GameSettingsViewModel）
-- 自定义启动参数
-
-## 预下载快照
-
-预下载不是主按钮的一个特殊文案，而是独立的 `PreDownloadButtonPresentation`。快照包含状态、可见性、提示、可访问名称、
-下载卡以及当前 `GameTheme`。主页将主题映射为 `endfield`、`arknights`、`popucom` 普通类，圆形按钮的 ControlTheme 直接
-选择对应的正常/悬停/按下动态画刷，因此切换游戏后不会继续显示终末地默认黄色。
-
-预下载浮窗和主按钮浮窗各自使用悬停标志；`ProgressCardChanged` 在 UI Render 调度阶段刷新 Popup，任务结束时清除活动卡片。
+- `WhenActivated` 使用 `StateSignal<MainButtonState>` 与 `StateSignal<PreDownloadState>`，订阅 `_action.Presentation`、`_action.Progress`、`_preDownload.Presentation`、`_preDownload.Progress`、`_channels.Progress`、`_selection.Current` 与 `_localization.LanguageChanged`，并将 `ChannelSwitchStage` 映射为对应主按钮状态。
+- **主按钮右侧菜单**：
+  - 常规模式（`BuildMenu`）：固定展示 4 项 — **游戏设置**（`OpenGameSettings`）、**创建桌面快捷方式**（`AddDesktopShortcut`）、**游戏完整性校验**（`CheckGameComplete`，仅 `StartGame` 且未预下载时启用）、**清理下载缓存**（`ClearDownloadCache`，由 `ActionPolicy.CanClearCache` 门控）。
+  - 渠道切换进行中（`BuildChannelMenu`）：切换为 **暂停/继续** 与 **取消**。

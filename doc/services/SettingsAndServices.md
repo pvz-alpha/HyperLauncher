@@ -1,168 +1,57 @@
-# SettingsService
+# 设置持久化、本地化与宿主平台服务
 
-> 核对日期：2026-09-02。设置服务是应用内唯一的设置写入者；接口定义位于 `HyperSDK/Abstractions/ISettingsService.cs`。
+## 1. 设置服务（`SettingsService`）
 
-## 概述
+[HyperSDK/Storage/SettingsService.cs](../../HyperSDK/Storage/SettingsService.cs) 实现 `ISettingsService` 与 `IDisposable`：
 
-ISettingsService 管理启动器和游戏设置，数据持久化到 JSON 文件（%LOCALAPPDATA%\HyperLauncher\），通过 IObservable 提供响应式设置变更通知。
+- **存储路径**：`<DataDirectory>\settings.json`（默认 `%LOCALAPPDATA%\HyperLauncher\settings.json`），结构由 `SettingsDocument`（`schema_version = 1`、`launcher`、`games`）经 `StorageJsonContext` 源生成序列化（snake_case，带缩进）。
+- **单写入者与防抖落盘**：`UpdateLauncherAsync(mutate)` 与 `UpdateGameAsync(appCode, mutate)` 在 `Lock _gate` 下原子更新内存快照并立即推送 `LauncherChanged`（`StateSignal<LauncherSettings>`）与 `GameChanged`（新订阅时自动回放当前所有游戏设置）；磁盘写入经 500ms 防抖（最大延迟 2 秒）和 `DurableFile` 原子替换提交；损坏文件会被隔离到备份路径而不直接覆写。
+- **首次运行官方导入**：当 `importOfficialOnFirstRun: true` 且本地尚无 `settings.json` 时，通过 `OfficialConfigReader` 导入官方启动器的基础偏好。
 
-## 接口
+### `LauncherSettings` 与 `GameSettings` 字段概览（[HyperSDK/Abstractions/Settings.cs](../../HyperSDK/Abstractions/Settings.cs)）
 
-```csharp
-public interface ISettingsService
-{
-    LauncherSettings Launcher { get; }
-    IObservable<LauncherSettings> LauncherChanged { get; }
-    Task UpdateLauncherAsync(Func<LauncherSettings, LauncherSettings> update, CancellationToken cancellationToken = default);
-    Task FlushAsync(CancellationToken cancellationToken = default);
-    GameSettings GetGame(string appCode);
-    IObservable<GameSettings> GameChanged { get; }
-    Task UpdateGameAsync(string appCode, Func<GameSettings, GameSettings> update, CancellationToken cancellationToken = default);
-    Task LoadAsync(CancellationToken cancellationToken = default);
-}
-```
-实际接口还提供 `FlushAsync`、`GetGame`、`GameChanged` 和 `LoadAsync`。`GetGame` 是同步快照读取，游戏设置按官方
-`appcode` 保存。渠道实例的 `channel/sub_channel` 和所选安装路径属于安装选择状态，不会生成额外游戏条目。
+- **`LauncherSettings`**：
+  - 基础与展示：`Language`（默认 `"zh-CN"`）、`Publisher`（默认 `LauncherRegion.China`）、`InstallRoot`（可空）、`CreateDesktopShortcutOnInstall`（默认 `true`）、`LastGameAppCode`、`GameOrder`、`ImmersionMode`、`DynamicWallpaper`（默认 `true`）、`ReduceMotion`、`Window`（`WindowPlacement?`）。
+  - 下载与系统：`MaxParallelDownloads`（默认 `8`）、`DownloadSpeedLimit`（`long`，单位**字节/秒**，0 为不限速）、`LastDownloadSpeedLimit`、`CloseToTrayPreference`（`bool?`，`CloseToTray` 为 `[JsonIgnore]` 投影，首次关闭可弹窗询问）、`RunAtLogin`、`MicrocodeNoticeAcknowledged`（`microcode_notice_ack`）。
+  - 账号/协议与扩展：`GameRoleBindings`（`GameRoleBinding` 列表）、`AcceptedProtocolVersions`（按 `LauncherRegion` 映射）、`AuditMode`、`DevMode`、`McpEnabled`、`McpPort`（默认 `7999`）、`McpToken`。
+- **`GameSettings`**：
+  - `AppCode`、`InstallPath`、`InstalledVersion`、`AutoUpdate`、`RenderMode`（默认 `RenderMode.Vulkan`）、`NvidiaDriverWarningSnoozedUntil`、`GpuDriverWarningSnoozedUntil`、`LaunchArguments`、`IsBooked`、`ServerId`、`AutoPreDownload`、`DeepProfiler`、`DeepProfilerLaunchCount`、`SurveyLastUpdate`、`UseGamesExeLaunch`（仅终末地，以 `Games.exe` 父进程启动）及 `Injection`（`GameInjectionSettings`：`Enabled`、`Method` = `RemoteThread`/`ThreadContext`、`DllPaths`，`init` 访问器用 C# 15 `field` 自动归一化 `null`）。
 
-## 实现
+---
 
-```csharp
-public class SettingsService : ISettingsService
-{
-    private readonly BootstrapContext _bootstrap;
-    private readonly bool _importOfficialOnFirstRun;
-    private readonly StateSignal<LauncherSettings> _launcher;
-}
-```
-- StateSignal<LauncherSettings> 是 ISettingsService 内部使用的 BehaviorSubject 等价物（ReactiveUI.Primitives），保存当前设置值
-- LauncherChanged 暴露为 IObservable<LauncherSettings>，供 ViewModel 订阅
-- UpdateLauncherAsync 使用 Func<LauncherSettings, LauncherSettings> 进行不可变更新（with 表达式）
+## 2. 本地化服务（`LocalizationService`）
 
-## 启动器设置 (LauncherSettings)
+[HyperSDK/Localization/LocalizationService.cs](../../HyperSDK/Localization/LocalizationService.cs) 从 `HyperSDK/Resources/i18n/*.json`（嵌入为 `HyperSDK.i18n.<tag>.json`）加载 **14 种语言**：
 
-```csharp
-public record LauncherSettings
-{
-    public bool DynamicWallpaper { get; init; }
-    public bool ReduceMotion { get; init; }
-    public bool ImmersionMode { get; init; }
-    public bool RunAtLogin { get; init; }
-    public bool CloseToTray { get; init; }
-    public int MaxParallelDownloads { get; init; }
-    public int DownloadSpeedLimit { get; init; }
-    public string Language { get; init; }
-    public string InstallRoot { get; init; }
-    public IReadOnlyList<string> GameOrder { get; init; }
-}
-```
-当前启动器设置还包括 `LastGameAppCode`、窗口位置、`MicrocodeNoticeAcknowledged`、`DownloadSpeedLimit`（字节/秒）和
-`ReduceMotion`。默认游戏下载根目录由 `InstallLocations.DefaultParentRoot` 决定，设置为空时不应在不同服务中各自构造
-备用路径。
+`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ko-KR`、`ru-RU`、`es-MX`、`pt-BR`、`de-DE`、`fr-FR`、`th-TH`、`vi-VN`、`id-ID`、`it-IT`（缺词回退 `en-US`）。
 
-## 游戏设置 (GameSettings)
+- `LanguageChanged` 由 `StateSignal<string>` 驱动（订阅即得当前语言）；支持 `this[key]`、`Get(key)`、`Format(key, args)` 与 `QtPlaceholders`（`%1`–`%9` 占位符）。
+- 对话框与页面 ViewModel 直接订阅 `LanguageChanged` 刷新绑定，不依赖 `System.Reactive`。
 
-```csharp
-public record GameSettings
-{
-    public string AppCode { get; init; }
-    public string? InstallPath { get; init; }
-    public string? InstalledVersion { get; init; }
-    public RenderMode RenderMode { get; init; }
-    public string? LaunchArguments { get; init; }
-    public string? ServerId { get; init; }
-    public bool AutoPreDownload { get; init; }
-}
-```
-- LaunchArguments 对三款游戏都有效
-- AutoUpdate 暂无生产消费者，仅用于设置兼容
+---
 
-渠道切换实际写入游戏目录的加密 `config.ini`，不是 `settings.json` 中的 `ServerId`。当同一 appcode 下存在多个渠道安装时，
-`ServerId` 记录用户选择的活动安装，硬盘上的实际渠道仍以活动路径的 `config.ini` 为准。
+## 3. 托盘、单实例与桌面平台服务
 
-## 持久化
+- **`TrayLifecycleService`**（`HyperLauncher/Services/Shell/TrayLifecycleService.cs`）：
+  - 拦截主窗口 `Closing` 事件（`WindowCloseReason.WindowClosing`）：首次关闭（`CloseToTrayPreference is null`）弹确认窗询问最小化到托盘还是退出；存在活跃下载/校验/安装时退出前二次确认；托盘隐显经 `MainWindow.HideToTray()` / `ShowAndActivate()` 执行渐隐渐显。
+  - 监听 `ISingleInstanceGuard.ActivationRequested`，收到第二实例参数（含 `--game=...` 或 `hyperlauncher://open?ta=...`）时切换目标游戏并唤醒主窗口。
+- **`IShortcutService` / `ShortcutService` & `LauncherShortcutService`**：
+  - `IShortcutService` 提供 `CreateDesktopShortcutAsync(name, targetPath, arguments, iconPath, ct)` 与 `DesktopShortcutExists(name)`（通过源生成 COM `ShellLinkCom.cs` 写入 `.lnk`）。
+  - GUI 的 `LauncherShortcutService` 提取对应游戏图标，创建指向 `HyperLauncher.exe --game={ProductName} --reason=4` 的快捷方式。
+- **`WindowsRunAtLoginService`**（`HyperSDK/Platform/WindowsRunAtLoginService.cs`）：读写当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，无需管理员权限，并在写入失败时回滚状态。
+- **`MicrocodeService` & `HardwareInfo`**：通过 `HardwareProbe`、`CpuId` 与 `LauncherHardwareRulesClient` 检测 Intel 第 13/14 代处理器及 `0x12B` 微代码阈值。
+- **`FileTelemetry`**（`HyperSDK/Platform/FileTelemetry.cs`）：异步队列写入 `<DataDirectory>\logs\launcher.log`，单文件 2 MiB 滚动保留 4 份历史日志。
+- **`SystemResumeMonitor`**（`HyperLauncher/Services/Shell/SystemResumeMonitor.cs`）：监听系统唤醒（`WM_POWERBROADCAST`）、会话切换（`WM_WTSSESSION_CHANGE`）与网络状态变化，触发主页内容刷新。
 
-- 启动器设置和全部游戏设置：同一个 `settings.json` 文档中的 `launcher` 与 `games` 节点
-- 首次运行时从官方启动器导入（importOfficialOnFirstRun: true）
-- 使用 System.Text.Json 源生成 JsonSerializerContext
+---
 
-## 响应式通知
+## 4. GUI 专属流程与门禁服务（`HyperLauncher/Services/`）
 
-StateSignal<T> 在 UpdateLauncherAsync 中更新时自动通知所有 LauncherChanged 订阅者。GameHomeViewModel、MainViewModel 等通过 _settings.LauncherChanged.Subscribe(...) 接收变更。
-
-更新采用不可变 `with` 变换：先在内存中发布新快照，再由 500ms 防抖、最长 2s 的定时器批量写盘。写盘先生成同目录临时
-文件并原子替换；序列化或 I/O 失败会重新标记 dirty，避免内存状态与磁盘状态无提示地分叉。损坏的 settings 文件会被隔离，
-随后使用默认值或官方首次导入值恢复。
-
-# LocalizationService
-
-## 概述
-
-ILocalizationService 提供多语言支持，支持中文简体、中文繁体、英文，并通过 `LanguageChanged` 发出新的语言标签。
-
-## 接口
-
-```csharp
-public interface ILocalizationService
-{
-    string this[string key] { get; }
-    string Language { get; }
-    IReadOnlyList<LocaleInfo> Available { get; }
-    IObservable<string> LanguageChanged { get; }
-    string Get(string key);
-    string Format(string key, params object?[] args);
-    Task SetLanguageAsync(string language, CancellationToken cancellationToken = default);
-}
-```
-## 实现
-
-- 语言资源存储在 Resources/ 目录
-- LanguageChanged 是带语言标签的 Signal，在语言切换时触发
-- 所有 ViewModel 通过 LanguageChanged.Subscribe(...) 或 LanguageChanged.Select(_ => ...).ToProperty(...) 响应语言变化
-
-# TrayLifecycleService
-
-## 概述
-
-实现关闭到托盘、托盘菜单、双击恢复和第二实例唤醒。
-
-## 功能
-
-- 拦截窗口关闭事件（ShutdownRequested），ShowInTaskbar = false 隐藏到托盘
-- 托盘右键菜单：显示、退出
-- 双击托盘图标恢复窗口（ShowInTaskbar = true + Activate()）
-- 第二实例启动时通过 SingleInstanceGuard 激活已有窗口
-- 不阻止系统关机或显式退出
-
-# 其他服务
-
-## INavigationService
-
-页面导航：CurrentPage（AppPage）、NavigateTo(AppPage)。
-
-## IDialogService
-
-对话框管理：Show(AppDialog) 打开指定对话框。
-
-## IToastService
-
-消息提示：Show(string message)。
-
-## IShortcutService
-
-桌面快捷方式：Create(Game, GameLaunchProfile) / Delete(Game)。
-
-## IRunAtLoginService
-
-开机启动：SetEnabled(bool)，使用 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 注册表。
-
-## IHardwareInfo
-
-硬件信息采集：GetAsync(CancellationToken) 返回 HardwareSnapshot。
-
-## IMicrocodeService
-
-CPU 微码更新提醒。
-
-## ITelemetry
-
-遥测：FileTelemetry 实现，将事件记录到本地文件。
+| 服务 | 职责 |
+| :--- | :--- |
+| `RegionalAccountService`、`CharacterBindingService`、`CharacterLookup` | 国服/国际服双账号路由与国际服多服务器角色绑定 |
+| `ContentLinkService`、`SafeLink` | 白名单 HTTPS 链接校验与登录态换码外跳 |
+| `NavigationService`、`DialogService`、`ToastService` | `GameHome`/`AllGames`/`NotAvailable` 导航、`closed record DialogRequest` 与确认弹窗、底部 Toast |
+| `GamePrimaryActionFlow`、`GameIntegrityFlow`、`GameUninstallFlow`、`GameUninstallSurveyService` | 围绕 `GameActionService` 组织安装/更新确认、完整性校验、卸载与卸载问卷流程 |
+| `GamePurchaseGate`、`EndfieldDriverAdvisory`、`RunningGameGuard`、`LauncherProtocolGate` | 买断资格校验、终末地驱动提醒、关闭运行中游戏引导与地区协议版本核对 |
+| `GuiMcpServer`（`Integrations/Mcp/`） | 按 `LauncherSettings` 启停本机 Streamable HTTP MCP 服务，桥接共享 `HyperSDK.Mcp` 与 GUI 扩展工具 |

@@ -1,196 +1,48 @@
-# FfmpegVideoSurface
+# FFmpeg 动态壁纸控件（`FfmpegVideoSurface`）
 
-> 核对日期：2026-09-02。该控件只在 Windows x64 运行时使用 FFmpeg 原生库，媒体源和缓存失败都必须可回退。
+- **源码位置**：
+  - [HyperLauncher/Controls/Rendering/FfmpegVideoSurface.cs](../../HyperLauncher/Controls/Rendering/FfmpegVideoSurface.cs)
+  - [HyperLauncher/Controls/Rendering/HighResolutionWaiter.cs](../../HyperLauncher/Controls/Rendering/HighResolutionWaiter.cs)
+- **依赖**：`FFmpeg.AutoGen 9.0.1.1` + `HyperLauncher/runtimes/win-x64/native/`（LGPL-3.0 共享库）。
 
-## 概述
+---
 
-FfmpegVideoSurface 是自定义 Avalonia 控件，使用 FFmpeg.AutoGen 进行视频解码，将 BGRA 帧通过 Skia 绘制到界面。支持文件、HTTP URL 和内存源三种输入。
+## 1. 控件接口与属性
 
-## 继承链
+| 成员 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `Source` | `StyledProperty<string?>` | 视频本地路径或 HTTP(S) URL；为空时进入延迟关闭流程 |
+| `MemorySource` | `StyledProperty<VideoMemorySource?>` | 内存视频源 `record VideoMemorySource(string Url, byte[] Bytes)`；当 `Url == Source` 时使用自定义 `AVIOContext` 从内存解码（用于缓存清理期间继续播放） |
+| `Stretch` | `StyledProperty<Stretch>` | 视频填充方式，参与动态输出像素尺寸计算 |
+| `CloseDelay` | `TimeSpan`（默认 `300ms`） | 停止播放并撤帧前的延迟，可在 `MediaClosing` 回调中动态调整（例如同游戏切静态壁纸时设为 `800ms` 与淡出同步） |
+| `MediaOpened` / `MediaEnded` / `MediaFailed` / `MediaClosing` | 事件 | 生命周期回调；`MediaClosing` 允许宿主在撤帧前触发淡出动画并调整 `CloseDelay` |
 
-```
-Control (Avalonia)
-└── FfmpegVideoSurface : IDisposable
-```
-## 公开 API
+已移除早期版本的静态 `MemorySources` 字典与 `RegisterMemorySource` API，内存源完全通过 `MemorySource` 依赖属性绑定传递。
 
-### 属性
+---
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| Source | string? | 视频源（文件路径、HTTP URL 或内存源键） |
-| Stretch | Stretch | 缩放模式（UniformToFill 用于背景） |
-| IsEnded | bool | 是否已播放到结尾 |
+## 2. 解码与硬件加速管线
 
-### 事件
+1. **按需加载 FFmpeg 原生库**：静态 `LibraryPathGate`（`Lock`）确保进程内仅初始化一次 `ffmpeg.RootPath`。
+2. **自定义内存 AVIO 与网络 IO 中断**：
+   - 匹配 `MemorySource` 时创建自定义 `AVIOContext`（`MemoryReadCallback` / `MemorySeekCallback`）；释放时遵循 FFmpeg 约定先 `av_freep(&context->buffer)` 再 `avio_context_free`。
+   - `ConfigureFormatInterrupt` 安装 `AVIOInterruptCB`（`FormatInterruptCallback`），在取消或代次变更时立即中断阻塞中的网络读取。
+3. **D3D11VA 硬解与进程级软解回退**：
+   - `OpenCodec` / `TryAttachHardwareDevice` 枚举解码器硬件配置，匹配 `AV_HWDEVICE_TYPE_D3D11VA`（`AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX`）并通过 `av_hwdevice_ctx_create` 创建硬件上下文（单线程解码）。
+   - 硬件帧（`_frame->hw_frames_ctx != null`）经 `av_hwframe_transfer_data(_transferFrame, _frame, 0)` 回读为系统内存帧（通常为 NV12）。
+   - 若设备创建、解码器打开（`RetryCodecInSoftware`）或表面回读（`ReopenInSoftware`）失败，置位进程级 `_hardwareDecodeBroken = 1`，自动回退至软件解码（线程数 `Math.Clamp(Environment.ProcessorCount / 2, 1, 4)`）。
+4. **按显示像素缩小与色彩转换**：
+   - 监听 `BoundsProperty`、`StretchProperty` 与 `TopLevel.ScalingChanged`，将目标像素尺寸打包存入 `_targetPixelSize`；`ResolveOutputSize` 计算偶数对齐的缩小尺寸（只缩小不放大，带 16px 迟滞避免抖动）。
+   - `EnsureScaler` 与 `ConvertAndPublishFrame` 使用 `sws_getCachedContext(..., SWS_BICUBIC)` + `sws_scale_frame(_swsContext, _rgbFrame, source)` 输出到 `_rgbFrame`（由 `av_frame_get_buffer(_rgbFrame, 32)` 分配），避免 .NET 11 下数组指针封送开销。
 
-| 事件 | 说明 |
-|------|------|
-| MediaOpening | 媒体即将打开 |
-| MediaOpened | 媒体已打开 |
-| FirstFramePresented | 首帧已渲染 |
-| MediaEnded | 播放到结尾（循环前触发） |
-| MediaFailed | 解码失败 |
+---
 
-### 方法
+## 3. 帧节拍、双缓冲与 Skia 渲染
 
-| 方法 | 说明 |
-|------|------|
-| Play() | 继续循环播放 |
-| Reload() | 强制重新加载当前源（源切换时使用） |
-| Dispose() | 释放资源 |
-
-## 内部架构
-
-### 静态成员
-
-```csharp
-// 内存源注册表
-private static readonly Dictionary<string, byte[]> MemorySources;
-private static readonly Lock MemorySourcesGate;
-
-// 静态事件：内存源注册后通知实例 Reload
-public static event EventHandler? MemorySourceRegistered;
-
-// FFmpeg 库路径设置
-private static readonly Lock LibraryPathGate;
-private static int _libraryPathReady;
-```
-### 实例字段
-
-```csharp
-// FFmpeg 解码状态（仅解码线程访问）
-private AVFormatContext* _formatContext;
-private AVCodecContext* _codecContext;
-private SwsContext* _swsContext;
-private AVFrame* _frame, _rgbFrame;
-private AVPacket* _packet;
-private byte* _rgbBuffer;
-private AVIOContext* _ioContext;       // 内存源 AVIO
-private MemoryReadState? _memoryState; // 内存源状态
-
-// 渲染缓冲（双缓冲）
-private readonly Lock[] _bufferGates;
-private readonly FrameBuffer[] _buffers;
-private int _currentBuffer;
-
-// 解码线程
-private Thread? _decodeThread;
-private CancellationTokenSource? _decodeCancellation;
-private readonly ManualResetEventSlim _loopGate;  // 循环协调
-```
-### 双缓冲
-
-两个 BGRA 帧缓冲，解码线程和渲染线程交替使用：
-
-```
-解码线程: 写入缓冲 1 → 设置 _currentBuffer = 1 → 通知 UI
-渲染线程: 读取 _currentBuffer → Skia 绘制
-解码线程: 写入缓冲 0 → 设置 _currentBuffer = 0 → 通知 UI
-```
-- Lock 保护每个缓冲，Monitor.TryEnter 非阻塞获取
-- 解码线程跳过 _currentBuffer，写入另一个缓冲
-- 渲染线程读取 _currentBuffer，持有锁
-
-## 解码循环
-
-```csharp
-private void DecodeLoop(string source, int generation, CancellationToken ct)
-{
-    EnsureLibraryPath();           // 设置 ffmpeg.RootPath
-    TryOpen(source, ...);          // 打开媒体源
-    TryEnsureBuffers(width, height, stride);  // 分配双缓冲
-
-    var stopwatch = Stopwatch.StartNew();
-    while (!ct.IsCancellationRequested && generation == _mediaGeneration)
-    {
-        var readResult = av_read_frame(_formatContext, _packet);
-        if (readResult == AVERROR_EOF)
-        {
-            IsEnded = true;
-            _loopGate.Reset();
-            RaiseOnUi(MediaEnded);
-
-            // 等待上层决定（Play 或切换源）
-            while (generation == _mediaGeneration && !ct.IsCancellationRequested
-                   && !_loopGate.Wait(50)) { }
-
-            if (generation != _mediaGeneration || ct.IsCancellationRequested) break;
-            if (!SeekToStart()) break;
-
-            stopwatch.Restart();
-            continue;
-        }
-
-        // 发送包到解码器
-        avcodec_send_packet(_codecContext, _packet);
-        while (avcodec_receive_frame(_codecContext, _frame) >= 0)
-        {
-            PaceFrame(stopwatch, FramePtsSeconds(_frame->pts), ct);
-            ConvertAndPublishFrame(width, height, stride, generation);
-        }
-        av_packet_unref(_packet);
-    }
-}
-```
-## 内存源
-
-通过 RegisterMemorySource(url, byte[]) 注册，后续打开该 URL 时从内存读取：
-
-```csharp
-private static int MemoryRead(void* opaque, byte* buffer, int size)
-{
-    var state = (MemoryReadState)GCHandle.FromIntPtr((nint)opaque).Target!;
-    var count = Math.Min(size, state.Data.Length - state.Position);
-    Marshal.Copy(state.Data, state.Position, (nint)buffer, count);
-    state.Position += count;
-    return count > 0 ? count : AVERROR_EOF;
-}
-
-private static long MemorySeek(void* opaque, long offset, int whence)
-{
-    var state = (MemoryReadState)GCHandle.FromIntPtr((nint)opaque).Target!;
-    // SEEK_SET / SEEK_CUR / SEEK_END / AVSEEK_SIZE
-    ...
-}
-```
-使用 avio_alloc_context + AVFMT_FLAG_CUSTOM_IO 创建自定义 I/O 上下文。
-
-## 源切换
-
-切换源时（远程 → 缓存）：
-
-1. StopPlayback(preserveFrame: true) 保留上一帧渲染
-2. 不触发 MediaOpening（避免 Opacity 归零）
-3. 旧解码线程退出
-4. 新解码线程打开新源，复用相同尺寸缓冲
-5. 首帧就绪后原子切换
-
-## 帧率控制
-
-```csharp
-private void PaceFrame(Stopwatch sw, double targetSeconds, CancellationToken ct)
-{
-    while (!ct.IsCancellationRequested)
-    {
-        var delta = targetSeconds - sw.Elapsed.TotalSeconds;
-        if (delta <= 0) return;
-        if (delta > 0.004) Thread.Sleep(1);
-        else Thread.Yield();
-    }
-}
-```
-## 线程安全
-
-- **解码线程**：FfmpegVideoSurfaceDecode（后台，IsBackground = true）
-- **渲染线程**：Avalonia 渲染线程（ICustomDrawOperation）
-- **UI 线程**：事件通知、MediaEnded → Play() 循环决策
-- Lock 保护双缓冲
-- ManualResetEventSlim 协调 EOF 循环决策
-- Volatile.Read / Interlocked 保护共享状态
-
-## 与主页 Popup 的边界
-
-视频控件不处理下载、主题或弹窗。主页在游戏选择变化时先淡出旧视频，收到新源首帧后淡入；下载进度浮窗由
-`GameHomeView` 单独管理，不叠加在解码线程回调中。这样视频帧刷新不会触发按钮模板重建，也不会让 Popup 生命周期依赖
-FFmpeg 的事件顺序。
+- **高精度帧节拍（`HighResolutionWaiter`）**：`PaceFrame` 使用 CsWin32 `CreateWaitableTimerEx(..., CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)` 以单次最长 `50ms`、截止阈值 `0.5ms` 精确等待下一帧 PTS，不再使用 `Thread.Sleep(1)`/`Thread.Yield()` 空转；仅在计时器创建失败时回退 `Thread.Sleep`。
+- **循环与 EOF 处理**：单个视频循环播放；到达 EOF 时发出 `MediaEnded` 并等待最多 `2000ms` 供宿主决定是否切换本地文件，随后在原文件上重播。
+- **并发与后台切换**：
+  - 双缓冲槽使用 `object[] _bufferGates`（`Monitor.TryEnter` / `lock`），播放替换由 `Lock _playbackGate` 串行化。
+  - `QueuePlayback` / `ReplacePlayback` 将旧解码线程的 `Thread.Join()` 与原生清理移交后台工作线程，确保 UI 线程切换游戏零阻塞。
+  - `Source` 清空或不可见时调用 `RequestPlaybackStop()`：先触发 `MediaClosing`，再经 `DispatcherTimer.RunOnce(..., CloseDelay)` 延迟真正停止解码与释放帧。
+- **Skia 自绘与透明度**：`DrawFrame` 经 `ISkiaSharpApiLease` 读取 `lease.CurrentOpacity` 并应用到 `SKPaint` 的 Alpha 通道（否则 Avalonia `Opacity` 动画对自绘无效），以 `SKAlphaType.Opaque` 与线性采样绘制。
