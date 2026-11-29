@@ -158,7 +158,7 @@ dotnet publish HyperLauncher.Cli\HyperLauncher.Cli.csproj -c Release -r win-x64 
 pwsh -File .\packaging\Build-Installer.ps1
 ```
 
-安装包默认输出到 `artifacts\installer\HyperLauncher-<版本>-win-x64-setup.exe`，采用当前用户权限安装（默认目录 `%LOCALAPPDATA%\Programs\HyperLauncher`），卸载时不会删除用户设置与已下载的游戏资源（可选清理）。
+安装包默认输出到 `artifacts\installer\HyperLauncher-<版本>-win-x64-setup.exe`，需要管理员权限安装（默认目录 `C:\Program Files\HyperLauncher`），卸载时不会删除用户设置与已下载的游戏资源（可选清理）。
 
 ---
 

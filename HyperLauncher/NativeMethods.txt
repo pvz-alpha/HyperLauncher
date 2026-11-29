@@ -16,3 +16,9 @@ WTS_SESSION_UNLOCK
 NOTIFY_FOR_THIS_SESSION
 WTSRegisterSessionNotification
 WTSUnRegisterSessionNotification
+GetCurrentProcess
+OpenProcessToken
+GetTokenInformation
+TOKEN_ACCESS_MASK
+TOKEN_INFORMATION_CLASS
+TOKEN_ELEVATION

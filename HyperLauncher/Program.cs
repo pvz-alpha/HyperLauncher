@@ -22,7 +22,8 @@ internal sealed class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        Activation = LauncherArguments.Parse(args);
+        var cleanArgs = ProcessElevation.StripAttemptMarker(args, out var elevationAttempted);
+        Activation = LauncherArguments.Parse(cleanArgs);
         if (Activation.Setup != SetupAction.None)
         {
             try { return RunSetupActionAsync(Activation.Setup).GetAwaiter().GetResult() ? 0 : 1; }
@@ -30,6 +31,15 @@ internal sealed class Program
             {
                 return 1;
             }
+        }
+
+        if (!ProcessElevation.IsElevated())
+        {
+            // 非管理员身份启动时通过 UAC 重新拉起管理员进程并立即退出当前进程；
+            // 已尝试提权仍未获得管理员令牌时不再重试，避免无限弹窗。
+            if (!elevationAttempted)
+                _ = ProcessElevation.TryRelaunchElevated(cleanArgs);
+            return 0;
         }
 
         var guard = new SingleInstanceGuard(Bootstrap);
