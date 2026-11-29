@@ -12,7 +12,7 @@
 
 ## 1. FFmpeg 依赖与分发
 
-- `HyperLauncher` 引用 `FFmpeg.AutoGen 9.0.1.1`，原生 LGPL-3.0 共享库位于 `HyperLauncher/runtimes/win-x64/native/`（含 `avcodec-63.dll`、`avdevice-63.dll`、`avfilter-12.dll`、`avformat-63.dll`、`avutil-61.dll`、`swresample-7.dll`、`swscale-10.dll`），发布时随 `Licenses/FFmpeg-LGPL-3.0.txt`、`Licenses/GPL-3.0.txt` 与 `Licenses/FFmpeg-NOTICE.txt` 一并输出。
+- `HyperLauncher` 引用 `FFmpeg.AutoGen 9.0.1.1`，原生 LGPL-3.0 最小裁剪共享库位于 `HyperLauncher/runtimes/win-x64/native/`（仅包含 `avcodec-63.dll`、`avformat-63.dll`、`avutil-61.dll`、`swscale-10.dll`，由 [packaging/Build-FFmpeg.sh](../../packaging/Build-FFmpeg.sh) 基于官方 `n9.0.3` 源码交叉编译），发布时随 `Licenses/FFmpeg-LGPL-3.0.txt`、`Licenses/GPL-3.0.txt` 与 `Licenses/FFmpeg-NOTICE.txt` 一并输出。
 
 ---
 

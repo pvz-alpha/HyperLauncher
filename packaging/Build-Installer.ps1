@@ -1,9 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$')]
     [string] $Version,
 
-    [string] $IsccPath
+    [string] $IsccPath,
+
+    [switch] $IncludePortableZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,8 +62,42 @@ try {
     & $compiler "/DPublishDir=$($stage.FullName)" "/DReleaseVersion=$Version" (Join-Path $PSScriptRoot 'HyperLauncher.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败，退出码 $LASTEXITCODE。" }
 
+    $artifacts = [System.Collections.Generic.List[string]]::new()
     $installer = Join-Path $output.FullName "HyperLauncher-$Version-win-x64-setup.exe"
-    Get-FileHash -LiteralPath $installer -Algorithm SHA256 | Format-List Path, Hash
+    $artifacts.Add($installer)
+
+    if ($IncludePortableZip) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $portableZip = Join-Path $output.FullName "HyperLauncher-$Version-win-x64.zip"
+        if (Test-Path -LiteralPath $portableZip) {
+            Remove-Item -LiteralPath $portableZip -Force
+        }
+
+        $stagePrefix = $stage.FullName.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        $zip = [System.IO.Compression.ZipFile]::Open($portableZip, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            Get-ChildItem -LiteralPath $stage.FullName -Recurse -File |
+                Where-Object { $_.Extension -ne '.pdb' } |
+                ForEach-Object {
+                    $entryName = $_.FullName.Substring($stagePrefix.Length).Replace('\', '/')
+                    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                        $zip,
+                        $_.FullName,
+                        $entryName,
+                        [System.IO.Compression.CompressionLevel]::Optimal
+                    )
+                }
+        }
+        finally {
+            $zip.Dispose()
+        }
+
+        $artifacts.Add($portableZip)
+    }
+
+    foreach ($artifact in $artifacts) {
+        Get-FileHash -LiteralPath $artifact -Algorithm SHA256 | Format-List Path, Hash
+    }
 }
 finally {
     $cleanup = Get-Item -LiteralPath $stage.FullName

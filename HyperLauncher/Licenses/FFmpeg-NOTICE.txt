@@ -1,18 +1,22 @@
 FFmpeg (dynamic libraries)
 
-This product uses and distributes unmodified FFmpeg native dynamic link libraries
-(avcodec-63.dll, avdevice-63.dll, avfilter-12.dll, avformat-63.dll, avutil-61.dll,
-swresample-7.dll, swscale-10.dll) for video decoding.
+This product uses and distributes unmodified FFmpeg source compiled as minimal
+native dynamic link libraries (avcodec-63.dll, avformat-63.dll, avutil-61.dll,
+swscale-10.dll) for video decoding and pixel format conversion.
 
 Upstream project:
   https://ffmpeg.org
   Copyright (c) 2000-2026 the FFmpeg developers
 
-Binary build source:
-  BtbN/FFmpeg-Builds (LGPL shared build, win-x64, --enable-version3 --enable-shared)
-  Build date: 2026-08-17 13:05 UTC
-  FFmpeg commit: d5e1920c45f0cdc418a39754e33dedd9483063a6
-  Repository: https://github.com/BtbN/FFmpeg-Builds
+Build source & configuration:
+  FFmpeg release tag: n9.0.3
+  FFmpeg commit:      76c070aa057b590b75343e848f8b98b03c496572
+  Build type:         Minimal LGPL-3.0 shared build for win-x64
+                      (--enable-version3 --enable-shared --disable-everything,
+                       enabling w32threads, d3d11va, schannel,
+                       mov/matroska demuxers, h264/hevc/vp8/vp9/av1 decoders &
+                       parsers, d3d11va hwaccels, file/http/https/tcp/tls)
+  Build script:       packaging/Build-FFmpeg.sh in the HyperLauncher repository
 
 License:
   GNU Lesser General Public License version 3 or later (LGPL-3.0-or-later).
@@ -23,12 +27,16 @@ License:
 
 Dynamic linking & replacement:
   The FFmpeg libraries are provided as separate dynamic link libraries (DLLs)
-  and are dynamically loaded at runtime. They are not modified by HyperLauncher
-  and may be replaced with compatible versions by the recipient.
+  and are dynamically loaded at runtime. The FFmpeg source code is not modified
+  by HyperLauncher, and the DLLs may be replaced with ABI-compatible builds by
+  the recipient.
 
 Corresponding source:
-  The exact FFmpeg source tree for commit d5e1920c45f0cdc418a39754e33dedd9483063a6
-  is available from https://git.ffmpeg.org/ffmpeg.git and
-  https://github.com/FFmpeg/FFmpeg/tree/d5e1920c45f0cdc418a39754e33dedd9483063a6,
-  and the build scripts/dependency recipes are available from
-  https://github.com/BtbN/FFmpeg-Builds.
+  The exact unmodified FFmpeg source tree for release tag n9.0.3
+  (commit 76c070aa057b590b75343e848f8b98b03c496572) is available at:
+    - https://github.com/FFmpeg/FFmpeg/tree/n9.0.3
+    - https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n9.0.3.tar.gz
+      (SHA-256: c29fc47a22563cefcb860cdd38c9defbf839d6ea81604229dda95415caca996f)
+    - https://git.ffmpeg.org/ffmpeg.git
+  The reproducible configure flags and build script used to produce these DLLs
+  are published in packaging/Build-FFmpeg.sh in the HyperLauncher repository.
