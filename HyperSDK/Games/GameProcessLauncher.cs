@@ -78,6 +78,10 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
 
     public GameLaunchProfile Profile => _profile;
 
+    internal string? GamesExeDirectoryOverride { get; set; }
+
+    internal bool DetachGamesExeChildConsole { get; set; }
+
     public bool TryGetProcessId(string appCode, out int processId)
     {
         foreach (var tracked in _tracked.Values)
@@ -157,7 +161,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         var workingDirectory = Path.GetDirectoryName(executable) ?? game.InstallPath;
 
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await Start(game.AppCode, executable, workingDirectory, commandLine, settings.Injection, cancellationToken)
+        var useGamesExe = settings.UseGamesExeLaunch && known?.SupportsGamesExeLaunch == true;
+        var result = await Start(game.AppCode, executable, workingDirectory, game.InstallPath, commandLine, settings.Injection, useGamesExe, cancellationToken)
             .ConfigureAwait(false);
         if (result.Started && _writeLauncherMetadata && known?.ProductName == "Endfield")
         {
@@ -331,144 +336,202 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         string appCode,
         string executable,
         string workingDirectory,
+        string? installPath,
         GameCommandLine commandLine,
         GameInjectionSettings injectionSettings,
+        bool useGamesExe,
         CancellationToken cancellationToken)
     {
         Process? process;
+        IDisposable? parentHost = null;
         // app.manifest 要求启动器以管理员身份运行，普通 CreateProcess 会让游戏继承该令牌，
         // 这与官方 Games.exe 的启动链一致。SDK 被单独承载时仍保留 runas 回退。
         var elevated = Environment.IsPrivilegedProcess;
 
         try
         {
-            process = Process.Start(PlainStartInfo(executable, workingDirectory, commandLine));
-        }
-        catch (Win32Exception refused) when (refused.NativeErrorCode == ErrorElevationRequired)
-        {
-
-            elevated = true;
-
-            try
+            if (useGamesExe)
             {
-                process = Process.Start(ElevatedStartInfo(executable, workingDirectory, commandLine));
-            }
-            catch (Win32Exception declined) when (declined.NativeErrorCode == ErrorCancelled)
-            {
-
-                _telemetry?.Log(TelemetryLevel.Info, $"Elevation declined for {appCode}.");
-                return new GameLaunchResult { Started = false, CommandLine = commandLine.FullCommandLine };
-            }
-            catch (Win32Exception failed)
-            {
-                return Failure(appCode, failed, commandLine);
-            }
-        }
-        catch (Win32Exception failed)
-        {
-            return Failure(appCode, failed, commandLine);
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or PlatformNotSupportedException)
-        {
-            _telemetry?.Log(TelemetryLevel.Error, $"Launch of {appCode} failed.", ex);
-            return new GameLaunchResult
-            {
-                Started = false,
-                CommandLine = commandLine.FullCommandLine,
-                Error = Text(TextKeys.Failed),
-            };
-        }
-
-        if (process is null)
-        {
-
-            return new GameLaunchResult
-            {
-                Started = false,
-                CommandLine = commandLine.FullCommandLine,
-                Error = Text(TextKeys.Failed),
-            };
-        }
-
-        // 在任何可能终止并释放 Process 的路径之前先缓存 PID，避免 Dispose 后再读 process.Id 抛 InvalidOperationException。
-        var processId = process.Id;
-
-        // 注入在独立线程执行；Process.Start 后不能把耗时的 Win32 调用放回 Avalonia 调度线程。
-        if (_injection is not null && injectionSettings is { Enabled: true, DllPaths.Count: > 0 })
-        {
-            GameInjectionResult injection;
-            try
-            {
-                injection = await Task.Run(
-                        () => _injection.Inject(processId, injectionSettings),
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException or Win32Exception or DllNotFoundException)
-            {
-                TerminateUntrackedProcess(process);
-                _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {appCode} failed.", ex);
-                return new GameLaunchResult
+                var platformProcess = GamesExeParentLauncher.ResolvePlatformProcessPath(workingDirectory, installPath);
+                if (platformProcess is null)
                 {
-                    Started = false,
-                    ProcessId = processId,
-                    CommandLine = commandLine.FullCommandLine,
-                    Error = Text(TextKeys.Failed),
-                };
-            }
-
-            if (!injection.Succeeded || cancellationToken.IsCancellationRequested)
-            {
-                TerminateUntrackedProcess(process);
-                if (!injection.Succeeded)
-                {
-                    _telemetry?.Log(
-                        TelemetryLevel.Error,
-                        $"DLL injection for {appCode} failed (index={injection.FailedIndex}, win32={injection.Win32Error}): {injection.Error}");
-                    _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
+                    _telemetry?.Log(TelemetryLevel.Error, $"PlatformProcess.exe not found for {appCode} under '{workingDirectory}'.");
+                    return new GameLaunchResult
                     {
-                        ["app_code"] = appCode,
-                        ["method"] = injectionSettings.Method.ToString(),
-                        ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["error"] = (injection.Win32Error ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    });
+                        Started = false,
+                        CommandLine = commandLine.FullCommandLine,
+                        Error = Text(TextKeys.NotFound),
+                    };
                 }
+
+                var launcherDirectory = GamesExeDirectoryOverride ?? GamesExeParentLauncher.DefaultLauncherDirectory;
+                try
+                {
+                    (process, parentHost) = await Task.Run(
+                            () => GamesExeParentLauncher.Start(
+                                platformProcess,
+                                launcherDirectory,
+                                executable,
+                                workingDirectory,
+                                commandLine,
+                                DetachGamesExeChildConsole),
+                            CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Win32Exception failed)
+                {
+                    return Failure(appCode, failed, commandLine);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or PlatformNotSupportedException)
+                {
+                    _telemetry?.Log(TelemetryLevel.Error, $"Games.exe launch of {appCode} failed.", ex);
+                    return new GameLaunchResult
+                    {
+                        Started = false,
+                        CommandLine = commandLine.FullCommandLine,
+                        Error = Text(TextKeys.Failed),
+                    };
+                }
+            }
+            else
+            {
+                try
+                {
+                    process = Process.Start(PlainStartInfo(executable, workingDirectory, commandLine));
+                }
+                catch (Win32Exception refused) when (refused.NativeErrorCode == ErrorElevationRequired)
+                {
+                    elevated = true;
+
+                    try
+                    {
+                        process = Process.Start(ElevatedStartInfo(executable, workingDirectory, commandLine));
+                    }
+                    catch (Win32Exception declined) when (declined.NativeErrorCode == ErrorCancelled)
+                    {
+                        _telemetry?.Log(TelemetryLevel.Info, $"Elevation declined for {appCode}.");
+                        return new GameLaunchResult { Started = false, CommandLine = commandLine.FullCommandLine };
+                    }
+                    catch (Win32Exception failed)
+                    {
+                        return Failure(appCode, failed, commandLine);
+                    }
+                }
+                catch (Win32Exception failed)
+                {
+                    return Failure(appCode, failed, commandLine);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or PlatformNotSupportedException)
+                {
+                    _telemetry?.Log(TelemetryLevel.Error, $"Launch of {appCode} failed.", ex);
+                    return new GameLaunchResult
+                    {
+                        Started = false,
+                        CommandLine = commandLine.FullCommandLine,
+                        Error = Text(TextKeys.Failed),
+                    };
+                }
+            }
+
+            if (process is null)
+            {
                 return new GameLaunchResult
                 {
                     Started = false,
-                    ProcessId = processId,
                     CommandLine = commandLine.FullCommandLine,
                     Error = Text(TextKeys.Failed),
                 };
             }
 
-            _telemetry?.Event("launcher_game_injection", new Dictionary<string, string>
+            // 在任何可能终止并释放 Process 的路径之前先缓存 PID，避免 Dispose 后再读 process.Id 抛 InvalidOperationException。
+            var processId = process.Id;
+
+            // 注入在独立线程执行；Process.Start 后不能把耗时的 Win32 调用放回 Avalonia 调度线程。
+            if (_injection is not null && injectionSettings is { Enabled: true, DllPaths.Count: > 0 })
+            {
+                GameInjectionResult injection;
+                try
+                {
+                    injection = await Task.Run(
+                            () => _injection.Inject(processId, injectionSettings),
+                            CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException or Win32Exception or DllNotFoundException)
+                {
+                    TerminateUntrackedProcess(process);
+                    _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {appCode} failed.", ex);
+                    return new GameLaunchResult
+                    {
+                        Started = false,
+                        ProcessId = processId,
+                        CommandLine = commandLine.FullCommandLine,
+                        Error = Text(TextKeys.Failed),
+                    };
+                }
+
+                if (!injection.Succeeded || cancellationToken.IsCancellationRequested)
+                {
+                    TerminateUntrackedProcess(process);
+                    if (!injection.Succeeded)
+                    {
+                        _telemetry?.Log(
+                            TelemetryLevel.Error,
+                            $"DLL injection for {appCode} failed (index={injection.FailedIndex}, win32={injection.Win32Error}): {injection.Error}");
+                        _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
+                        {
+                            ["app_code"] = appCode,
+                            ["method"] = injectionSettings.Method.ToString(),
+                            ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["error"] = (injection.Win32Error ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        });
+                    }
+                    return new GameLaunchResult
+                    {
+                        Started = false,
+                        ProcessId = processId,
+                        CommandLine = commandLine.FullCommandLine,
+                        Error = Text(TextKeys.Failed),
+                    };
+                }
+
+                _telemetry?.Event("launcher_game_injection", new Dictionary<string, string>
+                {
+                    ["app_code"] = appCode,
+                    ["method"] = injectionSettings.Method.ToString(),
+                    ["count"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+            }
+
+            var startedAt = StartTimeOf(process);
+            // 将临时 Games.exe 宿主所有权移交给 TrackedProcess：游戏退出或启动器退出时再结束它。
+            var hostToAttach = parentHost;
+            parentHost = null;
+            Attach(appCode, process, startedAt, executable, commandLine.FullCommandLine, elevated, hostToAttach);
+            PublishRunning();
+            _store.ScheduleSave(Snapshot);
+
+            _telemetry?.Event("launcher_game_launch", new Dictionary<string, string>
             {
                 ["app_code"] = appCode,
-                ["method"] = injectionSettings.Method.ToString(),
-                ["count"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["pid"] = processId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["elevated"] = elevated ? "1" : "0",
+                ["games_exe"] = useGamesExe ? "1" : "0",
             });
+
+            return new GameLaunchResult
+            {
+                Started = true,
+                ProcessId = processId,
+                CommandLine = commandLine.FullCommandLine,
+            };
         }
-
-        var startedAt = StartTimeOf(process);
-        Attach(appCode, process, startedAt, executable, commandLine.FullCommandLine, elevated);
-        PublishRunning();
-        _store.ScheduleSave(Snapshot);
-
-        _telemetry?.Event("launcher_game_launch", new Dictionary<string, string>
+        finally
         {
-            ["app_code"] = appCode,
-            ["pid"] = processId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["elevated"] = elevated ? "1" : "0",
-        });
-
-        return new GameLaunchResult
-        {
-            Started = true,
-            ProcessId = processId,
-            CommandLine = commandLine.FullCommandLine,
-        };
+            // 启动或注入失败尚未移交所有权时，立即终止并清理临时 Games.exe。
+            parentHost?.Dispose();
+        }
     }
 
     private static void TerminateUntrackedProcess(Process process)
@@ -535,7 +598,8 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         DateTimeOffset startedAt,
         string? executable,
         string? commandLine,
-        bool elevated)
+        bool elevated,
+        IDisposable? parentHost = null)
     {
         var tracked = new TrackedProcess
         {
@@ -546,11 +610,19 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             ExecutablePath = executable,
             CommandLine = commandLine,
             Elevated = elevated,
+            ParentHost = parentHost,
         };
 
         if (!_tracked.TryAdd(tracked.ProcessId, tracked))
         {
-            process.Dispose();
+            tracked.Dispose();
+            return;
+        }
+
+        if (_disposed)
+        {
+            if (_tracked.TryRemove(tracked.ProcessId, out _))
+                tracked.Dispose();
             return;
         }
 
@@ -793,6 +865,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         public string? ExecutablePath { get; init; }
         public string? CommandLine { get; init; }
         public bool Elevated { get; init; }
+        public IDisposable? ParentHost { get; init; }
 
         public bool TryComplete() => Interlocked.Exchange(ref _completed, 1) == 0;
 
@@ -800,6 +873,7 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         {
             try { Process.Dispose(); }
             catch (InvalidOperationException) { }
+            ParentHost?.Dispose();
         }
     }
 }

@@ -324,6 +324,7 @@
   "gamesetting.endfield.startup_command_line": "起動コマンドライン",
   "gamesetting.endfield.startup_settings": "起動オプション",
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "不具合調査モード",
+  "gamesetting.endfield.use_games_exe": "Games.exe 経由で起動",
   "gamesetting.file_corrupt": "破損したファイル",
   "gamesetting.file_missing": "不足しているファイル",
   "gamesetting.files_checked": "検証済みファイル",

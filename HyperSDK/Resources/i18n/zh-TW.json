@@ -325,6 +325,7 @@
   "gamesetting.endfield.startup_command_line": "啟動參數",
   "gamesetting.endfield.startup_settings": "啟動選項",
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "遊戲異常檢查模式",
+  "gamesetting.endfield.use_games_exe": "使用Games.exe啟動",
   "gamesetting.file_corrupt": "損毀檔案",
   "gamesetting.file_missing": "遺失檔案",
   "gamesetting.files_checked": "已校驗檔案",

@@ -19,6 +19,8 @@ public sealed record KnownGame
     public bool SupportsRenderMode { get; init; }
 
     public bool SupportsDeepProfiler { get; init; }
+
+    public bool SupportsGamesExeLaunch { get; init; }
 }
 
 public static class KnownGames
@@ -43,6 +45,7 @@ public static class KnownGames
             OfficialFolderName = "Endfield Game",
             SupportsRenderMode = true,
             SupportsDeepProfiler = true,
+            SupportsGamesExeLaunch = true,
         },
         new KnownGame
         {

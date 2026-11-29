@@ -75,6 +75,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         var known = KnownGames.ByIdentifier(_appCode);
         SupportsRenderMode = known?.SupportsRenderMode == true;
         SupportsTroubleshooting = known?.SupportsDeepProfiler == true;
+        SupportsGamesExeLaunch = known?.SupportsGamesExeLaunch == true;
         GameIcon = GameArtwork.Icon(game?.Theme);
         var launcher = settings.Launcher;
         _auditMode = launcher.AuditMode;
@@ -128,6 +129,23 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     public bool HasDevelopmentSettings => Injection is not null;
 
     public bool SupportsRenderMode { get; }
+
+    public bool SupportsGamesExeLaunch { get; }
+
+    public bool ShowGamesExeLaunch => _auditMode && SupportsGamesExeLaunch;
+
+    public string UseGamesExeLabel => S["gamesetting.endfield.use_games_exe"];
+
+    public bool UseGamesExeLaunch
+    {
+        get;
+        set
+        {
+            if (!SupportsGamesExeLaunch || field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            if (!_applying) PersistGame(g => g with { UseGamesExeLaunch = value });
+        }
+    }
 
     public string LocationHeader => S["gameresource.current_game_path"];
 
@@ -357,6 +375,7 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             InstallPath = _installed?.InstallPath ?? game.InstallPath;
             _installedVersion = _installed?.Version ?? game.InstalledVersion;
             UseDirectX11 = game.RenderMode == RenderMode.DirectX11;
+            UseGamesExeLaunch = SupportsGamesExeLaunch && game.UseGamesExeLaunch;
             DeepProfiler = game.DeepProfiler;
             LaunchArguments = game.LaunchArguments;
 

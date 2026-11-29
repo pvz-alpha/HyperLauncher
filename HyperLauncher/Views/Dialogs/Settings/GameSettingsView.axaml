@@ -98,6 +98,17 @@
               </StackPanel>
             </HeaderedContentControl>
 
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Classes="headerless" Padding="14,10"
+                                    IsVisible="{Binding ShowGamesExeLaunch}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <TextBlock Classes="dialog-label" Text="{Binding UseGamesExeLabel}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}"
+                              IsChecked="{Binding UseGamesExeLaunch, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding UseGamesExeLabel}" />
+              </Grid>
+            </HeaderedContentControl>
+
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}"
                                     Header="{Binding ChannelHeader}" IsVisible="{Binding ShowChannelSettings}">
               <StackPanel Spacing="8">

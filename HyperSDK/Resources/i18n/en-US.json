@@ -353,6 +353,7 @@
   "gamesetting.endfield.startup_command_line": "Launch Command",
   "gamesetting.endfield.startup_settings": "Launch Options",
   "gamesetting.endfield.troubleshooting_abnormal_game_modes": "Troubleshooting Mode",
+  "gamesetting.endfield.use_games_exe": "Launch via Games.exe",
   "gamesetting.file_corrupt": "Corrupted files",
   "gamesetting.file_missing": "Missing files",
   "gamesetting.files_checked": "Files checked",

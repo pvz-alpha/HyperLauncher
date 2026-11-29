@@ -106,6 +106,10 @@ public sealed record GameSettings
 
     public long SurveyLastUpdate { get; init; }
 
+    /// <summary>仅终末地支持：复制游戏目录中的 PlatformProcess.exe 为启动器同目录的 Games.exe 并以其为父进程启动。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseGamesExeLaunch { get; init; }
+
     /// <summary>当前游戏启动时使用的 DLL 注入配置。</summary>
     public GameInjectionSettings Injection { get; init => field = value ?? new(); } = new();
 }

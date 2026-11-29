@@ -1,6 +1,16 @@
 OpenProcess
 QueryFullProcessImageName
 CloseHandle
+CreateProcess
+InitializeProcThreadAttributeList
+UpdateProcThreadAttribute
+DeleteProcThreadAttributeList
+TerminateProcess
+STARTUPINFOEXW
+CreateJobObject
+SetInformationJobObject
+AssignProcessToJobObject
+JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 VirtualAllocEx
 VirtualFreeEx
 VirtualProtectEx
