@@ -390,25 +390,28 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             };
         }
 
+        // 在任何可能终止并释放 Process 的路径之前先缓存 PID，避免 Dispose 后再读 process.Id 抛 InvalidOperationException。
+        var processId = process.Id;
+
         // 注入在独立线程执行；Process.Start 后不能把耗时的 Win32 调用放回 Avalonia 调度线程。
-        if (_injection is not null && injectionSettings.Enabled && injectionSettings.DllPaths is { Count: > 0 })
+        if (_injection is not null && injectionSettings is { Enabled: true, DllPaths.Count: > 0 })
         {
             GameInjectionResult injection;
             try
             {
                 injection = await Task.Run(
-                        () => _injection.Inject(process.Id, injectionSettings),
+                        () => _injection.Inject(processId, injectionSettings),
                         CancellationToken.None)
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException)
+            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException or Win32Exception or DllNotFoundException)
             {
                 TerminateUntrackedProcess(process);
                 _telemetry?.Log(TelemetryLevel.Error, $"DLL injection for {appCode} failed.", ex);
                 return new GameLaunchResult
                 {
                     Started = false,
-                    ProcessId = process.Id,
+                    ProcessId = processId,
                     CommandLine = commandLine.FullCommandLine,
                     Error = Text(TextKeys.Failed),
                 };
@@ -417,18 +420,24 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
             if (!injection.Succeeded || cancellationToken.IsCancellationRequested)
             {
                 TerminateUntrackedProcess(process);
-                _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
+                if (!injection.Succeeded)
                 {
-                    ["app_code"] = appCode,
-                    ["method"] = injectionSettings.Method.ToString(),
-                    ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["error"] = (injection.Win32Error ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+                    _telemetry?.Log(
+                        TelemetryLevel.Error,
+                        $"DLL injection for {appCode} failed (index={injection.FailedIndex}, win32={injection.Win32Error}): {injection.Error}");
+                    _telemetry?.Event("launcher_game_injection_failed", new Dictionary<string, string>
+                    {
+                        ["app_code"] = appCode,
+                        ["method"] = injectionSettings.Method.ToString(),
+                        ["count"] = injectionSettings.DllPaths.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["injected"] = injection.InjectedCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["error"] = (injection.Win32Error ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    });
+                }
                 return new GameLaunchResult
                 {
                     Started = false,
-                    ProcessId = process.Id,
+                    ProcessId = processId,
                     CommandLine = commandLine.FullCommandLine,
                     Error = Text(TextKeys.Failed),
                 };
@@ -450,14 +459,14 @@ public sealed class GameProcessLauncher : IGameProcessLauncher, IDisposable
         _telemetry?.Event("launcher_game_launch", new Dictionary<string, string>
         {
             ["app_code"] = appCode,
-            ["pid"] = process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["pid"] = processId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["elevated"] = elevated ? "1" : "0",
         });
 
         return new GameLaunchResult
         {
             Started = true,
-            ProcessId = process.Id,
+            ProcessId = processId,
             CommandLine = commandLine.FullCommandLine,
         };
     }

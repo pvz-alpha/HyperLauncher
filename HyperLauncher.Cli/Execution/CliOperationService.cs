@@ -59,18 +59,41 @@ public sealed class CliOperationService(
             if (!Directory.Exists(path)) throw new DirectoryNotFoundException(path);
             game = game with { InstallPath = Path.GetFullPath(path), ExecutablePath = null };
         }
-        foreach (var dll in dlls)
+        if (noInjection == true && (dlls.Count > 0 || method is not null))
+            throw new ArgumentException("--no-injection cannot be combined with --dll or --injection.");
+
+        List<string> normalizedDlls = [with(dlls.Count)];
+        foreach (var raw in dlls)
         {
-            if (!Path.IsPathFullyQualified(dll) || !string.Equals(Path.GetExtension(dll), ".dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(dll))
-                throw new ArgumentException($"DLL path must be an existing absolute .dll: {dll}");
+            var dll = raw?.Trim();
+            if (string.IsNullOrWhiteSpace(dll) || !Path.IsPathFullyQualified(dll))
+                throw new ArgumentException($"DLL path must be an existing absolute .dll: {raw}");
+
+            string fullPath;
+            try { fullPath = Path.GetFullPath(dll); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                throw new ArgumentException($"DLL path must be an existing absolute .dll: {raw}", ex);
+            }
+
+            if ((fullPath.Length >= 2 && fullPath[1] == ':' ? fullPath.AsSpan(2) : fullPath.AsSpan()).IndexOf(':') >= 0 ||
+                !string.Equals(Path.GetExtension(fullPath), ".dll", StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(fullPath))
+                throw new ArgumentException($"DLL path must be an existing absolute .dll: {raw}");
+
+            normalizedDlls.Add(fullPath);
         }
+
         var current = _settings.GetGame(appCode);
-        var injection = noInjection == true ? new GameInjectionSettings() : current.Injection with
-        {
-            Enabled = noInjection != true && (dlls.Count > 0 || (noInjection != true && current.Injection.Enabled)),
-            Method = method ?? current.Injection.Method,
-            DllPaths = dlls.Count > 0 ? dlls : current.Injection.DllPaths,
-        };
+        var currentInjection = current.Injection ?? new GameInjectionSettings();
+        var injection = noInjection == true
+            ? new GameInjectionSettings()
+            : currentInjection with
+            {
+                Enabled = normalizedDlls.Count > 0 || currentInjection.Enabled,
+                Method = method ?? currentInjection.Method,
+                DllPaths = normalizedDlls.Count > 0 ? normalizedDlls : currentInjection.DllPaths,
+            };
         return await _launcher.LaunchAsync(game, current with { AppCode = appCode, Injection = injection }, ct).ConfigureAwait(false);
     }
 

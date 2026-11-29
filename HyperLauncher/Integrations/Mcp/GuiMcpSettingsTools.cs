@@ -384,7 +384,7 @@ internal sealed class GuiMcpSettingsTools(
         var length = value.GetArrayLength();
         if (length is 0 or > MaxInjectionDllItems) return null;
 
-        List<string> paths = new(length);
+        List<string> paths = [with(length)];
         foreach (var item in value.EnumerateArray())
         {
             if (ReadString(item, MaxDllPathLength) is not { } raw ||
@@ -410,7 +410,8 @@ internal sealed class GuiMcpSettingsTools(
             return null;
         }
 
-        if (full.Length < 5 || !char.IsAsciiLetter(full[0]) || full[1] != ':' || full[2] != '\\')
+        if (full.Length < 5 || !char.IsAsciiLetter(full[0]) || full[1] != ':' || full[2] != '\\' ||
+            full.AsSpan(2).IndexOf(':') >= 0)
             return null;
         return Path.GetExtension(full.AsSpan()).Equals(".dll", StringComparison.OrdinalIgnoreCase) ? full : null;
     }

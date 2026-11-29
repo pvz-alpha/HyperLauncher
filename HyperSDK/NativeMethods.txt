@@ -3,6 +3,7 @@ QueryFullProcessImageName
 CloseHandle
 VirtualAllocEx
 VirtualFreeEx
+VirtualProtectEx
 WriteProcessMemory
 ReadProcessMemory
 CreateRemoteThread
@@ -10,6 +11,7 @@ WaitForSingleObject
 GetExitCodeThread
 GetProcAddress
 GetModuleHandle
+IsWow64Process
 OpenThread
 SuspendThread
 ResumeThread
@@ -19,8 +21,8 @@ FlushInstructionCache
 CreateToolhelp32Snapshot
 Thread32First
 Thread32Next
-Module32First
-Module32Next
+Module32FirstW
+Module32NextW
 CreateFile
 FILE_ACCESS_RIGHTS
 DeviceIoControl

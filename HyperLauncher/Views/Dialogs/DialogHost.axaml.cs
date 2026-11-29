@@ -468,37 +468,46 @@ public partial class DialogHost : UserControl, IDialogPlatform
         if (storage is null || !storage.CanOpen) return [];
 
         IStorageFolder? start = null;
-        if (!string.IsNullOrWhiteSpace(startAt))
+        IReadOnlyList<IStorageFile> picked = [];
+        try
         {
-            try
+            if (!string.IsNullOrWhiteSpace(startAt))
             {
-                // StorageProvider 的建议目录只接受文件夹，安装路径正好可作为 DLL 选择器的起点。
-                start = await storage.TryGetFolderFromPathAsync(startAt).ConfigureAwait(true);
+                try
+                {
+                    // StorageProvider 的建议目录只接受文件夹，安装路径正好可作为 DLL 选择器的起点。
+                    start = await storage.TryGetFolderFromPathAsync(startAt).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"[dialogs] start folder '{startAt}' rejected: {ex.Message}");
+                }
             }
-            catch (Exception ex)
+
+            picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Trace.WriteLine($"[dialogs] start folder '{startAt}' rejected: {ex.Message}");
-            }
+                Title = title,
+                AllowMultiple = allowMultiple,
+                SuggestedStartLocation = start,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType(title) { Patterns = ["*.dll"] },
+                ],
+            }).ConfigureAwait(true);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return [.. picked
+                .Select(file => file.TryGetLocalPath())
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => path!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
         }
-
-        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        finally
         {
-            Title = title,
-            AllowMultiple = allowMultiple,
-            SuggestedStartLocation = start,
-            FileTypeFilter =
-            [
-                new FilePickerFileType(title) { Patterns = ["*.dll"] },
-            ],
-        }).ConfigureAwait(true);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return [.. picked
-            .Select(file => file.TryGetLocalPath())
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(path => path!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)];
+            foreach (var file in picked) file.Dispose();
+            start?.Dispose();
+        }
     }
 
     public Task<AccountSecurityProof?> VerifyAccountAsync(AccountSecurityChallenge challenge, CancellationToken cancellationToken) =>

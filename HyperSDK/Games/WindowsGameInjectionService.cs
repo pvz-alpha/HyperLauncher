@@ -24,11 +24,20 @@ namespace HyperSDK.Games;
 public sealed class WindowsGameInjectionService : IGameInjectionService
 {
     private const uint LoadWithAlteredSearchPath = 0x00000008;
-    private const int ErrorInvalidParameter = 87;
+    private const int ErrorAccessDenied = 5;
     private const int ErrorBadLength = 24;
+    private const int ErrorInvalidParameter = 87;
     private const int ErrorModNotFound = 126;
+    private const int ErrorBadExeFormat = 193;
     private const int ErrorPartialCopy = 299;
     private const int ErrorTimeout = 1460;
+    private const int SnapshotRetries = 10;
+
+    // 远程数据块布局（单次 PAGE_READWRITE 分配，保证各字段自然对齐）：
+    // [0..8) HMODULE 结果 | [8..12) GetLastError | [12..16) 完成标记 | [16..) UTF-16LE 路径
+    private const nuint RemoteResultOffset = 0;
+    private const nuint RemoteDoneOffset = sizeof(ulong) + sizeof(uint);
+    private const nuint RemotePathOffset = 16;
 
     private static readonly TimeSpan ModuleResolutionTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ThreadContextTimeout = TimeSpan.FromSeconds(15);
@@ -41,26 +50,26 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         if (processId <= 0)
             return Failure(-1, ErrorInvalidParameter, "进程 ID 无效。");
 
-        var (Paths, FailedIndex, Error) = ValidatePaths(settings.DllPaths);
-        if (Error is not null)
-            return Failure(FailedIndex, ErrorInvalidParameter, Error);
+        var (paths, failedIndex, error) = ValidatePaths(settings.DllPaths);
+        if (error is not null)
+            return Failure(failedIndex, ErrorInvalidParameter, error);
 
         try
         {
             return settings.Method switch
             {
-                InjectionMethod.RemoteThread => InjectRemoteThread(processId, Paths),
-                InjectionMethod.ThreadContext => InjectThreadContext(processId, Paths),
+                InjectionMethod.RemoteThread => InjectRemoteThread(processId, paths),
+                InjectionMethod.ThreadContext => InjectThreadContext(processId, paths),
                 _ => Failure(-1, ErrorInvalidParameter, "不支持的注入方式。"),
             };
         }
-        catch (DllNotFoundException ex)
+        catch (Win32Exception ex)
         {
-            return Failure(-1, Marshal.GetLastPInvokeError(), ex.Message);
+            return Failure(-1, ex.NativeErrorCode, ex.Message);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or IOException)
+        catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException or PlatformNotSupportedException or IOException)
         {
-            return Failure(-1, Marshal.GetLastPInvokeError(), ex.Message);
+            return Failure(-1, 0, ex.Message);
         }
     }
 
@@ -89,7 +98,8 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
                 return ([], i, "DLL 路径无效。");
             }
 
-            if (!string.Equals(Path.GetExtension(fullPath), ".dll", StringComparison.OrdinalIgnoreCase))
+            if (HasAlternateDataStream(fullPath) ||
+                !string.Equals(Path.GetExtension(fullPath), ".dll", StringComparison.OrdinalIgnoreCase))
                 return ([], i, "只能注入绝对路径的 .dll 文件。");
 
             if (!File.Exists(fullPath))
@@ -101,6 +111,12 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         return (paths, -1, null);
     }
 
+    private static bool HasAlternateDataStream(string fullPath)
+    {
+        var start = fullPath.Length >= 2 && fullPath[1] == ':' ? 2 : 0;
+        return fullPath.AsSpan(start).IndexOf(':') >= 0;
+    }
+
     private static GameInjectionResult InjectRemoteThread(int processId, IReadOnlyList<string> paths)
     {
         var process = PInvoke.OpenProcess(
@@ -108,29 +124,31 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_INFORMATION |
             PROCESS_ACCESS_RIGHTS.PROCESS_VM_OPERATION |
             PROCESS_ACCESS_RIGHTS.PROCESS_VM_READ |
-            PROCESS_ACCESS_RIGHTS.PROCESS_VM_WRITE,
+            PROCESS_ACCESS_RIGHTS.PROCESS_VM_WRITE |
+            PROCESS_ACCESS_RIGHTS.PROCESS_SYNCHRONIZE,
             false,
             (uint)processId);
         if (process.IsNull)
             return Failure(-1, Marshal.GetLastPInvokeError(), "无法打开目标进程。");
         try
         {
+            if (!TryEnsureTargetIs64Bit(process, out var archError))
+                return archError;
+
             // Process.Start 返回时 Unity/反作弊模块通常还在初始化；过早创建模块快照会得到
             // ERROR_PARTIAL_COPY (299)。两种注入方式都必须等待同一个 loader 就绪点。
-            WaitForLoaderInitialization(processId);
+            WaitForLoaderInitialization(process, processId);
 
-            if (!TryResolveRemoteExport(
-                    processId,
-                    "LoadLibraryW",
-                    out var loadLibrary,
-                    out var resolveError))
+            if (!TryResolveLocalRva("kernelbase.dll", "LoadLibraryW", out var loadLibraryRva, out var resolveError) ||
+                !TryWaitForRemoteModuleBase(process, processId, "kernelbase.dll", out var remoteBase, out resolveError))
             {
                 return Failure(-1, resolveError, "无法解析目标进程中的 LoadLibraryW。");
             }
 
+            var loadLibrary = (nint)(remoteBase + loadLibraryRva);
             for (var i = 0; i < paths.Count; i++)
             {
-                var result = InjectOneRemoteThread(process, loadLibrary, paths[i]);
+                var result = InjectOneRemoteThread(process, processId, loadLibrary, paths[i]);
                 if (!result.Succeeded)
                     return result with { FailedIndex = i, InjectedCount = i };
             }
@@ -145,21 +163,18 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
 
     private static GameInjectionResult InjectOneRemoteThread(
         HANDLE process,
+        int processId,
         nint loadLibrary,
         string path)
     {
-        var bytes = Encoding.Unicode.GetBytes(path + "\0");
+        var bytes = EncodeNullTerminatedUnicode(path);
         unsafe
         {
-            var remotePath = (nuint)PInvoke.VirtualAllocEx(
-                process,
-                null,
-                (nuint)bytes.Length,
-                VIRTUAL_ALLOCATION_TYPE.MEM_COMMIT | VIRTUAL_ALLOCATION_TYPE.MEM_RESERVE,
-                PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
+            var remotePath = Allocate(process, (nuint)bytes.Length, PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
             if (remotePath == 0)
                 return Failure(-1, Marshal.GetLastPInvokeError(), "无法为 DLL 路径分配远程内存。");
 
+            var keepRemotePath = false;
             try
             {
                 if (!PInvoke.WriteProcessMemory(process, (void*)remotePath, bytes, out var written) ||
@@ -175,34 +190,44 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
                     (void*)remotePath,
                     0,
                     out _);
+                if (thread.IsNull)
+                    return Failure(-1, Marshal.GetLastPInvokeError(), "无法创建远程线程。");
+
                 try
                 {
-                    if (thread.IsNull)
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法创建远程线程。");
-
                     var wait = PInvoke.WaitForSingleObject(thread, 30_000);
                     if (wait == WAIT_EVENT.WAIT_TIMEOUT)
+                    {
+                        // 远程线程仍在执行 LoadLibraryW，不能提前释放它正在读取的路径缓冲区。
+                        keepRemotePath = true;
                         return Failure(-1, ErrorTimeout, "远程 DLL 加载超时。");
-                    if (wait != WAIT_EVENT.WAIT_OBJECT_0)
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "等待远程 DLL 加载失败。");
+                    }
 
-                    if (!PInvoke.GetExitCodeThread(thread, out var module) || module == 0)
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "目标进程拒绝加载 DLL。");
+                    if (wait != WAIT_EVENT.WAIT_OBJECT_0)
+                    {
+                        var waitError = Marshal.GetLastPInvokeError();
+                        keepRemotePath = true;
+                        return Failure(-1, waitError, "等待远程 DLL 加载失败。");
+                    }
+
+                    if (!PInvoke.GetExitCodeThread(thread, out var module))
+                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法读取远程 DLL 加载结果。");
+
+                    // GetExitCodeThread 只返回 HMODULE 的低 32 位；4 GiB 边界映射会导致 module == 0，需回查模块列表确认。
+                    if (module == 0 && !IsRemoteModuleLoaded(processId, path))
+                        return Failure(-1, 0, "目标进程拒绝加载 DLL。");
 
                     return GameInjectionResult.Success(1);
                 }
                 finally
                 {
-                    if (!thread.IsNull) _ = PInvoke.CloseHandle(thread);
+                    _ = PInvoke.CloseHandle(thread);
                 }
             }
             finally
             {
-                _ = PInvoke.VirtualFreeEx(
-                    process,
-                    (void*)remotePath,
-                    0,
-                    VIRTUAL_FREE_TYPE.MEM_RELEASE);
+                if (!keepRemotePath)
+                    Free(process, remotePath);
             }
         }
     }
@@ -213,33 +238,31 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_INFORMATION |
             PROCESS_ACCESS_RIGHTS.PROCESS_VM_OPERATION |
             PROCESS_ACCESS_RIGHTS.PROCESS_VM_READ |
-            PROCESS_ACCESS_RIGHTS.PROCESS_VM_WRITE,
+            PROCESS_ACCESS_RIGHTS.PROCESS_VM_WRITE |
+            PROCESS_ACCESS_RIGHTS.PROCESS_SYNCHRONIZE,
             false,
             (uint)processId);
         if (process.IsNull)
             return Failure(-1, Marshal.GetLastPInvokeError(), "无法打开目标进程。");
         try
         {
+            if (!TryEnsureTargetIs64Bit(process, out var archError))
+                return archError;
+
             // 与官方注入器一致，先给 Windows loader 一小段初始化时间，再劫持已有线程。
-            WaitForLoaderInitialization(processId);
+            WaitForLoaderInitialization(process, processId);
 
-            if (!TryResolveRemoteExport(
-                    processId,
-                    "LoadLibraryExW",
-                    out var loadLibrary,
-                    out var resolveError))
-            {
+            if (!TryResolveLocalRva("kernelbase.dll", "LoadLibraryExW", out var loadLibraryRva, out var resolveError))
                 return Failure(-1, resolveError, "无法解析目标进程中的 LoadLibraryExW。");
-            }
 
-            if (!TryResolveRemoteExport(
-                    processId,
-                    "GetLastError",
-                    out var getLastError,
-                    out resolveError))
-            {
+            if (!TryResolveLocalRva("kernelbase.dll", "GetLastError", out var getLastErrorRva, out resolveError))
                 return Failure(-1, resolveError, "无法解析目标进程中的 GetLastError。");
-            }
+
+            if (!TryWaitForRemoteModuleBase(process, processId, "kernelbase.dll", out var remoteBase, out resolveError))
+                return Failure(-1, resolveError, "无法解析目标进程中的 kernelbase.dll 基址。");
+
+            var loadLibrary = (nint)(remoteBase + loadLibraryRva);
+            var getLastError = (nint)(remoteBase + getLastErrorRva);
 
             for (var i = 0; i < paths.Count; i++)
             {
@@ -264,9 +287,9 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         nint getLastError,
         string path)
     {
-        var thread = OpenFirstThread(processId);
+        var thread = OpenFirstThread(processId, out var openThreadError);
         if (thread.IsNull)
-            return Failure(-1, Marshal.GetLastPInvokeError(), "找不到可注入的目标线程。");
+            return Failure(-1, openThreadError, "找不到可注入的目标线程。");
 
         var previousSuspendCount = PInvoke.SuspendThread(thread);
         if (previousSuspendCount == uint.MaxValue)
@@ -279,145 +302,118 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         var desiredSuspendCount = previousSuspendCount;
         var currentSuspendCount = checked(previousSuspendCount + 1);
         var contextHijacked = false;
-        var keepRemoteMemory = false;
+        var remoteData = (nuint)0;
+        var remoteCode = (nuint)0;
         var context = (CONTEXT*)NativeMemory.AlignedAlloc((nuint)sizeof(CONTEXT), 16);
-        if (context is null)
-        {
-            _ = RestoreSuspendCount(thread, ref currentSuspendCount, desiredSuspendCount);
-            _ = PInvoke.CloseHandle(thread);
-            return Failure(-1, Marshal.GetLastPInvokeError(), "无法为目标线程上下文分配对齐内存。");
-        }
 
         CONTEXT original = default;
         try
         {
+            *context = default;
             context->ContextFlags = CONTEXT_FLAGS.CONTEXT_FULL_AMD64;
             if (!PInvoke.GetThreadContext(thread, context))
                 return Failure(-1, Marshal.GetLastPInvokeError(), "无法读取目标线程上下文。");
             original = *context;
 
-            var bytes = Encoding.Unicode.GetBytes(path + "\0");
-            var remotePath = (nuint)0;
-            var remoteResult = (nuint)0;
-            var remoteDone = (nuint)0;
-            try
-            {
-                remotePath = Allocate(process, (nuint)bytes.Length, PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
-                remoteResult = Allocate(
+            var bytes = EncodeNullTerminatedUnicode(path);
+            remoteData = Allocate(process, RemotePathOffset + (nuint)bytes.Length, PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
+            if (remoteData == 0)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法为 ThreadContext 注入分配远程内存。");
+
+            var remoteResult = remoteData + RemoteResultOffset;
+            var remoteDone = remoteData + RemoteDoneOffset;
+            var remotePath = remoteData + RemotePathOffset;
+
+            if (!PInvoke.WriteProcessMemory(process, (void*)remotePath, bytes, out var written) ||
+                written != (nuint)bytes.Length)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法写入远程 DLL 路径。");
+
+            var shellcode = BuildRemoteCallCode(
+                loadLibrary,
+                getLastError,
+                remotePath,
+                remoteResult,
+                remoteDone);
+
+            // 先按 RW 写入桩代码再切换为 RX，避免在目标进程留下同时可写可执行的页面。
+            remoteCode = Allocate(process, (nuint)shellcode.Length, PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
+            if (remoteCode == 0)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法分配 ThreadContext 代码内存。");
+
+            if (!PInvoke.WriteProcessMemory(process, (void*)remoteCode, shellcode, out var codeWritten) ||
+                codeWritten != (nuint)shellcode.Length)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法写入 ThreadContext 代码。");
+
+            PAGE_PROTECTION_FLAGS oldProtect;
+            if (!PInvoke.VirtualProtectEx(
                     process,
-                    sizeof(ulong) + sizeof(uint),
-                    PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
-                remoteDone = Allocate(process, sizeof(uint), PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
-                if (remotePath == 0 || remoteResult == 0 || remoteDone == 0)
-                    return Failure(-1, Marshal.GetLastPInvokeError(), "无法为 ThreadContext 注入分配远程内存。");
+                    (void*)remoteCode,
+                    (nuint)shellcode.Length,
+                    PAGE_PROTECTION_FLAGS.PAGE_EXECUTE_READ,
+                    &oldProtect) ||
+                !PInvoke.FlushInstructionCache(process, (void*)remoteCode, (nuint)shellcode.Length))
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法准备 ThreadContext 可执行代码页。");
 
-                if (!PInvoke.WriteProcessMemory(process, (void*)remotePath, bytes, out var written) ||
-                    written != (nuint)bytes.Length)
-                    return Failure(-1, Marshal.GetLastPInvokeError(), "无法写入远程 DLL 路径。");
+            var hijacked = original;
+            hijacked.Rip = remoteCode;
+            // 与官方实现一致，复用原线程栈下方的空间，避免破坏线程的栈/CET 状态。
+            // 对齐后的 RSP 为 16 的倍数，sub rsp, 20h 后 call 满足 Windows x64 ABI。
+            hijacked.Rsp = (original.Rsp - 0x100UL) & ~0xFUL;
+            *context = hijacked;
+            if (!PInvoke.SetThreadContext(thread, context))
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法设置目标线程上下文。");
+            contextHijacked = true;
 
-                var shellcode = BuildRemoteCallCode(
-                    loadLibrary,
-                    getLastError,
-                    remotePath,
-                    remoteResult,
-                    remoteDone);
-                var remoteCode = Allocate(process, (nuint)shellcode.Length, PAGE_PROTECTION_FLAGS.PAGE_EXECUTE_READWRITE);
-                if (remoteCode == 0)
-                    return Failure(-1, Marshal.GetLastPInvokeError(), "无法分配 ThreadContext 代码内存。");
-
-                try
-                {
-                    if (!PInvoke.WriteProcessMemory(process, (void*)remoteCode, shellcode, out var codeWritten) ||
-                        codeWritten != (nuint)shellcode.Length ||
-                        !PInvoke.FlushInstructionCache(process, (void*)remoteCode, (nuint)shellcode.Length))
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法写入 ThreadContext 代码。");
-
-                    var hijacked = original;
-                    hijacked.Rip = remoteCode;
-                    // 与官方实现一致，复用原线程栈下方的空间，避免破坏线程的栈/CET 状态。
-                    // 对齐后的 RSP 为 16 的倍数，sub rsp, 20h 后 call 满足 Windows x64 ABI。
-                    hijacked.Rsp = (original.Rsp - 0x100UL) & ~0xFUL;
-                    *context = hijacked;
-                    if (!PInvoke.SetThreadContext(thread, context))
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法设置目标线程上下文。");
-                    contextHijacked = true;
-
-                    while (currentSuspendCount > 0)
-                    {
-                        if (PInvoke.ResumeThread(thread) == uint.MaxValue)
-                            return Failure(-1, Marshal.GetLastPInvokeError(), "无法恢复目标线程。");
-                        currentSuspendCount--;
-                    }
-
-                    var completed = WaitForRemoteFlag(process, remoteDone, ThreadContextTimeout);
-                    if (!completed)
-                    {
-                        // 桩仍可能运行，直到外层 finally 成功暂停并恢复上下文前不能释放它。
-                        keepRemoteMemory = true;
-                        return Failure(-1, ErrorTimeout, "ThreadContext 远程调用超时。");
-                    }
-
-                    // 远程桩完成后自旋，重新暂停可安全恢复原始上下文。
-                    var suspendedAfterCall = PInvoke.SuspendThread(thread);
-                    if (suspendedAfterCall == uint.MaxValue)
-                    {
-                        keepRemoteMemory = true;
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法暂停完成后的目标线程。");
-                    }
-                    currentSuspendCount = checked(suspendedAfterCall + 1);
-
-                    *context = original;
-                    if (!PInvoke.SetThreadContext(thread, context))
-                    {
-                        keepRemoteMemory = true;
-                        return Failure(-1, Marshal.GetLastPInvokeError(), "无法恢复目标线程上下文。");
-                    }
-                    contextHijacked = false;
-
-                    var resultBuffer = new byte[sizeof(ulong) + sizeof(uint)];
-                    if (!PInvoke.ReadProcessMemory(process, (void*)remoteResult, resultBuffer, out var resultRead) ||
-                        resultRead != (nuint)resultBuffer.Length ||
-                        BitConverter.ToUInt64(resultBuffer) == 0)
-                    {
-                        var remoteError = resultBuffer.Length >= sizeof(ulong) + sizeof(uint)
-                            ? BitConverter.ToUInt32(resultBuffer, sizeof(ulong))
-                            : 0;
-                        return Failure(
-                            -1,
-                            remoteError > 0 ? checked((int)remoteError) : ErrorInvalidParameter,
-                            "目标进程拒绝加载 DLL。");
-                    }
-
-                    return GameInjectionResult.Success(1);
-                }
-                finally
-                {
-                    if (!keepRemoteMemory)
-                        _ = PInvoke.VirtualFreeEx(process, (void*)remoteCode, 0, VIRTUAL_FREE_TYPE.MEM_RELEASE);
-                }
-            }
-            finally
+            while (currentSuspendCount > 0)
             {
-                if (!keepRemoteMemory)
-                {
-                    Free(process, remotePath);
-                    Free(process, remoteResult);
-                    Free(process, remoteDone);
-                }
+                if (PInvoke.ResumeThread(thread) == uint.MaxValue)
+                    return Failure(-1, Marshal.GetLastPInvokeError(), "无法恢复目标线程。");
+                currentSuspendCount--;
             }
+
+            if (!WaitForRemoteFlag(process, remoteDone, ThreadContextTimeout, out var processExited))
+                return Failure(
+                    -1,
+                    processExited ? 0 : ErrorTimeout,
+                    processExited ? "目标进程在 ThreadContext 注入期间退出。" : "ThreadContext 远程调用超时。");
+
+            // 远程桩完成后自旋，重新暂停可安全恢复原始上下文。
+            var suspendedAfterCall = PInvoke.SuspendThread(thread);
+            if (suspendedAfterCall == uint.MaxValue)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法暂停完成后的目标线程。");
+            currentSuspendCount = checked(suspendedAfterCall + 1);
+
+            *context = original;
+            if (!PInvoke.SetThreadContext(thread, context))
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法恢复目标线程上下文。");
+            contextHijacked = false;
+
+            Span<byte> resultBuffer = stackalloc byte[sizeof(ulong) + sizeof(uint)];
+            if (!PInvoke.ReadProcessMemory(process, (void*)remoteResult, resultBuffer, out var resultRead) ||
+                resultRead != (nuint)resultBuffer.Length)
+                return Failure(-1, Marshal.GetLastPInvokeError(), "无法读取 ThreadContext 调用结果。");
+
+            if (BitConverter.ToUInt64(resultBuffer) == 0)
+            {
+                var remoteError = BitConverter.ToUInt32(resultBuffer[sizeof(ulong)..]);
+                return Failure(
+                    -1,
+                    remoteError is > 0 and <= int.MaxValue ? (int)remoteError : 0,
+                    "目标进程拒绝加载 DLL。");
+            }
+
+            return GameInjectionResult.Success(1);
         }
         finally
         {
             if (contextHijacked)
             {
-                // 超时或异常时桩可能仍在执行，先暂停再恢复原始上下文。
+                // 超时或中途失败时桩可能仍在运行，必须先暂停并恢复原始上下文，确认脱钩后再释放远程内存。
                 if (currentSuspendCount == 0)
                 {
                     var suspended = PInvoke.SuspendThread(thread);
                     if (suspended != uint.MaxValue)
                         currentSuspendCount = checked(suspended + 1);
-                    else
-                        keepRemoteMemory = true;
                 }
 
                 if (currentSuspendCount > 0)
@@ -425,40 +421,59 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
                     *context = original;
                     if (PInvoke.SetThreadContext(thread, context))
                         contextHijacked = false;
-                    else
-                        keepRemoteMemory = true;
                 }
             }
 
             if (!contextHijacked)
+            {
+                Free(process, remoteCode);
+                Free(process, remoteData);
                 _ = RestoreSuspendCount(thread, ref currentSuspendCount, desiredSuspendCount);
+            }
 
             NativeMemory.AlignedFree(context);
             _ = PInvoke.CloseHandle(thread);
         }
     }
 
-    private static HANDLE OpenFirstThread(int processId)
+    private static bool TryEnsureTargetIs64Bit(HANDLE process, out GameInjectionResult failure)
     {
-        const int ErrorBadLength = 24;
+        if (PInvoke.IsWow64Process(process, out var isWow64) && isWow64)
+        {
+            failure = Failure(-1, ErrorBadExeFormat, "不支持向 32 位目标进程注入 x64 DLL。");
+            return false;
+        }
+
+        failure = default!;
+        return true;
+    }
+
+    private static HANDLE OpenFirstThread(int processId, out int error)
+    {
+        error = 0;
         HANDLE snapshot = default;
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < SnapshotRetries; attempt++)
         {
             snapshot = PInvoke.CreateToolhelp32Snapshot(
                 CREATE_TOOLHELP_SNAPSHOT_FLAGS.TH32CS_SNAPTHREAD,
                 0);
-            if (!snapshot.IsNull && snapshot != (HANDLE)new IntPtr(-1)) break;
-            if (Marshal.GetLastPInvokeError() != ErrorBadLength) return default;
+            if (!snapshot.IsNull && snapshot != HANDLE.INVALID_HANDLE_VALUE) break;
+            error = Marshal.GetLastPInvokeError();
+            if (error != ErrorBadLength) return default;
         }
 
-        if (snapshot.IsNull || snapshot == (HANDLE)new IntPtr(-1)) return default;
+        if (snapshot.IsNull || snapshot == HANDLE.INVALID_HANDLE_VALUE) return default;
 
         try
         {
             unsafe
             {
                 THREADENTRY32 entry = new() { dwSize = (uint)sizeof(THREADENTRY32) };
-                if (!PInvoke.Thread32First(snapshot, ref entry)) return default;
+                if (!PInvoke.Thread32First(snapshot, ref entry))
+                {
+                    error = Marshal.GetLastPInvokeError();
+                    return default;
+                }
 
                 do
                 {
@@ -472,7 +487,12 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
                         false,
                         entry.th32ThreadID);
                     if (!thread.IsNull)
+                    {
+                        error = 0;
                         return thread;
+                    }
+
+                    error = Marshal.GetLastPInvokeError();
                 }
                 while (PInvoke.Thread32Next(snapshot, ref entry));
             }
@@ -502,19 +522,26 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         return true;
     }
 
-    private static bool WaitForRemoteFlag(HANDLE process, nuint address, TimeSpan timeout)
+    private static bool WaitForRemoteFlag(HANDLE process, nuint address, TimeSpan timeout, out bool processExited)
     {
+        processExited = false;
         var started = Stopwatch.GetTimestamp();
-        var limit = timeout.TotalSeconds;
-        var buffer = new byte[sizeof(uint)];
+        Span<byte> buffer = stackalloc byte[sizeof(uint)];
 
         unsafe
         {
-            while ((double)(Stopwatch.GetTimestamp() - started) / Stopwatch.Frequency < limit)
+            while (Stopwatch.GetElapsedTime(started) < timeout)
             {
                 if (PInvoke.ReadProcessMemory(process, (void*)address, buffer, out var read) &&
                     read == (nuint)buffer.Length && BitConverter.ToUInt32(buffer) != 0)
                     return true;
+
+                if (!IsProcessAlive(process))
+                {
+                    processExited = true;
+                    return false;
+                }
+
                 Thread.Sleep(2);
             }
         }
@@ -522,16 +549,15 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         return false;
     }
 
-    private static bool TryResolveRemoteExport(
-        int processId,
-        string name,
-        out nint address,
+    private static bool TryResolveLocalRva(
+        string moduleName,
+        string exportName,
+        out nuint rva,
         out int error)
     {
-        // LoadLibrary* 通常由 KernelBase 实际实现；根据本地 RVA 计算目标进程地址，
-        // 不能假定 ASLR 后 kernel32/kernelbase 在所有进程中仍位于同一基址。
-        const string moduleName = "kernelbase.dll";
-        address = 0;
+        // LoadLibrary* 与 GetLastError 均由 KernelBase 实际实现；按本地 RVA 加上目标进程基址计算地址，
+        // 不假定 ASLR 后各进程仍共享同一基址。
+        rva = 0;
         error = ErrorModNotFound;
 
         var module = PInvoke.GetModuleHandle(moduleName);
@@ -541,7 +567,7 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             return false;
         }
 
-        var proc = PInvoke.GetProcAddress(module, name);
+        var proc = PInvoke.GetProcAddress(module, exportName);
         if (proc == default)
         {
             error = Marshal.GetLastPInvokeError();
@@ -556,26 +582,34 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             return false;
         }
 
-        var rva = localProc - localBase;
-        var deadline = Stopwatch.GetTimestamp() +
-                       (long)(ModuleResolutionTimeout.TotalSeconds * Stopwatch.Frequency);
+        rva = localProc - localBase;
+        error = 0;
+        return true;
+    }
+
+    private static bool TryWaitForRemoteModuleBase(
+        HANDLE process,
+        int processId,
+        string moduleName,
+        out nuint remoteBase,
+        out int error)
+    {
+        remoteBase = 0;
+        var started = Stopwatch.GetTimestamp();
         var lastError = ErrorModNotFound;
 
-        while (Stopwatch.GetTimestamp() < deadline)
+        while (Stopwatch.GetElapsedTime(started) < ModuleResolutionTimeout)
         {
-            var remoteModule = FindRemoteModuleBase(processId, moduleName);
-            if (remoteModule != 0)
+            if (TryFindRemoteModuleBase(processId, moduleName, out remoteBase, out var currentError))
             {
-                address = (nint)(remoteModule + rva);
                 error = 0;
                 return true;
             }
 
-            var currentError = Marshal.GetLastPInvokeError();
-            if (currentError is ErrorPartialCopy or ErrorBadLength or 5)
+            if (currentError is ErrorPartialCopy or ErrorBadLength or ErrorAccessDenied)
                 lastError = currentError;
 
-            if (!IsProcessAlive(processId))
+            if (!IsProcessAlive(process))
             {
                 error = currentError > 0 ? currentError : ErrorModNotFound;
                 return false;
@@ -588,48 +622,53 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         return false;
     }
 
-    private static bool IsProcessAlive(int processId)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(processId);
-            return !process.HasExited;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
-        {
-            return false;
-        }
-    }
+    private static bool IsProcessAlive(HANDLE process) =>
+        PInvoke.WaitForSingleObject(process, 0) == WAIT_EVENT.WAIT_TIMEOUT;
 
-    private static unsafe nuint FindRemoteModuleBase(int processId, string moduleName)
+    private static unsafe bool TryFindRemoteModuleBase(
+        int processId,
+        string moduleName,
+        out nuint remoteBase,
+        out int error)
     {
-        const int ErrorBadLength = 24;
-        const int SnapshotRetries = 10;
-        var flags = CREATE_TOOLHELP_SNAPSHOT_FLAGS.TH32CS_SNAPMODULE |
-                    CREATE_TOOLHELP_SNAPSHOT_FLAGS.TH32CS_SNAPMODULE32;
+        remoteBase = 0;
+        error = ErrorModNotFound;
 
         for (var attempt = 0; attempt < SnapshotRetries; attempt++)
         {
-            var snapshot = PInvoke.CreateToolhelp32Snapshot(flags, (uint)processId);
-            if (snapshot.IsNull || snapshot == (HANDLE)new IntPtr(-1))
+            var snapshot = PInvoke.CreateToolhelp32Snapshot(
+                CREATE_TOOLHELP_SNAPSHOT_FLAGS.TH32CS_SNAPMODULE,
+                (uint)processId);
+            if (snapshot.IsNull || snapshot == HANDLE.INVALID_HANDLE_VALUE)
             {
-                if (Marshal.GetLastPInvokeError() == ErrorBadLength) continue;
-                return 0;
+                error = Marshal.GetLastPInvokeError();
+                if (error == ErrorBadLength) continue;
+                return false;
             }
 
             try
             {
-                var entry = new MODULEENTRY32 { dwSize = (uint)sizeof(MODULEENTRY32) };
-                if (!PInvoke.Module32First(snapshot, ref entry)) return 0;
+                var entry = new MODULEENTRY32W { dwSize = (uint)sizeof(MODULEENTRY32W) };
+                if (!PInvoke.Module32FirstW(snapshot, ref entry))
+                {
+                    error = Marshal.GetLastPInvokeError();
+                    return false;
+                }
 
                 do
                 {
-                    if (ModuleNameEquals(entry.szModule, moduleName))
-                        return (nuint)entry.modBaseAddr;
+                    if (SliceNullTerminated(entry.szModule.AsReadOnlySpan())
+                        .Equals(moduleName.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        remoteBase = (nuint)entry.modBaseAddr;
+                        error = 0;
+                        return true;
+                    }
                 }
-                while (PInvoke.Module32Next(snapshot, ref entry));
+                while (PInvoke.Module32NextW(snapshot, ref entry));
 
-                return 0;
+                error = ErrorModNotFound;
+                return false;
             }
             finally
             {
@@ -637,42 +676,75 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             }
         }
 
-        return 0;
+        return false;
     }
 
-    private static bool ModuleNameEquals(
-        __CHAR_256 moduleName,
-        string expected)
+    private static unsafe bool IsRemoteModuleLoaded(int processId, string fullPath)
     {
-        Span<char> chars = stackalloc char[256];
-        var source = moduleName.AsReadOnlySpan();
-        var length = 0;
-        for (; length < chars.Length && length < source.Length; length++)
+        var expected = TrimDevicePrefix(fullPath.AsSpan());
+
+        for (var attempt = 0; attempt < SnapshotRetries; attempt++)
         {
-            var value = (byte)(sbyte)source[length];
-            if (value == 0) break;
-            chars[length] = (char)value;
+            var snapshot = PInvoke.CreateToolhelp32Snapshot(
+                CREATE_TOOLHELP_SNAPSHOT_FLAGS.TH32CS_SNAPMODULE,
+                (uint)processId);
+            if (snapshot.IsNull || snapshot == HANDLE.INVALID_HANDLE_VALUE)
+            {
+                if (Marshal.GetLastPInvokeError() == ErrorBadLength) continue;
+                return false;
+            }
+
+            try
+            {
+                var entry = new MODULEENTRY32W { dwSize = (uint)sizeof(MODULEENTRY32W) };
+                if (!PInvoke.Module32FirstW(snapshot, ref entry)) return false;
+
+                do
+                {
+                    var loaded = TrimDevicePrefix(SliceNullTerminated(entry.szExePath.AsReadOnlySpan()));
+                    if (loaded.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                while (PInvoke.Module32NextW(snapshot, ref entry));
+
+                return false;
+            }
+            finally
+            {
+                _ = PInvoke.CloseHandle(snapshot);
+            }
         }
 
-        return chars[..length].Equals(expected.AsSpan(), StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
-    private static void WaitForLoaderInitialization(int processId)
+    private static ReadOnlySpan<char> SliceNullTerminated(ReadOnlySpan<char> buffer)
     {
+        var nullIndex = buffer.IndexOf('\0');
+        return nullIndex < 0 ? buffer : buffer[..nullIndex];
+    }
+
+    private static ReadOnlySpan<char> TrimDevicePrefix(ReadOnlySpan<char> path) =>
+        path.StartsWith(@"\\?\".AsSpan(), StringComparison.Ordinal) ? path[4..] : path;
+
+    private static void WaitForLoaderInitialization(HANDLE process, int processId)
+    {
+        if (!IsProcessAlive(process)) return;
+
         try
         {
             using var target = Process.GetProcessById(processId);
             var idle = target.WaitForInputIdle(1_000);
-            Thread.Sleep(idle ? 50 : 250);
+            if (IsProcessAlive(process)) Thread.Sleep(idle ? 50 : 250);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ArgumentException)
         {
             // 无消息队列的游戏会让 WaitForInputIdle 失败；官方实现同样回退到短暂等待。
-            Thread.Sleep(250);
+            if (IsProcessAlive(process)) Thread.Sleep(250);
         }
     }
 
-    private static byte[] BuildRemoteCallCode(
+    internal static byte[] BuildRemoteCallCode(
         nint loadLibrary,
         nint getLastError,
         nuint path,
@@ -682,6 +754,8 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         var assembler = new Assembler(64);
         var spin = assembler.CreateLabel();
 
+        // 显式清除方向标志，防止被劫持线程恰好停在置位 DF 的指令上而违背 Windows x64 ABI。
+        assembler.cld();
         assembler.sub(rsp, 0x20);
         assembler.mov(rcx, (ulong)path);
         assembler.xor(edx, edx);
@@ -698,11 +772,19 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
         assembler.mov(eax, 1);
         assembler.mov(__dword_ptr[rdx], eax);
         assembler.Label(ref spin);
+        assembler.pause();
         assembler.jmp(spin);
 
         using var stream = new MemoryStream();
         assembler.Assemble(new StreamCodeWriter(stream), 0);
         return stream.ToArray();
+    }
+
+    private static byte[] EncodeNullTerminatedUnicode(string path)
+    {
+        var bytes = new byte[Encoding.Unicode.GetByteCount(path) + sizeof(char)];
+        Encoding.Unicode.GetBytes(path, bytes);
+        return bytes;
     }
 
     private static unsafe nuint Allocate(HANDLE process, nuint size, PAGE_PROTECTION_FLAGS protection) =>
@@ -719,10 +801,10 @@ public sealed class WindowsGameInjectionService : IGameInjectionService
             _ = PInvoke.VirtualFreeEx(process, (void*)address, 0, VIRTUAL_FREE_TYPE.MEM_RELEASE);
     }
 
-    private static GameInjectionResult Failure(int failedIndex, int error, string message) => new()
+    private static GameInjectionResult Failure(int failedIndex, int error, string message, int injectedCount = 0) => new()
     {
         Succeeded = false,
-        InjectedCount = failedIndex < 0 ? 0 : failedIndex,
+        InjectedCount = injectedCount,
         FailedIndex = failedIndex < 0 ? null : failedIndex,
         Win32Error = error > 0 ? error : null,
         Error = message,

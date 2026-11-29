@@ -119,6 +119,7 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
     protected override IEnumerable<IObservable<Exception>> CommandFailures =>
     [
         AddDlls.ThrownExceptions,
+        RemoveDll.ThrownExceptions,
     ];
 
     protected override void OnActivated(MultipleDisposable disposables)
@@ -132,10 +133,12 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
 
     protected override void OnLanguageChanged()
     {
-        base.OnLanguageChanged();
+        // 先发布新选项列表并清空选中项，再恢复目标选中项，避免 ComboBox 刷新列表时把 SelectedInjectionMethod 回写为 null。
         _methods = BuildMethods();
-        _selectedMethod = _methods.FirstOrDefault(item => item.Method == _method);
+        _selectedMethod = null;
         this.RaisePropertyChanged(nameof(InjectionMethods));
+        _selectedMethod = _methods.FirstOrDefault(item => item.Method == _method);
+        base.OnLanguageChanged();
         this.RaisePropertyChanged(nameof(SelectedInjectionMethod));
     }
 
@@ -175,6 +178,7 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
 
     private void ReadFromSettings(GameSettings game)
     {
+        var previousSelectedPath = _selectedDll?.FullPath;
         _applying = true;
         try
         {
@@ -183,7 +187,9 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
             _method = Enum.IsDefined(injection.Method) ? injection.Method : InjectionMethod.RemoteThread;
             _selectedMethod = _methods.FirstOrDefault(item => item.Method == _method);
             _dlls = CreateItems(injection.DllPaths);
-            _selectedDll = null;
+            _selectedDll = previousSelectedPath is null
+                ? null
+                : _dlls.FirstOrDefault(item => string.Equals(item.FullPath, previousSelectedPath, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
@@ -220,9 +226,14 @@ public sealed class InjectionSettingsViewModel : DialogViewModelBase
     private static string? NormalizeDllPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
+        var trimmed = path.Trim();
+        if (!Path.IsPathFullyQualified(trimmed)) return null;
+
         try
         {
-            var full = Path.GetFullPath(path.Trim());
+            var full = Path.GetFullPath(trimmed);
+            var colonStart = full.Length >= 2 && full[1] == ':' ? 2 : 0;
+            if (full.AsSpan(colonStart).IndexOf(':') >= 0) return null;
             return string.Equals(Path.GetExtension(full), ".dll", StringComparison.OrdinalIgnoreCase) ? full : null;
         }
         catch (ArgumentException) { return null; }
