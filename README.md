@@ -12,6 +12,14 @@ HyperLauncher 是一个使用 C#、.NET 11 与 Avalonia 构建的非官方开源
 
 ---
 
+## 界面预览
+
+> **[查看完整界面截图 →](doc/screenshots.md)**
+
+[![《明日方舟：终末地》主页，展示壁纸、公告和游戏启动入口](doc/screenshots/endfield-home.jpg)](doc/screenshots/endfield-home.jpg)
+
+---
+
 ## 主要功能
 
 ### 游戏管理与主页体验
