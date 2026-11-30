@@ -14,8 +14,6 @@
 
   <!-- 未指定游戏时使用默认强调色。 -->
   <Color x:Key="HlAccentColor">#FFFDFC00</Color>
-  <Color x:Key="HlAccentHoverColor">#FFFEFD4D</Color>
-  <Color x:Key="HlAccentPressedColor">#FFE4E300</Color>
 
   <Color x:Key="HlAccentEndfieldColor">#FFFDFC00</Color>
   <Color x:Key="HlAccentEndfieldHoverColor">#FFFEFD4D</Color>
@@ -56,8 +54,6 @@
   <SolidColorBrush x:Key="HlScrimHeavyBrush" Color="#80000000" />
 
   <SolidColorBrush x:Key="HlAccentBrush" Color="{StaticResource HlAccentColor}" />
-  <SolidColorBrush x:Key="HlAccentHoverBrush" Color="{StaticResource HlAccentHoverColor}" />
-  <SolidColorBrush x:Key="HlAccentPressedBrush" Color="{StaticResource HlAccentPressedColor}" />
 
   <SolidColorBrush x:Key="HlAccentEndfieldBrush" Color="{StaticResource HlAccentEndfieldColor}" />
   <SolidColorBrush x:Key="HlAccentEndfieldHoverBrush" Color="{StaticResource HlAccentEndfieldHoverColor}" />

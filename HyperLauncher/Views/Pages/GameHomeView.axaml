@@ -94,12 +94,6 @@
       <Style Selector="^.popucom:pressed:not(:disabled)">
         <Setter Property="Background" Value="{DynamicResource HlAccentPopucomPressedBrush}" />
       </Style>
-      <Style Selector="^:pointerover:not(:disabled)">
-        <Setter Property="Background" Value="{DynamicResource HlAccentHoverBrush}" />
-      </Style>
-      <Style Selector="^:pressed:not(:disabled)">
-        <Setter Property="Background" Value="{DynamicResource HlAccentPressedBrush}" />
-      </Style>
       <Style Selector="^:disabled">
         <Setter Property="Background" Value="{DynamicResource HlAccentDisabledBrush}" />
         <Setter Property="Cursor" Value="Arrow" />
