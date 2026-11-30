@@ -328,6 +328,7 @@ UI 改动按第 0 节执行。旧版 `Temp/render/site/` 与 `Temp/web-pretty/` 
 
 - 「启动器设置」与「关于」是同一模态弹窗的两页，各页只滚动右侧内容，外部点击被拦截，关闭按钮和 Escape 可退出。关于页提供已实现的版本、协议、设备信息、复制、本地日志和许可证入口。
 - MCP 设置的「查看工具」从 GUI 监听器共用的注册入口读取工具名称，说明使用 `settings.mcp.tool.<工具名>` 界面资源，协议说明独立。服务关闭时也可查看，关闭清单后回到原设置位置。
+- 退出启动器时，MCP 监听器及会话在线程池清理。退出路径最多等待 MCP 清理 5 秒，避免同步等待阻塞 Avalonia 调度器上的续作。
 - MCP `list_games` 返回 `product_name` 与规范 `app_code`。`get_game_status` 支持可选 `refresh: true` 刷新远端更新与预下载状态。使用 `set_launcher_settings` 的 `dynamic_wallpaper` 字段更新壁纸偏好。通用游戏操作（含 `resume_game_download`、`uninstall_game`）、`GameMcpToolset`、`McpContentSnapshot` 及通用设置补丁在 `HyperSDK.Mcp/`，GUI 的 `dev_mode` 与 DLL 注入配置及双模式门禁留在 `GuiMcpSettingsTools`。
 - MCP `get_game_versions` 用现有版本解析器获取当前发行方和活动安装（或未安装时的当前发行方）的官方响应。`search_game_files` 在已解密的正式 `game_files` 清单中按文件名、后缀或路径片段搜索并给出下一步提示。`get_game_file_download` 支持精确相对路径以及唯一的文件名/路径后缀直接定位并按 SDK 规则拼接直链，同名不唯一返回 `ambiguous_file` 候选路径，缺失返回 `file_not_found` 与相近建议。只返回正式补丁响应已下发的归档密码。
 - MCP `get_game_home_content` 与 `list_announcements` 按当前发行方和界面语言查询主页媒体和公告。均可指定可选 `app_code`，通过共享 `McpContentSnapshot` 预取其他游戏，不切换界面选择。静态和动态版本热点独立返回，空层保持缺失。链接只提供服务端下发的公开地址及登录态提示。

@@ -34,6 +34,7 @@ internal sealed class GuiMcpServer(ISettingsService settings, GameMcpToolset sha
 {
     private const string Route = "/mcp";
     public const int MaxTokenLength = 256;
+    private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly StateSignal<McpListenerStatus> _state = new(new(McpListenerState.Stopped));
     private Listener? _listener;
@@ -259,8 +260,16 @@ internal sealed class GuiMcpServer(ISettingsService settings, GameMcpToolset sha
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _gate.Wait();
-        try { StopAsync().GetAwaiter().GetResult(); }
+
+        try { DisposeCoreAsync().WaitAsync(ExitTimeout).GetAwaiter().GetResult(); }
+        catch (TimeoutException) { Trace.TraceWarning("退出启动器时等待 MCP 清理超时。"); }
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        // 即使已取得门锁也切到线程池，避免 MCP 会话的关闭续作被同步等待的 UI 线程阻塞。
+        await _gate.WaitAsync().ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        try { await StopAsync().ConfigureAwait(false); }
         finally
         {
             _state.Dispose();
