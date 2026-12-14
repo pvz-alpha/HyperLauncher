@@ -67,9 +67,80 @@ public sealed class BackdropBlur : Control
             var opacity = Math.Clamp(lease.CurrentOpacity, 0, 1);
             if (opacity <= 0) return;
 
-            using var paint = opacity < 1 ? new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255)) } : null;
-            var layer = new SKCanvasSaveLayerRec { Bounds = _clip.Rect, Backdrop = _blur, Paint = paint };
-            var restoreCount = canvas.Save();
+            var clipRect = _clip.Rect;
+            var localClip = canvas.LocalClipBounds;
+            var visible = SKRect.Intersect(clipRect, localClip);
+            if (visible.IsEmpty) return;
+
+            var isPartial = localClip.Left > clipRect.Left + 0.5f
+                || localClip.Top > clipRect.Top + 0.5f
+                || localClip.Right < clipRect.Right - 0.5f
+                || localClip.Bottom < clipRect.Bottom - 0.5f;
+
+            // 局部脏矩形重绘时，SaveLayer 的 Backdrop 仍会越过脏区读取上一帧残留的前景像素，
+            // 从而在悬停行、滚动区或浮层边缘混出深色框线。直接对当前有效脏区做 Surface 切片快照再模糊，
+            // 可在物理上隔绝脏区外的旧帧像素。
+            if (lease.SkSurface is { } surface)
+            {
+                var matrix = canvas.TotalMatrix;
+                var mappedControl = matrix.MapRect(clipRect);
+                var deviceControl = SKRectI.Round(mappedControl);
+                var deviceVisible = SKRectI.Intersect(deviceControl, canvas.DeviceClipBounds);
+
+                if (!deviceVisible.IsEmpty)
+                {
+                    using var snapshot = surface.Snapshot(deviceVisible);
+                    if (snapshot is not null)
+                    {
+                        var scaleX = MathF.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY);
+                        var scaleY = MathF.Sqrt(matrix.ScaleY * matrix.ScaleY + matrix.SkewX * matrix.SkewX);
+                        if (scaleX <= 0) scaleX = 1;
+                        if (scaleY <= 0) scaleY = 1;
+
+                        var sigmaX = (float)BlurRadius * scaleX;
+                        var sigmaY = (float)BlurRadius * scaleY;
+                        var tileMode = isPartial ? SKShaderTileMode.Clamp : SKShaderTileMode.Mirror;
+                        var padX = (float)Math.Ceiling(sigmaX * 3f);
+                        var padY = (float)Math.Ceiling(sigmaY * 3f);
+                        var drawRect = new SKRect(
+                            deviceVisible.Left - padX,
+                            deviceVisible.Top - padY,
+                            deviceVisible.Right + padX,
+                            deviceVisible.Bottom + padY);
+                        using var shader = snapshot.ToShader(
+                            tileMode,
+                            tileMode,
+                            SKMatrix.CreateTranslation(deviceVisible.Left, deviceVisible.Top));
+                        using var blur = SKImageFilter.CreateBlur(sigmaX, sigmaY);
+                        using var paint = new SKPaint
+                        {
+                            Shader = shader,
+                            ImageFilter = blur,
+                            Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255)),
+                        };
+
+                        var restoreCount = canvas.Save();
+                        try
+                        {
+                            canvas.ClipRoundRect(_clip, antialias: true);
+                            canvas.ResetMatrix();
+                            canvas.ClipRect(deviceVisible);
+                            canvas.DrawRect(drawRect, paint);
+                        }
+                        finally
+                        {
+                            canvas.RestoreToCount(restoreCount);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            using var fallbackPaint = opacity < 1
+                ? new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255)) }
+                : null;
+            var layer = new SKCanvasSaveLayerRec { Bounds = clipRect, Backdrop = _blur, Paint = fallbackPaint };
+            var fallbackRestore = canvas.Save();
             try
             {
                 canvas.ClipRoundRect(_clip, antialias: true);
@@ -77,7 +148,7 @@ public sealed class BackdropBlur : Control
             }
             finally
             {
-                canvas.RestoreToCount(restoreCount);
+                canvas.RestoreToCount(fallbackRestore);
             }
         }
 

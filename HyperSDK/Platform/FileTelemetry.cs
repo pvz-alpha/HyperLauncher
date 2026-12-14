@@ -61,6 +61,8 @@ public static class TelemetryEvents
 
     public const string DeviceInfoCollect = "launcher_device_info_collect";
     public const string DiskInfoCollect = "launcher_diskinfo_collect";
+    public const string DynamicBgCheckEnd = "launcher_dynamic_bg_check_end";
+    public const string GamePerformanceMonitorReport = "game_performance_monitor_report";
 
     public const string PageExposure = "launcher_page_exposure";
     public const string NoticeShow = "launcher_notice_show";

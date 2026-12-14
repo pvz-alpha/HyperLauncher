@@ -84,7 +84,14 @@ public sealed class NoticePanelViewModel : ViewModelBase
 
     public bool IsEmpty => Tabs.Count == 0;
 
-    public bool ShowTabStrip => Tabs.Count > 1;
+    public bool ShowTabStrip => Tabs.Count > 0;
+
+    /// <summary>切换游戏或发行方时递增，对应官方容器 remount 以重置页签和滚动位置。</summary>
+    public int ContextGeneration
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
 
     public NoticeStrings Strings
     {
@@ -99,12 +106,12 @@ public sealed class NoticePanelViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    public void Load(IReadOnlyList<AnnouncementTab> tabs)
+    public void Load(IReadOnlyList<AnnouncementTab> tabs, bool preserveSelection = true)
     {
         ArgumentNullException.ThrowIfNull(tabs);
 
         _source = tabs;
-        var previousId = _selectedTab?.Id;
+        var previousId = preserveSelection ? _selectedTab?.Id : null;
 
         Tabs.Clear();
         for (var tabIndex = 0; tabIndex < tabs.Count; tabIndex++)
@@ -115,7 +122,9 @@ public sealed class NoticePanelViewModel : ViewModelBase
             Tabs.Add(new NoticeTab(tab.TabId ?? "", TabTitle(tab), rows, tabIndex));
         }
 
-        var restored = Tabs.FirstOrDefault(t => string.Equals(t.Id, previousId, StringComparison.Ordinal));
+        var restored = previousId is null
+            ? null
+            : Tabs.FirstOrDefault(t => string.Equals(t.Id, previousId, StringComparison.Ordinal));
         SelectTabCore(restored ?? Tabs.FirstOrDefault());
 
         this.RaisePropertyChanged(nameof(HasNotices));
@@ -153,10 +162,11 @@ public sealed class NoticePanelViewModel : ViewModelBase
     private void ApplyUpdate(ContentUpdate update)
     {
         var tabs = update.Content?.AnnouncementTabs ?? [];
-        var sameContext = _loadedUpdate is { } loaded &&
+        var sameGame = _loadedUpdate is { } loaded &&
             string.Equals(loaded.AppCode, update.AppCode, StringComparison.Ordinal) &&
-            loaded.Publisher == update.Publisher &&
-            string.Equals(loaded.Language, update.Language, StringComparison.OrdinalIgnoreCase);
+            loaded.Publisher == update.Publisher;
+        var sameContext = sameGame &&
+            string.Equals(_loadedUpdate?.Language, update.Language, StringComparison.OrdinalIgnoreCase);
 
         if (sameContext && HasSameTabs(_source, tabs))
         {
@@ -165,7 +175,8 @@ public sealed class NoticePanelViewModel : ViewModelBase
         }
 
         _loadedUpdate = update;
-        Load(tabs);
+        Load(tabs, preserveSelection: sameGame);
+        if (!sameGame) ContextGeneration++;
     }
 
     private static bool HasSameTabs(IReadOnlyList<AnnouncementTab> current, IReadOnlyList<AnnouncementTab> incoming) =>

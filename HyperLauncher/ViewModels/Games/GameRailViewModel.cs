@@ -11,9 +11,11 @@ using HyperLauncher.Presentation;
 using HyperLauncher.Services.Games;
 using HyperLauncher.Services.Shell;
 using HyperSDK.Abstractions;
+using HyperSDK.Content;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
 using HyperSDK.Selection;
+using CacheMode = HyperSDK.Api.CacheMode;
 
 namespace HyperLauncher.ViewModels.Games;
 
@@ -44,7 +46,19 @@ public sealed class GameTileViewModel(string appCode, GameTheme? theme) : Reacti
 
     public IBrush Accent { get; } = GameArtwork.Accent(theme);
 
-    public IImage? Icon => GameArtwork.Icon(Theme);
+    public IImage? Icon => RemoteIcon ?? GameArtwork.Icon(Theme);
+
+    internal IImage? RemoteIcon
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            this.RaisePropertyChanged(nameof(Icon));
+            this.RaisePropertyChanged(nameof(HasIcon));
+        }
+    }
 
     public IImage? Cover => RemoteCover ?? GameArtwork.Cover(Theme, CoverLanguage);
 
@@ -793,6 +807,7 @@ internal static class CatalogPadding
 /// <summary>左侧游戏栏专用投影，维持紧凑列宽和当前游戏高亮。</summary>
 public sealed class GameRailViewModel : GameListViewModel
 {
+    private static readonly TimeSpan IconRefreshInterval = TimeSpan.FromMinutes(5);
     private readonly INavigationService _navigation;
     private readonly ObservableAsPropertyHelper<bool> _isAllGamesOpen;
     private readonly ObservableAsPropertyHelper<bool> _useMotion;
@@ -804,7 +819,8 @@ public sealed class GameRailViewModel : GameListViewModel
         ISettingsService settings,
         ILocalizationService localization,
         INavigationService navigation,
-        GameActionService actions, IPreDownloadService preDownload, GamePrimaryActionFlow primaryAction)
+        GameActionService actions, IPreDownloadService preDownload, GamePrimaryActionFlow primaryAction,
+        IContentService content, MediaFileCache mediaCache)
         : base(catalog, registry, selection, settings, localization, navigation, actions, preDownload, primaryAction)
     {
         _navigation = navigation;
@@ -824,9 +840,31 @@ public sealed class GameRailViewModel : GameListViewModel
             _navigation.CurrentPage == AppPage.AllGames ? AppPage.GameHome : AppPage.AllGames));
 
         this.WhenActivated(disposables =>
+        {
             ToggleAllGames.ThrownExceptions
                 .Subscribe(static ex => Trace.WriteLine($"[rail] command failed: {ex}"))
-                .DisposeWith(disposables));
+                .DisposeWith(disposables);
+
+            catalog.Games
+                .Select(static games => games.Where(static game => game.IsGame != false)
+                    .Select(static game => game.AppCode).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())
+                .DistinctUntilChangedBy(static codes => string.Join(',', codes), StringComparer.Ordinal)
+                .CombineLatest(localization.LanguageChanged,
+                    settings.LauncherChanged.Select(static launcher => launcher.Publisher).DistinctUntilChanged(),
+                    static (codes, language, publisher) => (codes, language, publisher))
+                .ObserveOn(AvaloniaScheduler.Instance)
+                .Select(request => ObserveIcons(content, mediaCache, request.codes, request.language.ToLowerInvariant())
+                    .ObserveOn(AvaloniaScheduler.Instance)
+                    .StartWith((IReadOnlyDictionary<string, IImage>?)new Dictionary<string, IImage>()))
+                .SwitchTo()
+                .Subscribe(icons =>
+                {
+                    if (icons is null) return;
+                    foreach (var tile in Games)
+                        tile.RemoteIcon = icons.GetValueOrDefault(tile.AppCode);
+                }, static ex => Trace.WriteLine($"[rail] game icons: {ex.GetType().Name}"))
+                .DisposeWith(disposables);
+        });
     }
 
     public bool IsAllGamesOpen => _isAllGamesOpen.Value;
@@ -834,4 +872,36 @@ public sealed class GameRailViewModel : GameListViewModel
     public bool UseMotion => _useMotion.Value;
 
     public ReactiveCommand<RxVoid, RxVoid> ToggleAllGames { get; }
+
+    private static IObservable<IReadOnlyDictionary<string, IImage>?> ObserveIcons(
+        IContentService content, MediaFileCache mediaCache, string[] appCodes, string language)
+    {
+        if (appCodes.Length == 0) return Signal.Empty<IReadOnlyDictionary<string, IImage>?>();
+
+        var cached = Signal.FromAsync(token => LoadIconsAsync(content, mediaCache, appCodes, language, CacheMode.CacheOnly, token));
+        var refresh = Signal.Interval(IconRefreshInterval, TaskPoolSequencer.Instance)
+            .Select(static _ => RxVoid.Default)
+            .StartWith(RxVoid.Default)
+            .Select(_ => Signal.FromAsync(token => LoadIconsAsync(content, mediaCache, appCodes, language, CacheMode.Refresh, token)))
+            .SwitchTo();
+        return cached.Concat(refresh);
+    }
+
+    private static async Task<IReadOnlyDictionary<string, IImage>?> LoadIconsAsync(
+        IContentService content, MediaFileCache mediaCache, string[] appCodes, string language, CacheMode cacheMode,
+        CancellationToken cancellationToken)
+    {
+        var urls = await content.LoadGameIconsAsync(appCodes, language, cacheMode, cancellationToken).ConfigureAwait(false);
+        if (urls is null) return null;
+
+        var loaded = await Task.WhenAll(urls.Select(async pair =>
+            (pair.Key, Image: await ArtworkCache.GetRemoteAsync(mediaCache, pair.Value, 96, cancellationToken)
+                .ConfigureAwait(false)))).ConfigureAwait(false);
+        var icons = new Dictionary<string, IImage>(StringComparer.Ordinal);
+        foreach (var (code, image) in loaded)
+        {
+            if (image is not null) icons.Add(code, image);
+        }
+        return icons;
+    }
 }

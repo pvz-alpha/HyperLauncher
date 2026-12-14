@@ -711,5 +711,6 @@
   "web.progress.downloadSpeed": "Vitesse de téléchargement",
   "web.progress.remainingTime": "Temps restant estimé",
   "web.progress.retrievalSpeed": "Vitesse de récupération des ressources",
-  "webdata.create_game_shortcut_successful": "Ajouté avec succès."
+  "webdata.create_game_shortcut_successful": "Ajouté avec succès.",
+  "dynamic_bg.system_resources_low": "Ressources système insuffisantes, passage automatique à l'arrière-plan statique"
 }

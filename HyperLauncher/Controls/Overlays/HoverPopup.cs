@@ -75,6 +75,8 @@ public sealed class HoverPopup : Popup
         }
     }
 
+    internal static bool HasModalLayer(TopLevel root) => root.GetValue(ModalLayerProperty) is not null;
+
     private static bool IsBlocked(Control? target) => target is not null &&
         TopLevel.GetTopLevel(target)?.GetValue(ModalLayerProperty) is { } modal &&
         !ReferenceEquals(modal, target) && !modal.IsVisualAncestorOf(target);

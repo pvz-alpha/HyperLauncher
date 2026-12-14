@@ -30,7 +30,7 @@ public sealed partial class GameInstaller
         var preload = OfficialStaging.FindDirectory(root, cacheId, "preload");
         var patched = ResolveOfficialPath(decompress, "patch_tmp");
         var patchPath = ResolveOfficialPath(decompress, "patch.json");
-        var verifyPath = ResolveOfficialPath(root, "new_verify_files");
+        var verifyPath = ResolveOfficialPath(decompress, "verify_files");
         var versionId = OfficialSdkTransfer.VersionId(package.SourceVersion, package.TargetVersion);
         var state = new OfficialUpdateState(root, cacheId, package.TargetVersion);
         var pump = new ProgressPump(this, progress, InstallOperation.Update, _options.ProgressInterval);
@@ -71,18 +71,37 @@ public sealed partial class GameInstaller
             ClearOfficialExtraction(decompress);
             extracted = await ExtractOfficialArchiveAsync(volumes, package.Password, decompress, pump, ct)
                 .ConfigureAwait(false);
-            if (await GetOfficialMetadataAsync(patchInfo, patchPath, ct).ConfigureAwait(false) is { } metadataBytes)
-            {
-                filesDownloaded++;
-                bytesTransferred += metadataBytes;
-            }
         }
 
-        if (await GetOfficialMetadataAsync(verifyInfo, verifyPath, ct).ConfigureAwait(false) is { } verifyBytes)
+        // 对应官方 1.7.3 CGameConfigFilesChecker：按 MD5 检查、.part→_dl_tmp 顺序下载（含重试）并整组替换/逆序回滚。
+        List<OfficialConfigFileSpec> prePatchConfigs = [];
+        if (!resumePatch)
         {
-            filesDownloaded++;
-            bytesTransferred += verifyBytes;
+            prePatchConfigs.Add(new OfficialConfigFileSpec
+            {
+                Type = OfficialConfigFileType.PatchJsonFile,
+                TargetPath = patchPath,
+                DownloadUrl = patchInfo.Url,
+                ServerMd5 = patchInfo.Md5,
+            });
         }
+
+        prePatchConfigs.Add(new OfficialConfigFileSpec
+        {
+            Type = OfficialConfigFileType.VerifyFiles,
+            TargetPath = verifyPath,
+            DownloadUrl = verifyInfo.Url,
+            ServerMd5 = verifyInfo.Md5,
+        });
+
+        var prePatchConfigResult = await OfficialConfigFilesChecker.EnsureConfigFilesAsync(
+            prePatchConfigs, _downloader, ct, OfficialConfigFileOps).ConfigureAwait(false);
+        filesDownloaded += prePatchConfigResult.DownloadedFiles;
+        bytesTransferred += prePatchConfigResult.DownloadedBytes;
+        if (!await MatchesOfficialAsync(patchPath, patchInfo.Size, patchInfo.Md5, ct).ConfigureAwait(false))
+            throw new InstallException("The official patch.json failed verification after download.");
+        if (!await MatchesOfficialAsync(verifyPath, verifyInfo.Size, verifyInfo.Md5, ct).ConfigureAwait(false))
+            throw new InstallException("The official verify_files failed verification after download.");
         var patchManifest = await ReadOfficialPatchManifestAsync(patchPath, package, ct).ConfigureAwait(false);
         var verifyManifest = await ReadOfficialVerifyManifestAsync(verifyPath, ct).ConfigureAwait(false);
         if (verifyManifest.Count == 0 || verifyManifest.Rejected.Count != 0 ||
@@ -352,11 +371,6 @@ public sealed partial class GameInstaller
         MaxDegreeOfParallelism = Math.Max(1, _options.DownloadConcurrency),
         CancellationToken = ct,
     };
-
-    private async Task<long?> GetOfficialMetadataAsync(OfficialRemoteFile file, string path, CancellationToken ct) =>
-        await MatchesOfficialAsync(path, file.Size, file.Md5, ct).ConfigureAwait(false) ? null :
-            await DownloadOfficialFileAsync(file.Url, path, file.Size, file.Md5, null, ct, allowResume: false)
-                .ConfigureAwait(false);
 
     private async Task<long> DownloadOfficialFileAsync(
         Uri url, string path, long size, string? md5, IProgress<long>? progress, CancellationToken ct,

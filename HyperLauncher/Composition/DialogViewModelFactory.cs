@@ -58,7 +58,7 @@ internal sealed class DialogViewModelFactory(
     {
         var accounts = Resolve<RegionalAccountService>();
         var region = request.Region ?? accounts.Region;
-        return new LoginViewModel(dialogs, localization, accounts.ForRegion(region), Resolve<IToastService>(), platform, region);
+        return new LoginViewModel(dialogs, localization, accounts.ForRegion(region), platform, region);
     }
 
     private T Resolve<T>() where T : notnull => services.GetRequiredService<T>();

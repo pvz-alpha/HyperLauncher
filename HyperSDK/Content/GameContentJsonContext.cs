@@ -14,4 +14,6 @@ namespace HyperSDK.Content;
 [JsonSerializable(typeof(NativeProxyEnvelope))]
 [JsonSerializable(typeof(NativeProxyResponseEnvelope))]
 [JsonSerializable(typeof(ManifestEntry))]
+[JsonSerializable(typeof(VideoDegradationPolicyDto))]
+[JsonSerializable(typeof(VideoDegradationRuleConfig))]
 internal sealed partial class GameContentJsonContext : JsonSerializerContext;

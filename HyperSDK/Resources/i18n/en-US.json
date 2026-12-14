@@ -755,6 +755,10 @@
   "settings.general.auto_update_launcher": "Update the launcher automatically",
   "settings.general.clear_cache": "Clear Cache",
   "settings.launcher_info": "About",
+  "settings.page_display": "Page Display",
+  "settings.page_display.background_setting": "Background Settings",
+  "settings.page_display.dynamic_background": "Enable Dynamic Background",
+  "settings.page_display.dynamic_background_hint": "Show animated backgrounds when enabled. Turn this off if your device stutters.",
   "settings.run_at_login_failed": "Could not change the run-at-login setting. Check system permissions.",
   "settings.saved": "Settings saved",
   "settings.tab.about": "About",
@@ -946,5 +950,6 @@
   "web.progress.downloadSpeed": "Download speed",
   "web.progress.remainingTime": "Est. time left",
   "web.progress.retrievalSpeed": "Verification speed",
-  "webdata.create_game_shortcut_successful": "Added successfully."
+  "webdata.create_game_shortcut_successful": "Added successfully.",
+  "dynamic_bg.system_resources_low": "Insufficient system resources detected, automatically switched to static background"
 }

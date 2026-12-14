@@ -20,6 +20,12 @@ This product bundles or links the following third-party open-source components. 
 - Notice and source information: `Licenses/FFmpeg-NOTICE.txt`
 - Upstream: https://ffmpeg.org
 
+### Microsoft GameInput
+- Version: 4.1.324 (`Microsoft.GameInput` NuGet package)
+- License: Microsoft Software License Terms (redistributable binaries) / MIT (public headers & loader)
+- License and notices: `Licenses/GameInput/LICENSE.txt` and `Licenses/GameInput/NOTICE.txt`
+- Upstream: https://aka.ms/gameinput
+
 ### Inter Font
 - License: SIL Open Font License 1.1 (`OFL-1.1`)
 - License text: `Licenses/OFL-1.1.txt`

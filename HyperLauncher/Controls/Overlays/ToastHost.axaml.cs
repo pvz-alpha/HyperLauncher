@@ -1,21 +1,17 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Data.Converters;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
 using Avalonia.Threading;
+using HyperLauncher.Composition;
 using HyperLauncher.Presentation;
 using HyperLauncher.Services.Notifications;
-using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Controls.Overlays;
 
 /// <summary>
-/// 应用级轻量通知宿主；通知以独立条目排队显示，不参与对话框的模态焦点链。
+/// 应用级轻量提示宿主；还原官方 CToastWnd 顶部居中单点覆盖与淡入淡出生命周期，不参与模态焦点链。
 /// </summary>
 public partial class ToastHost : UserControl
 {
@@ -69,9 +65,6 @@ public partial class ToastHost : UserControl
 
 public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
 {
-
-    public const int MaxVisible = 4;
-
     private readonly IToastService _toasts;
     private readonly ISettingsService _settings;
 
@@ -126,20 +119,8 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
         ArgumentNullException.ThrowIfNull(toast);
         if (string.IsNullOrWhiteSpace(toast.Message)) return;
 
-        foreach (var existing in Toasts)
-        {
-            if (existing.Kind != toast.Kind ||
-                !string.Equals(existing.Message, toast.Message, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            existing.Repeat(toast.Lifetime);
-            return;
-        }
-
-        while (Toasts.Count >= MaxVisible) Remove(Toasts[0]);
-
+        // 官方 CToastWnd 每次固定在主窗顶部居中 y=40 弹出并置顶；应用内保持单条顶部居中显示，新提示替换旧提示。
+        Clear();
         Toasts.Add(new ToastEntry(toast, Remove, ReduceMotion));
     }
 
@@ -162,20 +143,22 @@ public sealed class ToastHostViewModel : ReactiveObject, IActivatableViewModel
         AppHost.IsBuilt ? AppHost.Get<T>() : AppHost.GetForDesign<T>();
 }
 
+/// <summary>
+/// 单条提示状态机，对齐官方 CFadeWnd（0x140208000–0x140208620）：
+/// 200ms 线性淡入 -> 2000ms 停留（悬停时暂停，若在淡出中悬停则 200ms 淡入恢复，移出后重置 2000ms）-> 200ms 线性淡出销毁。
+/// </summary>
 public sealed class ToastEntry : ReactiveObject, IDisposable
 {
-
-    public const double BarWidth = 293;
-
-    private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(100);
+    public static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(200);
 
     private readonly Action<ToastEntry> _remove;
-    private readonly DispatcherTimer _timer;
+    private readonly TimeSpan _lifetime;
+    private readonly DispatcherTimer _phaseTimer;
 
-    private TimeSpan _lifetime;
-    private TimeSpan _remaining;
+    private Phase _phase;
+    private double _opacity;
     private bool _isHovered;
-    private int _count = 1;
+    private bool _entered;
     private bool _disposed;
 
     public ToastEntry(
@@ -188,131 +171,157 @@ public sealed class ToastEntry : ReactiveObject, IDisposable
 
         _remove = remove;
         Message = toast.Message;
-        Kind = toast.Kind;
         ReduceMotion = reduceMotion;
+        _lifetime = toast.Lifetime > TimeSpan.Zero ? toast.Lifetime : Toast.DefaultDuration;
 
-        _lifetime = toast.Lifetime > TimeSpan.Zero ? toast.Lifetime : TimeSpan.FromSeconds(3);
-        _remaining = _lifetime;
+        _phaseTimer = new DispatcherTimer();
+        _phaseTimer.Tick += OnPhaseTimerTick;
 
-        Dismiss = ReactiveCommand.Create(() => _remove(this));
-        Dismiss.ThrownExceptions.Subscribe(static ex => Trace.WriteLine($"[toast] dismiss failed: {ex}"));
-
-        _timer = new DispatcherTimer { Interval = TickInterval };
-        _timer.Tick += OnTick;
-        _timer.Start();
+        if (reduceMotion)
+        {
+            _opacity = 1d;
+            _phase = Phase.Visible;
+            _entered = true;
+            StartHoldTimer();
+        }
+        else
+        {
+            _opacity = 0d;
+            _phase = Phase.FadingIn;
+        }
     }
 
     public string Message { get; }
-
-    public ToastKind Kind { get; }
-
-    public IBrush? AccentBrush => ToastVisuals.GetAccentBrush(Kind);
 
     public bool ReduceMotion { get; }
 
     public bool AllowMotion => !ReduceMotion;
 
-    public ReactiveCommand<RxVoid, RxVoid> Dismiss { get; }
-
-    public int Count
+    public double Opacity
     {
-        get => _count;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _count, value);
-            this.RaisePropertyChanged(nameof(HasRepeats));
-            this.RaisePropertyChanged(nameof(CountBadge));
-        }
+        get => _opacity;
+        private set => this.RaiseAndSetIfChanged(ref _opacity, value);
     }
-
-    public bool HasRepeats => _count > 1;
-
-    public string CountBadge => "\u00d7" + _count.ToString(CultureInfo.CurrentCulture);
 
     public bool IsHovered
     {
         get => _isHovered;
         set
         {
-            this.RaiseAndSetIfChanged(ref _isHovered, value);
-            this.RaisePropertyChanged(nameof(IsPaused));
+            if (_disposed || _isHovered == value) return;
+            _isHovered = value;
+            this.RaisePropertyChanged();
+
+            if (value)
+            {
+                // 对齐 CFadeWnd::enterEvent (0x140208540)：停止停留计时；若正在淡出则中断淡出并 200ms 淡入回 1.0。
+                if (_phase == Phase.Visible)
+                {
+                    _phaseTimer.Stop();
+                }
+                else if (_phase == Phase.FadingOut)
+                {
+                    _phaseTimer.Stop();
+                    if (ReduceMotion)
+                    {
+                        _phase = Phase.Visible;
+                        Opacity = 1d;
+                    }
+                    else
+                    {
+                        _phase = Phase.FadingIn;
+                        Opacity = 1d;
+                        StartPhaseTimer(FadeDuration);
+                    }
+                }
+            }
+            else
+            {
+                // 对齐 CFadeWnd::leaveEvent (0x140208620)：若未在淡入中，重新启动 2000ms 停留计时。
+                if (_phase == Phase.Visible)
+                    StartHoldTimer();
+            }
         }
     }
 
-    public bool IsPaused => _isHovered;
-
-    public double Remaining => _lifetime > TimeSpan.Zero
-        ? Math.Clamp(_remaining / _lifetime, 0d, 1d)
-        : 0d;
-
-    public double LifetimeWidth => Math.Max(0d, Remaining * BarWidth);
-
-    public void Repeat(TimeSpan lifetime)
+    internal void BeginEnter()
     {
-        if (_disposed) return;
+        if (_disposed || _entered) return;
+        _entered = true;
 
-        if (lifetime > _lifetime) _lifetime = lifetime;
-        _remaining = _lifetime;
-        Count++;
-        RaiseRemaining();
+        if (ReduceMotion)
+        {
+            _phase = Phase.Visible;
+            Opacity = 1d;
+            if (!_isHovered) StartHoldTimer();
+            return;
+        }
+
+        _phase = Phase.FadingIn;
+        Opacity = 1d;
+        StartPhaseTimer(FadeDuration);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _phase = Phase.Disposed;
 
-        _timer.Stop();
-        _timer.Tick -= OnTick;
-        Dismiss.Dispose();
+        _phaseTimer.Stop();
+        _phaseTimer.Tick -= OnPhaseTimerTick;
     }
 
-    internal void Advance(TimeSpan elapsed)
+    private void StartHoldTimer()
     {
-        if (_disposed || IsPaused) return;
-
-        _remaining -= elapsed;
-        RaiseRemaining();
-
-        if (_remaining > TimeSpan.Zero) return;
-        _remaining = TimeSpan.Zero;
-        _remove(this);
+        if (_disposed || _isHovered) return;
+        StartPhaseTimer(_lifetime);
     }
 
-    private void OnTick(object? sender, EventArgs e) => Advance(TickInterval);
-
-    private void RaiseRemaining()
+    private void StartPhaseTimer(TimeSpan interval)
     {
-        this.RaisePropertyChanged(nameof(Remaining));
-        this.RaisePropertyChanged(nameof(LifetimeWidth));
+        _phaseTimer.Stop();
+        _phaseTimer.Interval = interval;
+        _phaseTimer.Start();
     }
-}
 
-public static class ToastVisuals
-{
-    public static IBrush? GetAccentBrush(ToastKind kind)
+    private void OnPhaseTimerTick(object? sender, EventArgs e)
     {
-        var key = kind switch
+        _phaseTimer.Stop();
+        if (_disposed) return;
+
+        switch (_phase)
         {
-            ToastKind.Success => "HlSuccessBrush",
-            ToastKind.Warning => "HlWarningBrush",
-            ToastKind.Error => "HlErrorBrush",
-            _ => "HlTextSecondaryBrush",
-        };
+            case Phase.FadingIn:
+                _phase = Phase.Visible;
+                if (!_isHovered) StartHoldTimer();
+                break;
 
-        return Brush(key);
+            case Phase.Visible:
+                if (_isHovered) break;
+                if (ReduceMotion)
+                {
+                    _remove(this);
+                }
+                else
+                {
+                    _phase = Phase.FadingOut;
+                    Opacity = 0d;
+                    StartPhaseTimer(FadeDuration);
+                }
+                break;
+
+            case Phase.FadingOut:
+                _remove(this);
+                break;
+        }
     }
 
-    public static FuncValueConverter<ToastKind, string> Glyph { get; } = new(static kind => kind switch
+    private enum Phase
     {
-        ToastKind.Success => "\uE73E",
-        ToastKind.Warning => "\uE7BA",
-        ToastKind.Error => "\uEA39",
-        _ => "\uE946",
-    });
-
-    private static IBrush? Brush(string key) =>
-        Application.Current is { } app && app.TryFindResource(key, out var resource)
-            ? resource as IBrush
-            : null;
+        FadingIn,
+        Visible,
+        FadingOut,
+        Disposed,
+    }
 }

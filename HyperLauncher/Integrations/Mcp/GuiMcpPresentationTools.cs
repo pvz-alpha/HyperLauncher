@@ -231,8 +231,8 @@ internal sealed class GuiMcpPresentationTools(
         var shell = GuiMcpOperations.GetWindow()?.DataContext as MainViewModel;
         var isHome = page == AppPage.GameHome && shell?.CurrentPage == AppPage.GameHome;
         return new(update.AppCode, PageName(page),
-            settings.Launcher.DynamicWallpaper ? "dynamic" : "static",
-            update.Content?.Images.BackgroundVideo is not null,
+            settings.Launcher.DynamicBackgroundEnabled && settings.Launcher.DynamicWallpaper ? "dynamic" : "static",
+            settings.Launcher.DynamicBackgroundEnabled && update.Content?.Images.BackgroundVideo is not null,
             isHome && shell?.IsImmersion == true, isHome && home.IsDashboardPanelVisible);
     }
 

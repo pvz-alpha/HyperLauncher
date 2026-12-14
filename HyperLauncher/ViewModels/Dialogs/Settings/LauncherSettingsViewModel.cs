@@ -104,6 +104,10 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string StartupHeader => S["settings.common.startup_setting"];
 
+    public string PageDisplayTabHeader => S["settings.page_display"];
+
+    public string BackgroundHeader => S["settings.page_display.background_setting"];
+
     public string AppearanceHeader => S["settings.common.appearance_setting"];
 
     public string StorageHeader => S["settings.common.storage_setting"];
@@ -307,6 +311,10 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public string DynamicBackgroundLabel => S["settings.page_display.dynamic_background"];
+
+    public string DynamicBackgroundHint => S["settings.page_display.dynamic_background_hint"];
+
     public string ImmersionLabel => S["settings.common.immersion_mode"];
 
     public string ImmersionHint => S["settings.common.immersion_mode_hint"];
@@ -315,7 +323,25 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
     public string ReduceMotionHint => S["settings.common.reduce_motion_hint"];
 
-    public string DynamicWallpaperLabel => S["settings.common.dynamic_wallpaper"];
+    public bool DynamicBackgroundEnabled
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+
+            if (!_applying)
+            {
+                Persist(s => s with
+                {
+                    DynamicBackgroundStartupState = value
+                        ? DynamicBackgroundStartupState.Opened
+                        : DynamicBackgroundStartupState.Closed,
+                });
+            }
+        }
+    } = true;
 
     public bool ImmersionMode
     {
@@ -340,18 +366,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             if (!_applying) Persist(s => s with { ReduceMotion = value });
         }
     }
-
-    public bool DynamicWallpaper
-    {
-        get;
-        set
-        {
-            if (field == value) return;
-            this.RaiseAndSetIfChanged(ref field, value);
-
-            if (!_applying) Persist(s => s with { DynamicWallpaper = value });
-        }
-    } = true;
 
     public string ClearCacheLabel => S["settings.general.clear_cache"];
 
@@ -485,9 +499,9 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
 
             CloseToTray = settings.CloseToTray;
             RunAtLogin = settings.RunAtLogin;
+            DynamicBackgroundEnabled = settings.DynamicBackgroundEnabled;
             ImmersionMode = settings.ImmersionMode;
             ReduceMotion = settings.ReduceMotion;
-            DynamicWallpaper = settings.DynamicWallpaper;
         }
         finally
         {
@@ -605,8 +619,6 @@ public sealed class LauncherSettingsViewModel : DialogViewModelBase
             {
                 _applying = false;
             }
-
-            _toasts.Show(Tr("settings.run_at_login_failed"), ToastKind.Error);
         }
         finally
         {

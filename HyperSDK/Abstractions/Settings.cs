@@ -46,6 +46,28 @@ public sealed record LauncherSettings
 
     public bool ImmersionMode { get; init; }
 
+    /// <summary>官方 1.7.3 动态背景三态启动策略：Default(1) 待首次自动评估，Opened(2) 开启，Closed(3) 关闭。</summary>
+    [JsonPropertyName("dynamic_bg_startup_state")]
+    public DynamicBackgroundStartupState DynamicBackgroundStartupState
+    {
+        get;
+        init => field = value is DynamicBackgroundStartupState.Default
+            or DynamicBackgroundStartupState.Opened
+            or DynamicBackgroundStartupState.Closed
+            ? value
+            : DynamicBackgroundStartupState.Default;
+    } = DynamicBackgroundStartupState.Default;
+
+    /// <summary>全局动态背景是否生效（Default 与 Opened 均开启，仅 Closed 关闭）；独立于主页壁纸偏好。</summary>
+    [JsonIgnore]
+    public bool DynamicBackgroundEnabled
+    {
+        get => DynamicBackgroundStartupState != DynamicBackgroundStartupState.Closed;
+        init => DynamicBackgroundStartupState = value
+            ? DynamicBackgroundStartupState.Opened
+            : DynamicBackgroundStartupState.Closed;
+    }
+
     public bool DynamicWallpaper { get; init; } = true;
 
     public bool ReduceMotion { get; init; }
@@ -63,6 +85,13 @@ public sealed record LauncherSettings
     public WindowPlacement? Window { get; init; }
 
     [JsonPropertyName("microcode_notice_ack")] public bool MicrocodeNoticeAcknowledged { get; init; }
+}
+
+public enum DynamicBackgroundStartupState
+{
+    Default = 1,
+    Opened = 2,
+    Closed = 3,
 }
 
 public sealed record GameRoleBinding(string UserId, string AppCode, string Uid, string? RoleId);

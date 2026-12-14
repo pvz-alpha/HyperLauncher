@@ -121,6 +121,13 @@ public interface IContentService
         CacheMode cacheMode,
         CancellationToken cancellationToken = default);
 
+    /// <summary>批量加载左栏图标，返回的键为规范 AppCode。请求失败时返回 null。</summary>
+    Task<IReadOnlyDictionary<string, Uri>?> LoadGameIconsAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default);
+
     /// <summary>加载指定游戏和角色的角色看板。</summary>
     Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,

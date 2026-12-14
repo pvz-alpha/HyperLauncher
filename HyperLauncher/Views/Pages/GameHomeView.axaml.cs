@@ -46,6 +46,7 @@ public partial class GameHomeView : UserControl
     private Window? _window;
     private string? _openedVideoSource;
     private int _presentationGeneration;
+    private int _videoSessionGeneration;
     private bool _mainActionHovered;
     private bool _preDownloadHovered;
 
@@ -115,6 +116,8 @@ public partial class GameHomeView : UserControl
     {
         CloseDownloadPopups();
         Interlocked.Increment(ref _presentationGeneration);
+        Interlocked.Increment(ref _videoSessionGeneration);
+        _openedVideoSource = null;
         _layoutWatch?.Dispose();
         _layoutWatch = null;
         _model.PresentationChanging -= OnPresentationChanging;
@@ -200,8 +203,9 @@ public partial class GameHomeView : UserControl
         SetMotionState(_mediaRailArea, 20, 0, IsPageImmersed, animate);
     }
 
-    private bool IsPageVisible => IsPageActive && IsEffectivelyVisible &&
-                                  _window is { IsVisible: true, WindowState: not WindowState.Minimized };
+    private bool IsMainWindowShown => _window is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    private bool IsPageVisible => IsPageActive && IsEffectivelyVisible && IsMainWindowShown;
 
     private void OnWindowActivated(object? sender, EventArgs e) =>
         RequestRefresh(refreshSurvey: false, refreshDashboard: true);
@@ -214,6 +218,17 @@ public partial class GameHomeView : UserControl
 
     private void UpdatePageVisibility()
     {
+        var windowShown = IsMainWindowShown;
+        _model.IsMainWindowShown = windowShown;
+        if (!windowShown)
+        {
+            // 最小化或隐藏至托盘时立即释放视频解码，含正在进行中的退场淡出，避免后台滞留或陈旧首帧回调污染。
+            Interlocked.Increment(ref _videoSessionGeneration);
+            _openedVideoSource = null;
+            SetVideoOpacityWithoutTransition(BackgroundVideo, 0);
+            BackgroundVideo.StopImmediately();
+        }
+
         var visible = IsPageVisible;
         _model.Dashboard.IsPageVisible = visible;
         if (!visible) CloseDownloadPopups();
@@ -247,6 +262,7 @@ public partial class GameHomeView : UserControl
     {
         if (sender is not FfmpegVideoSurface player) return;
 
+        Interlocked.Increment(ref _videoSessionGeneration);
         _openedVideoSource = null;
         SetVideoTransition(player, VideoFadeInDuration);
         SetVideoOpacityWithoutTransition(player, 0);
@@ -261,14 +277,17 @@ public partial class GameHomeView : UserControl
     {
         if (sender is not FfmpegVideoSurface player) return;
 
-        if (Motion.IsReduced(_model.IsMotionReduced))
+        Interlocked.Increment(ref _videoSessionGeneration);
+        _openedVideoSource = null;
+
+        if (!_model.IsMainWindowShown || !_model.IsDynamicBackgroundEnabled || Motion.IsReduced(_model.IsMotionReduced))
         {
             player.CloseDelay = TimeSpan.Zero;
             SetVideoOpacityWithoutTransition(player, 0);
             return;
         }
 
-        // 用户切到静态壁纸时官方视频按 800ms 淡出，与热点交叉淡化同步；
+        // 用户在主页切到静态壁纸时按 800ms 淡出，与热点交叉淡化同步；
         // 游戏切换仍按 300ms 退场，不拖慢新游戏内容入场。
         var duration = _model.IsDynamicWallpaper ? VideoFadeOutDuration : WallpaperSwitchFadeDuration;
         player.CloseDelay = duration;
@@ -280,9 +299,11 @@ public partial class GameHomeView : UserControl
     {
         if (sender is not FfmpegVideoSurface player) return;
 
+        var generation = Volatile.Read(ref _videoSessionGeneration);
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_model.ShowDynamicWallpaper ||
+            if (generation != Volatile.Read(ref _videoSessionGeneration) ||
+                !_model.ShowDynamicWallpaper ||
                 !VideoSourcesEqual(player.Source, _model.BackgroundVideoSource))
             {
                 return;

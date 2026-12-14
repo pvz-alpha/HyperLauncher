@@ -61,7 +61,7 @@
 
     <controls:ToastHost HorizontalAlignment="Center"
                         VerticalAlignment="Top"
-                        Margin="0,18,0,0"
+                        Margin="0,45,0,0"
                         ZIndex="1000" />
 
   </Panel>

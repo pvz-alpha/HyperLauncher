@@ -24,12 +24,13 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private readonly ILocalizationService _localization;
 
     private DispatcherTimer? _autoplay;
-    private TimeSpan _autoplayInterval = TimeSpan.FromSeconds(5);
+    private TimeSpan _autoplayInterval = TimeSpan.FromSeconds(10);
     private BannerStrings _strings;
     private BannerFrame? _currentFrame;
     private int _selectedIndex = -1;
+    private bool _isActivated;
     private bool _isPointerOver;
-    private bool _isWindowActive = true;
+    private bool _isWindowShown = true;
     private bool _reduceMotion;
     private bool _isTransitionReversed;
 
@@ -143,7 +144,12 @@ public sealed class BannerCarouselViewModel : ViewModelBase
                 .Subscribe(static ex => Trace.WriteLine($"[banner] command failed: {ex}"))
                 .DisposeWith(disposables);
 
-            new ActionDisposable(StopAutoplay).DisposeWith(disposables);
+            _isActivated = true;
+            new ActionDisposable(() =>
+            {
+                _isActivated = false;
+                StopAutoplay();
+            }).DisposeWith(disposables);
             RestartAutoplay();
         });
     }
@@ -209,17 +215,29 @@ public sealed class BannerCarouselViewModel : ViewModelBase
         }
     }
 
-    public bool IsWindowActive
+    /// <summary>主窗口是否处于显示态（非最小化且未隐藏至托盘）；非显示态停表，恢复后重新完整计时。</summary>
+    public bool IsWindowShown
     {
-        get => _isWindowActive;
+        get => _isWindowShown;
         set
         {
-            this.RaiseAndSetIfChanged(ref _isWindowActive, value);
+            if (_isWindowShown == value) return;
+            this.RaiseAndSetIfChanged(ref _isWindowShown, value);
+            if (!value)
+            {
+                IsPointerOver = false;
+                StopAutoplay();
+            }
+            else
+            {
+                RestartAutoplay();
+            }
+
             this.RaisePropertyChanged(nameof(IsPaused));
         }
     }
 
-    public bool IsPaused => _isPointerOver || !_isWindowActive;
+    public bool IsPaused => _isPointerOver || !_isWindowShown;
 
     public bool ReduceMotion
     {
@@ -312,7 +330,7 @@ public sealed class BannerCarouselViewModel : ViewModelBase
     private void RestartAutoplay()
     {
         StopAutoplay();
-        if (!CanCycle) return;
+        if (!_isActivated || !_isWindowShown || !CanCycle) return;
 
         _autoplay = new DispatcherTimer { Interval = _autoplayInterval };
         _autoplay.Tick += OnAutoplayTick;

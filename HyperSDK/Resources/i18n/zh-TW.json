@@ -675,6 +675,10 @@
   "settings.common.startup_setting": "啟動設定",
   "settings.common.storage_setting": "儲存空間",
   "settings.common_setting": "啟動器設定",
+  "settings.page_display": "頁面展示",
+  "settings.page_display.background_setting": "背景設定",
+  "settings.page_display.dynamic_background": "啟用動態背景",
+  "settings.page_display.dynamic_background_hint": "開啟後展示動態背景，若裝置出現卡頓可關閉。",
   "settings.dialog.setting": "設定",
   "settings.download.browse": "瀏覽…",
   "settings.download.install_root": "遊戲安裝路徑",
@@ -884,5 +888,6 @@
   "web.progress.downloadSpeed": "下載速度",
   "web.progress.remainingTime": "預計剩餘時間",
   "web.progress.retrievalSpeed": "資源讀取速度",
-  "webdata.create_game_shortcut_successful": "建立成功"
+  "webdata.create_game_shortcut_successful": "建立成功",
+  "dynamic_bg.system_resources_low": "偵測到系統資源不足，已自動切換為靜態背景"
 }

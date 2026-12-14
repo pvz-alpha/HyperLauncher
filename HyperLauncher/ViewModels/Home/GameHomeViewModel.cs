@@ -110,6 +110,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     private IDisposable? _pendingVideoCommit;
     private long _videoHandoffUntil;
     private int _videoCacheEpoch;
+    private CancellationTokenSource? _videoCacheLoad;
     private CancellationTokenSource? _videoMemoryLoad;
     private int _artworkGeneration;
     private bool _contentHasVideo;
@@ -158,6 +159,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _mediaCache.Clearing += OnMediaCacheClearing;
 
         Strings = HomeStrings.From(localization);
+        IsDynamicBackgroundEnabled = settings.Launcher.DynamicBackgroundEnabled;
         IsDynamicWallpaper = settings.Launcher.DynamicWallpaper;
         IsMotionReduced = Motion.IsReduced(settings.Launcher.ReduceMotion);
 
@@ -259,6 +261,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 .ObserveOn(AvaloniaScheduler.Instance)
                 .Subscribe(launcher =>
                 {
+                    IsDynamicBackgroundEnabled = launcher.DynamicBackgroundEnabled;
                     IsDynamicWallpaper = launcher.DynamicWallpaper;
                     IsMotionReduced = Motion.IsReduced(launcher.ReduceMotion);
                 })
@@ -366,10 +369,11 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     } = HotspotContent.Empty;
 
     /// <summary>
-    /// 与官方一致，按内容是否提供 <c>video_url</c> 和用户壁纸模式选择热点层，
+    /// 与官方 1.7.3 一致：仅在内容含视频、全局动态背景启用、主窗处于显示状态且用户选择动态壁纸时激活动态热点层，
     /// 不等待视频实际出帧，避免视频暂缓提交期间先闪出静态热点。
     /// </summary>
-    public bool IsVideoHotspotActive => _contentHasVideo && IsDynamicWallpaper;
+    public bool IsVideoHotspotActive =>
+        _contentHasVideo && IsDynamicBackgroundEnabled && IsDynamicWallpaper && IsMainWindowShown;
 
     public bool IsStaticHotspotActive => !IsVideoHotspotActive;
 
@@ -389,7 +393,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         var current = videoLayer ? content.SingleEnt?.VideoSingleEnt : content.SingleEnt?.SingleEnt;
         var hotspot = ActiveHotspot;
         // 内容更新后，先确认已显示的热点属于同一份数据与当前壁纸层。
-        if (videoLayer != (content.Images.BackgroundVideo is not null && settings.DynamicWallpaper) ||
+        if (videoLayer != (content.Images.BackgroundVideo is not null &&
+                           settings.DynamicBackgroundEnabled &&
+                           settings.DynamicWallpaper &&
+                           IsMainWindowShown) ||
             current is not { HasContent: true, JumpUrl: { } url } ||
             !SafeLink.IsAllowed(url) || hotspot.JumpUrl != url || hotspot.NeedsToken != (current.NeedToken == true))
             return null;
@@ -496,12 +503,16 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(ShowWallpaperControls));
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
         }
     }
 
-    public bool ShowDynamicWallpaper => HasVideo && IsDynamicWallpaper;
+    public bool ShowWallpaperControls => HasVideo && IsDynamicBackgroundEnabled;
+
+    public bool ShowDynamicWallpaper =>
+        HasVideo && IsDynamicBackgroundEnabled && IsDynamicWallpaper && IsMainWindowShown;
 
     public string? BackgroundVideoSource => ShowDynamicWallpaper ? _availableVideoSource : null;
 
@@ -511,6 +522,23 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public bool IsDynamicBackgroundEnabled
+    {
+        get;
+        private set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            if (!ShowDynamicWallpaper) ReleaseVideoMemory();
+            if (value) EnsureVideoCached();
+            else CancelVideoCacheLoad();
+            this.RaisePropertyChanged(nameof(ShowWallpaperControls));
+            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
+            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+            RaiseHotspotLayerChanged();
+        }
+    } = true;
+
     public bool IsDynamicWallpaper
     {
         get;
@@ -518,12 +546,28 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         {
             if (field == value) return;
             this.RaiseAndSetIfChanged(ref field, value);
-            if (!value) ReleaseVideoMemory();
+            if (!ShowDynamicWallpaper) ReleaseVideoMemory();
             this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
             this.RaisePropertyChanged(nameof(BackgroundVideoSource));
             RaiseHotspotLayerChanged();
         }
     }
+
+    /// <summary>主窗口是否处于显示态（非最小化且未隐藏至托盘），控制动态背景播放与解码释放。</summary>
+    public bool IsMainWindowShown
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            if (!ShowDynamicWallpaper) ReleaseVideoMemory();
+            if (value && HasVideo && IsDynamicBackgroundEnabled) EnsureVideoCached();
+            this.RaisePropertyChanged(nameof(ShowDynamicWallpaper));
+            this.RaisePropertyChanged(nameof(BackgroundVideoSource));
+            RaiseHotspotLayerChanged();
+        }
+    } = true;
 
     public bool IsMotionReduced
     {
@@ -649,6 +693,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _mediaCache.Clearing -= OnMediaCacheClearing;
+        CancelVideoCacheLoad();
         ReleaseVideoMemory();
         _pendingVideoCommit?.Dispose();
         _pendingVideoCommit = null;
@@ -680,7 +725,10 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         Interlocked.Increment(ref _artworkGeneration);
         _pendingVideoCommit?.Dispose();
         _pendingVideoCommit = null;
-        BeginVideoHandoff();
+        if (ShowDynamicWallpaper && !string.IsNullOrWhiteSpace(_availableVideoSource))
+            BeginVideoHandoff();
+        else
+            ClearVideoSource();
 
         _appCode = game?.AppCode ?? string.Empty;
         IsDashboardOpen = _openDashboards.Contains(_appCode);
@@ -936,12 +984,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
                 _pendingVideoCommit = null;
                 if (!IsArtworkCurrent(generation, cancellationToken)) return;
 
-                CommitVideoSource(remoteSource, cancellationToken);
+                CommitVideoSource(remoteSource);
             }, TimeSpan.FromMilliseconds(remaining));
             return;
         }
 
-        CommitVideoSource(remoteSource, cancellationToken);
+        CommitVideoSource(remoteSource);
     }
 
     private void BeginVideoHandoff()
@@ -953,7 +1001,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         _videoHandoffUntil = Environment.TickCount64 + (long)VideoHandoffDuration.TotalMilliseconds;
     }
 
-    private void CommitVideoSource(string? remoteSource, CancellationToken cancellationToken)
+    private void CommitVideoSource(string? remoteSource)
     {
         if (string.IsNullOrWhiteSpace(remoteSource))
         {
@@ -963,6 +1011,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
         if (!string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal))
         {
+            CancelVideoCacheLoad();
             ReleaseVideoMemory();
             _videoRemoteSource = remoteSource;
             Volatile.Write(ref _videoCachedSource, null);
@@ -970,11 +1019,12 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         }
 
         HasVideo = true;
-        _ = LoadVideoAsync(remoteSource, cancellationToken);
+        if (IsDynamicBackgroundEnabled) EnsureVideoCached();
     }
 
     private void ClearVideoSource()
     {
+        CancelVideoCacheLoad();
         ReleaseVideoMemory();
         _videoRemoteSource = null;
         Volatile.Write(ref _videoCachedSource, null);
@@ -982,40 +1032,44 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
         HasVideo = false;
     }
 
-    private async Task LoadVideoAsync(string? remoteSource, CancellationToken cancellationToken)
+    private void EnsureVideoCached()
     {
-        if (string.IsNullOrWhiteSpace(remoteSource) ||
-            Volatile.Read(ref _videoCachedSource) is not null)
-        {
-            return;
-        }
+        if (_videoRemoteSource is not { Length: > 0 } source || _videoCacheLoad is not null ||
+            Volatile.Read(ref _videoCachedSource) is not null) return;
 
+        _videoCacheLoad = new CancellationTokenSource();
+        _ = LoadVideoAsync(source, _videoCacheLoad);
+    }
+
+    private void CancelVideoCacheLoad()
+    {
+        var load = _videoCacheLoad;
+        _videoCacheLoad = null;
+        load?.Cancel();
+    }
+
+    private async Task LoadVideoAsync(string remoteSource, CancellationTokenSource load)
+    {
         var cacheEpoch = Volatile.Read(ref _videoCacheEpoch);
-        string? cached;
         try
         {
-            cached = await _mediaCache
-                .GetAsync(remoteSource, MediaCacheKind.Video, cancellationToken);
+            var cached = await _mediaCache.GetAsync(remoteSource, MediaCacheKind.Video, load.Token);
+            if (cached is not null && ReferenceEquals(_videoCacheLoad, load) &&
+                cacheEpoch == Volatile.Read(ref _videoCacheEpoch))
+                Volatile.Write(ref _videoCachedSource, cached);
         }
         catch (OperationCanceledException)
         {
-            return;
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[video-cache] download failed ({ex.GetType().Name}).");
-            return;
         }
-
-        if (cached is null ||
-            cancellationToken.IsCancellationRequested ||
-            cacheEpoch != Volatile.Read(ref _videoCacheEpoch) ||
-            !string.Equals(_videoRemoteSource, remoteSource, StringComparison.Ordinal))
+        finally
         {
-            return;
+            if (ReferenceEquals(_videoCacheLoad, load)) _videoCacheLoad = null;
+            load.Dispose();
         }
-
-        Volatile.Write(ref _videoCachedSource, cached);
     }
 
     private void SetAvailableVideoSource(string? source)
@@ -1041,6 +1095,7 @@ public sealed class GameHomeViewModel : ViewModelBase, IDisposable
 
     private void ResetCachedVideoSource()
     {
+        CancelVideoCacheLoad();
         var cached = Interlocked.Exchange(ref _videoCachedSource, null);
         if (cached is not null && string.Equals(cached, _availableVideoSource, StringComparison.Ordinal))
         {

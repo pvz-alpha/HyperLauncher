@@ -3,28 +3,28 @@
              xmlns:controls="using:HyperLauncher.Controls.Overlays"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="340" d:DesignHeight="240"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="64"
              x:Class="HyperLauncher.Controls.Overlays.ToastHost"
              x:DataType="controls:ToastHostViewModel"
-             x:CompileBindings="True">
+             x:CompileBindings="True"
+             ClipToBounds="False">
 
   <UserControl.Styles>
     <StyleInclude Source="avares://HyperLauncher/Themes/Controls/Toast.axaml" />
   </UserControl.Styles>
 
-  <ItemsControl Width="320"
-                HorizontalAlignment="Center"
+  <ItemsControl HorizontalAlignment="Center"
                 VerticalAlignment="Top"
-                Margin="0,16,0,0"
+                ClipToBounds="False"
                 ItemsSource="{Binding Toasts}">
     <ItemsControl.ItemsPanel>
       <ItemsPanelTemplate>
-        <StackPanel Orientation="Vertical" Spacing="{StaticResource HlSpacing8}" />
+        <Panel ClipToBounds="False" />
       </ItemsPanelTemplate>
     </ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate>
       <DataTemplate x:DataType="controls:ToastEntry">
-        <controls:ToastCard />
+        <controls:ToastCard HorizontalAlignment="Center" />
       </DataTemplate>
     </ItemsControl.ItemTemplate>
   </ItemsControl>

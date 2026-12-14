@@ -35,7 +35,7 @@ public partial class BannerCarousel : UserControl
 
         ApplyThemeInterval();
         ApplyMotionPreference();
-        HookWindowActivation(TopLevel.GetTopLevel(this) as WindowBase);
+        HookWindowVisibility(TopLevel.GetTopLevel(this) as Window);
         Activate();
     }
 
@@ -56,7 +56,7 @@ public partial class BannerCarousel : UserControl
         _windowHooks.Clear();
         ApplyThemeInterval();
         ApplyMotionPreference();
-        HookWindowActivation(TopLevel.GetTopLevel(this) as WindowBase);
+        HookWindowVisibility(TopLevel.GetTopLevel(this) as Window);
         Activate();
     }
 
@@ -100,13 +100,23 @@ public partial class BannerCarousel : UserControl
             : new PageSlide(TimeSpan.FromMilliseconds(360), PageSlide.SlideAxis.Horizontal);
     }
 
-    private void HookWindowActivation(WindowBase? window)
+    private void HookWindowVisibility(Window? window)
     {
-        if (ViewModel is not { } vm || window is null) return;
+        if (ViewModel is not { } vm) return;
+        if (window is null)
+        {
+            vm.IsWindowShown = false;
+            return;
+        }
 
-        vm.IsWindowActive = window.IsActive;
-        _windowHooks.Add(window.GetObservable(WindowBase.IsActiveProperty)
-            .Subscribe(active => vm.IsWindowActive = active));
+        void SyncWindowShown() =>
+            vm.IsWindowShown = window.IsVisible && window.WindowState != WindowState.Minimized;
+
+        SyncWindowShown();
+        _windowHooks.Add(window.GetObservable(IsVisibleProperty)
+            .Subscribe(_ => SyncWindowShown()));
+        _windowHooks.Add(window.GetObservable(Window.WindowStateProperty)
+            .Subscribe(_ => SyncWindowShown()));
     }
 
     private void Activate()

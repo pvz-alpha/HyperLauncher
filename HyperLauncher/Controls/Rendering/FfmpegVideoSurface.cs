@@ -260,6 +260,15 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
         StartSource(source, force: true);
     }
 
+    /// <summary>
+    /// 立即取消待定退场并停止解码、清除当前帧；供主窗最小化或隐藏时即时释放解码资源。
+    /// </summary>
+    internal void StopImmediately()
+    {
+        if (_disposed) return;
+        StopPlayback(preserveFrame: false);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -414,6 +423,13 @@ public sealed unsafe class FfmpegVideoSurface : Control, IDisposable
 
         // 事件处理器可能同步恢复或切换视频源，此时不再安排旧请求的停播。
         if (!_isClosing || generation != Volatile.Read(ref _closeGeneration)) return;
+
+        if (CloseDelay <= TimeSpan.Zero)
+        {
+            _isClosing = false;
+            StopPlayback();
+            return;
+        }
 
         _pendingClose = DispatcherTimer.RunOnce(() =>
         {

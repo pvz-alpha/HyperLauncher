@@ -1,12 +1,11 @@
 using HyperLauncher.Services.Dialogs;
-using HyperLauncher.Services.Notifications;
 using HyperSDK.Abstractions;
 
 namespace HyperLauncher.Services.Games;
 
 public sealed class RunningGameGuard(
     IGameProcessLauncher processes, IGameRegistry registry, IDialogService dialogs,
-    ILocalizationService localization, IToastService toasts)
+    ILocalizationService localization)
 {
     public async Task<bool> ConfirmClosedAsync(string appCode, Func<bool>? isCurrent = null)
     {
@@ -22,9 +21,6 @@ public sealed class RunningGameGuard(
             localization["gameresource.cancel"]);
         if (!confirmed || isCurrent?.Invoke() is false) return false;
 
-        if (await processes.CloseTrackedGameAsync(appCode)) return true;
-
-        toasts.Show(localization["error.game_running"], ToastKind.Warning);
-        return false;
+        return await processes.CloseTrackedGameAsync(appCode);
     }
 }

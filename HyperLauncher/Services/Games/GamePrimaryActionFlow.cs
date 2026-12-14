@@ -1,5 +1,4 @@
 using HyperLauncher.Services.Dialogs;
-using HyperLauncher.Services.Notifications;
 using HyperLauncher.Services.Shell;
 using HyperLauncher.ViewModels.Dialogs.Confirmations;
 using HyperSDK.Abstractions;
@@ -11,7 +10,7 @@ namespace HyperLauncher.Services.Games;
 
 public sealed class GamePrimaryActionFlow(
     GameActionService actions, IGameSelectionService selection, ISettingsService settings, IDialogService dialogs,
-    ILocalizationService localization, LauncherShortcutService shortcuts, IToastService toasts,
+    ILocalizationService localization, LauncherShortcutService shortcuts,
     RunningGameGuard runningGame, LauncherProtocolGate protocol, PreDownloadService preDownload,
     EndfieldDriverAdvisory driverAdvisory, GamePurchaseGate purchaseGate, IGameRegistry registry,
     BootstrapContext bootstrap)
@@ -130,7 +129,9 @@ public sealed class GamePrimaryActionFlow(
             var current = await GameProbe.FindInstallForRelinkAsync(install.InstallPath, known);
             if (current != install)
             {
-                toasts.Show(localization["gameresource.game_installation_not_found"], ToastKind.Warning);
+                await dialogs.ConfirmAsync(new ConfirmRequest(localization["gameresource.prompt"],
+                    localization["gameresource.game_installation_not_found"], localization["gameresource.ok"],
+                    ShowCancel: false));
                 return false;
             }
             if (settings.Launcher.Publisher != publisher || selection.CurrentGame?.AppCode != game.AppCode) return false;
@@ -149,8 +150,8 @@ public sealed class GamePrimaryActionFlow(
 
         await settings.UpdateLauncherAsync(launcher =>
             launcher with { CreateDesktopShortcutOnInstall = detail.CreateDesktopShortcut });
-        if (detail.CreateDesktopShortcut && !await shortcuts.CreateAsync(game.AppCode))
-            toasts.Show(localization["mainBtn.toast.shortcutFailed"], ToastKind.Warning);
+        if (detail.CreateDesktopShortcut)
+            await shortcuts.CreateAsync(game.AppCode);
         return true;
     }
 

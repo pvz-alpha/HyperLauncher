@@ -255,7 +255,7 @@
 
     <Panel Name="WallpaperControls"
            Classes.motion-reduced="{Binding IsMotionReduced}"
-           IsVisible="{Binding HasVideo}"
+           IsVisible="{Binding ShowWallpaperControls}"
            GotFocus="OnWallpaperFocusChanged" LostFocus="OnWallpaperFocusChanged">
       <Border Classes="wallpaper-reveal"
               Classes.revealed="{Binding #WallpaperHotZone.IsPointerOver}"
@@ -339,25 +339,31 @@
                                              Easing="0.25,0.1,0.25,1" />
             </Transitions>
           </Panel.Transitions>
-          <Border
-                  Height="{StaticResource HlBannerBlockHeight}"
+          <Border Height="{StaticResource HlBannerBlockHeight}"
                   CornerRadius="{StaticResource HlCornerRadiusXLarge}"
-                  ClipToBounds="True"
-                  BorderThickness="{StaticResource HlBorderThicknessThin}"
-                  BorderBrush="{DynamicResource HlBorderBrush}"
                   Background="Transparent"
                   BoxShadow="{StaticResource HlShadowLevel2}"
                   IsVisible="{Binding HasFooterContent}">
-            <StackPanel Orientation="Horizontal">
-              <homeControls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
-                                       Height="{StaticResource HlBannerBlockHeight}"
-                                       IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
-              <homeControls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
-                                    Height="{StaticResource HlAnnouncementPanelHeight}"
-                                    Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
-                                    IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
-                                    IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasNotices}" />
-            </StackPanel>
+            <Panel>
+              <Border CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                      ClipToBounds="True">
+                <StackPanel Orientation="Horizontal">
+                  <homeControls:BannerCarousel Width="{StaticResource HlBannerBlockWidth}"
+                                           Height="{StaticResource HlBannerBlockHeight}"
+                                           IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}" />
+                  <homeControls:NoticePanel Width="{StaticResource HlAnnouncementPanelWidth}"
+                                        Height="{StaticResource HlAnnouncementPanelHeight}"
+                                        Accent="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).Action.Accent}"
+                                        IsMotionReduced="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).IsMotionReduced}"
+                                        HasBanner="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).ShowBanners}"
+                                        IsVisible="{Binding $parent[Grid].((vm:GameHomeViewModel)DataContext).HasNotices}" />
+                </StackPanel>
+              </Border>
+              <Border CornerRadius="{StaticResource HlCornerRadiusXLarge}"
+                      BorderThickness="{StaticResource HlBorderThicknessHairline}"
+                      BorderBrush="{DynamicResource HlBorderBrush}"
+                      IsHitTestVisible="False" />
+            </Panel>
           </Border>
 
           <Border
@@ -379,7 +385,7 @@
               <TextBlock Theme="{StaticResource HlTextLabel}"
                          Foreground="{DynamicResource HlTextPrimaryBrush}"
                          VerticalAlignment="Center"
-                         MaxWidth="340"
+                         MaxWidth="280"
                          TextWrapping="Wrap"
                          Text="{Binding Strings.NoContent}" />
             </StackPanel>

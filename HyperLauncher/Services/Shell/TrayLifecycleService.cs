@@ -11,6 +11,7 @@ using HyperLauncher.Views;
 using HyperSDK.Abstractions;
 using HyperSDK.Models;
 using HyperSDK.Orchestration;
+using HyperSDK.Platform;
 
 namespace HyperLauncher.Services.Shell;
 
@@ -22,6 +23,8 @@ internal sealed class TrayLifecycleService : IDisposable
     private static readonly Uri TrayIconUri =
         new("avares://HyperLauncher/Assets/Brand/app.ico");
 
+    private static readonly TimeSpan TaskbarRefreshRestoreDelay = TimeSpan.FromMilliseconds(200);
+
     private readonly IClassicDesktopStyleApplicationLifetime _desktop;
     private readonly MainWindow _window;
     private readonly ISettingsService _settings;
@@ -29,12 +32,16 @@ internal sealed class TrayLifecycleService : IDisposable
     private readonly IDialogService _dialogs;
     private readonly GameActionService _actions;
     private readonly PreDownloadService _preDownload;
+    private readonly string _appUserModelId;
+    private readonly string? _launcherExecutablePath;
     private readonly NativeMenuItem _showWindowItem;
     private readonly NativeMenuItem _exitItem;
     private readonly TrayIcon _trayIcon;
     private readonly IDisposable? _activationSubscription;
     private readonly IDisposable _languageSubscription;
 
+    private IDisposable? _taskbarRestoreTimer;
+    private string? _appliedAppIconPath;
     private long _lastTrayClickTimestamp;
     private bool _exitRequested;
     private bool _confirmingExit;
@@ -51,7 +58,9 @@ internal sealed class TrayLifecycleService : IDisposable
         INavigationService navigation,
         IDialogService dialogs,
         GameActionService actions,
-        PreDownloadService preDownload)
+        PreDownloadService preDownload,
+        string appUserModelId,
+        string? launcherExecutablePath)
     {
         ArgumentNullException.ThrowIfNull(desktop);
         ArgumentNullException.ThrowIfNull(window);
@@ -65,6 +74,8 @@ internal sealed class TrayLifecycleService : IDisposable
         _dialogs = dialogs;
         _actions = actions;
         _preDownload = preDownload;
+        _appUserModelId = appUserModelId;
+        _launcherExecutablePath = launcherExecutablePath;
 
         _showWindowItem = new NativeMenuItem();
         _exitItem = new NativeMenuItem();
@@ -87,10 +98,14 @@ internal sealed class TrayLifecycleService : IDisposable
 
         UpdateMenuText();
 
+        _window.Opened += OnWindowOpened;
         _window.Closing += OnWindowClosing;
+        _window.Closed += OnWindowClosed;
         _showWindowItem.Click += OnShowWindowClicked;
         _exitItem.Click += OnExitClicked;
         _trayIcon.Clicked += OnTrayIconClicked;
+
+        ApplyWindowShellIdentity();
 
         _languageSubscription = _localization.LanguageChanged
             .Skip(1)
@@ -212,6 +227,86 @@ internal sealed class TrayLifecycleService : IDisposable
         ShowMainWindow();
     }
 
+    internal void ApplyAppIcon(string? iconPath) => RunOnUiThread(() =>
+    {
+        if (_disposed) return;
+        _appliedAppIconPath = iconPath;
+        try
+        {
+            WindowIcon icon;
+            if (!string.IsNullOrWhiteSpace(iconPath) && File.Exists(iconPath))
+            {
+                using var stream = File.OpenRead(iconPath);
+                icon = new WindowIcon(stream);
+            }
+            else
+            {
+                using var fallback = AssetLoader.Open(TrayIconUri);
+                icon = new WindowIcon(fallback);
+            }
+
+            _window.Icon = icon;
+            _trayIcon.Icon = icon;
+        }
+        catch (Exception)
+        {
+            // 图标读取失败时保留当前窗口与托盘图标。
+        }
+
+        ApplyWindowShellIdentity();
+    });
+
+    /// <summary>
+    /// 对应官方 0x1401C61F0 -> 0x1401C64B0：合作渠道图标更新并完成 Shell 快捷方式同步后，
+    /// 临时将主窗口 AUMID 切至 .IconRefresh 并在 200ms 后恢复，促使任务栏重绘分组图标。
+    /// </summary>
+    internal void ScheduleTaskbarIconRefresh() => RunOnUiThread(() =>
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(_appUserModelId)) return;
+        var hwnd = _window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (hwnd == 0) return;
+
+        _taskbarRestoreTimer?.Dispose();
+        _taskbarRestoreTimer = null;
+
+        if (!ShellWindowIdentity.TryDetachTaskbarGroup(hwnd, _appUserModelId))
+            return;
+
+        _taskbarRestoreTimer = DispatcherTimer.RunOnce(() =>
+        {
+            _taskbarRestoreTimer = null;
+            if (_disposed) return;
+            var currentHwnd = _window.TryGetPlatformHandle()?.Handle ?? 0;
+            if (currentHwnd != 0)
+                _ = ShellWindowIdentity.TryRestoreTaskbarGroup(currentHwnd, _appUserModelId);
+        }, TaskbarRefreshRestoreDelay);
+    });
+
+    private void OnWindowOpened(object? sender, EventArgs e) => ApplyWindowShellIdentity();
+
+    private void OnWindowClosed(object? sender, EventArgs e) => ClearWindowShellIdentity();
+
+    private void ApplyWindowShellIdentity()
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(_appUserModelId) || string.IsNullOrWhiteSpace(_launcherExecutablePath))
+            return;
+        var hwnd = _window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (hwnd == 0) return;
+
+        _ = ShellWindowIdentity.TryApplyWindowProperties(
+            hwnd, _appUserModelId, _launcherExecutablePath, _window.Title ?? "HyperLauncher", _appliedAppIconPath);
+    }
+
+    private void ClearWindowShellIdentity()
+    {
+        _taskbarRestoreTimer?.Dispose();
+        _taskbarRestoreTimer = null;
+
+        var hwnd = _window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (hwnd != 0)
+            _ = ShellWindowIdentity.TryClearWindowProperties(hwnd);
+    }
+
     private void ShowMainWindow()
     {
         if (_disposed)
@@ -263,11 +358,14 @@ internal sealed class TrayLifecycleService : IDisposable
         }
 
         _disposed = true;
+        ClearWindowShellIdentity();
 
         _activationSubscription?.Dispose();
         _languageSubscription.Dispose();
 
+        _window.Opened -= OnWindowOpened;
         _window.Closing -= OnWindowClosing;
+        _window.Closed -= OnWindowClosed;
         _showWindowItem.Click -= OnShowWindowClicked;
         _exitItem.Click -= OnExitClicked;
         _trayIcon.Clicked -= OnTrayIconClicked;

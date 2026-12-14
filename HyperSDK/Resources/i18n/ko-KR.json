@@ -711,5 +711,6 @@
   "web.progress.downloadSpeed": "다운로드 속도",
   "web.progress.remainingTime": "남은 예상 시간",
   "web.progress.retrievalSpeed": "리소스 로딩 속도",
-  "webdata.create_game_shortcut_successful": "추가 완료"
+  "webdata.create_game_shortcut_successful": "추가 완료",
+  "dynamic_bg.system_resources_low": "시스템 리소스 부족이 감지되어 정적 배경으로 자동 전환되었습니다."
 }

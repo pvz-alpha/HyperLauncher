@@ -249,29 +249,6 @@
               </Grid>
             </HeaderedContentControl>
 
-            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding AppearanceHeader}">
-              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="14">
-                <StackPanel Spacing="3">
-                  <TextBlock Classes="dialog-label" Text="{Binding ImmersionLabel}" />
-                  <TextBlock Classes="dialog-hint" Text="{Binding ImmersionHint}" />
-                </StackPanel>
-                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
-                              IsChecked="{Binding ImmersionMode, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding ImmersionLabel}" />
-                <StackPanel Grid.Row="1" Spacing="3">
-                  <TextBlock Classes="dialog-label" Text="{Binding ReduceMotionLabel}" />
-                  <TextBlock Classes="dialog-hint" Text="{Binding ReduceMotionHint}" />
-                </StackPanel>
-                <ToggleButton Grid.Row="1" Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
-                              IsChecked="{Binding ReduceMotion, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding ReduceMotionLabel}" />
-                <TextBlock Grid.Row="2" Classes="dialog-label" Text="{Binding DynamicWallpaperLabel}" />
-                <ToggleButton Grid.Row="2" Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Center"
-                              IsChecked="{Binding DynamicWallpaper, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding DynamicWallpaperLabel}" />
-              </Grid>
-            </HeaderedContentControl>
-
             <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding StorageHeader}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -290,6 +267,47 @@
                               IsChecked="{Binding AuditMode, Mode=TwoWay}"
                               AutomationProperties.Name="{Binding AuditModeLabel}"
                               Click="OnAuditModeClick" />
+              </Grid>
+            </HeaderedContentControl>
+
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Theme="{DynamicResource HlSettingsPage}" Header="{Binding PageDisplayTabHeader}"
+               AutomationProperties.Name="{Binding PageDisplayTabHeader}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="settings-page">
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding BackgroundHeader}"
+                                    Padding="18,16">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="dialog-label" Text="{Binding DynamicBackgroundLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding DynamicBackgroundHint}" />
+                </StackPanel>
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding DynamicBackgroundEnabled, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding DynamicBackgroundLabel}" />
+              </Grid>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Theme="{DynamicResource HlSettingsCard}" Header="{Binding AppearanceHeader}">
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="14">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="dialog-label" Text="{Binding ImmersionLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding ImmersionHint}" />
+                </StackPanel>
+                <ToggleButton Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding ImmersionMode, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding ImmersionLabel}" />
+                <StackPanel Grid.Row="1" Spacing="3">
+                  <TextBlock Classes="dialog-label" Text="{Binding ReduceMotionLabel}" />
+                  <TextBlock Classes="dialog-hint" Text="{Binding ReduceMotionHint}" />
+                </StackPanel>
+                <ToggleButton Grid.Row="1" Grid.Column="1" Theme="{DynamicResource HlSettingsSwitch}" VerticalAlignment="Top"
+                              IsChecked="{Binding ReduceMotion, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding ReduceMotionLabel}" />
               </Grid>
             </HeaderedContentControl>
 

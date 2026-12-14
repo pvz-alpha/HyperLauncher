@@ -202,13 +202,15 @@ public sealed record MainContent
     {
         if (response is null) return Empty with { FromCache = fromCache };
 
+        var banner = response.Find(ProxyKind.Banner);
+        var announcement = response.Find(ProxyKind.Announcement);
         return new MainContent
         {
             Sidebar = response.Find(ProxyKind.Sidebar)?.Sidebar,
             SingleEnt = response.Find(ProxyKind.SingleEnt)?.SingleEnt,
             MainBackgroundImage = response.Find(ProxyKind.MainBackgroundImage)?.MainBackgroundImage,
-            Banner = response.Find(ProxyKind.Banner)?.Banner,
-            Announcement = response.Find(ProxyKind.Announcement)?.Announcement,
+            Banner = banner?.LatestBanner ?? banner?.Banner,
+            Announcement = announcement?.LatestAnnouncement ?? announcement?.Announcement,
             UrlConfig = response.Find(ProxyKind.UrlConfig)?.UrlConfig,
             GameImage = response.Find(ProxyKind.GameImage)?.GameImage,
             FromCache = fromCache,

@@ -1,62 +1,26 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <Styles.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://HyperLauncher/Themes/Animations.axaml" />
-      </ResourceDictionary.MergedDictionaries>
-    </ResourceDictionary>
-  </Styles.Resources>
-
+  <!-- 官方 1.7.3 CToastWnd 样式（Games.exe 0x140208B10 / 0x140209530 / 0x140208000）：
+       background-color: rgba(24,23,26,243); border-radius: 8px; border: 1px solid rgba(255,255,255,26);
+       font-size: 14px; color: rgb(255,255,255); 200ms 线性淡入淡出，无位移。 -->
   <Style Selector="Border.hl-toast">
-    <Setter Property="Background" Value="{DynamicResource HlSurfaceStrongBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderBrush}" />
-    <Setter Property="BorderThickness" Value="{DynamicResource HlBorderThicknessThin}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusMedium}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource HlShadowLevel2}" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" />
-      </Transitions>
-    </Setter>
-  </Style>
-
-  <Style Selector="Border.hl-toast:pointerover">
-    <Setter Property="Background" Value="{DynamicResource HlPaneBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource HlBorderStrongBrush}" />
+    <Setter Property="Background" Value="#F318171A" />
+    <Setter Property="BorderBrush" Value="#1AFFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="BoxShadow" Value="0 2 10 0 #70000000" />
+    <Setter Property="Padding" Value="17,11,17,12" />
+    <Setter Property="MinHeight" Value="41" />
+    <Setter Property="MaxWidth" Value="800" />
   </Style>
 
   <Style Selector="Border.hl-toast.motion">
-    <Style.Animations>
-      <Animation Duration="{StaticResource HlDurationPanel}"
-                 Easing="{StaticResource HlEaseStandard}"
-                 FillMode="None">
-        <KeyFrame Cue="0%">
-          <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="-14" />
-        </KeyFrame>
-        <KeyFrame Cue="100%">
-          <Setter Property="Opacity" Value="1" />
-          <Setter Property="TranslateTransform.Y" Value="0" />
-        </KeyFrame>
-      </Animation>
-    </Style.Animations>
-  </Style>
-
-  <Style Selector="Border.hl-toast.reduced">
-    <Style.Animations>
-      <Animation Duration="{StaticResource HlDurationFast}"
-                 Easing="{StaticResource HlEaseStandard}"
-                 FillMode="None">
-        <KeyFrame Cue="0%">
-          <Setter Property="Opacity" Value="0" />
-        </KeyFrame>
-        <KeyFrame Cue="100%">
-          <Setter Property="Opacity" Value="1" />
-        </KeyFrame>
-      </Animation>
-    </Style.Animations>
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.2" />
+      </Transitions>
+    </Setter>
   </Style>
 
 </Styles>

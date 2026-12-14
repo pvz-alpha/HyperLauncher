@@ -711,5 +711,6 @@
   "web.progress.downloadSpeed": "Velocidad de descarga",
   "web.progress.remainingTime": "Tiempo est. restante",
   "web.progress.retrievalSpeed": "Velocidad de recuperación de recursos",
-  "webdata.create_game_shortcut_successful": "Agregado correctamente."
+  "webdata.create_game_shortcut_successful": "Agregado correctamente.",
+  "dynamic_bg.system_resources_low": "Recursos del sistema insuficientes. Se cambió al fondo estático de manera automática."
 }

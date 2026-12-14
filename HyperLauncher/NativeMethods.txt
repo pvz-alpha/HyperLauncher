@@ -22,3 +22,12 @@ GetTokenInformation
 TOKEN_ACCESS_MASK
 TOKEN_INFORMATION_CLASS
 TOKEN_ELEVATION
+GetForegroundWindow
+GetWindowThreadProcessId
+IsChild
+SetThreadDpiAwarenessContext
+GetPhysicalCursorPos
+SetPhysicalCursorPos
+GetAsyncKeyState
+GetSystemMetrics
+SendInput

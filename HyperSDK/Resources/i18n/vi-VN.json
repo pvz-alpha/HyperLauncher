@@ -698,5 +698,6 @@
   "web.progress.downloadSpeed": "Tốc độ tải",
   "web.progress.remainingTime": "Ước tính thời gian còn lại",
   "web.progress.retrievalSpeed": "Tốc độ truy xuất tài nguyên",
-  "webdata.create_game_shortcut_successful": "Đã thêm thành công."
+  "webdata.create_game_shortcut_successful": "Đã thêm thành công.",
+  "dynamic_bg.system_resources_low": "Phát hiện không đủ tài nguyên hệ thống, đã tự động chuyển sang hình nền tĩnh"
 }

@@ -36,11 +36,25 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.GameInput" Version="4.1.324" PrivateAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="System.CommandLine" Version="3.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="runtimes\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="$(PkgMicrosoft_GameInput)\native\bin\x64\GameInputRedist.dll"
+             Link="GameInputRedist.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_GameInput)\LICENSE.txt"
+             Link="Licenses\GameInput\LICENSE.txt"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_GameInput)\NOTICE.txt"
+             Link="Licenses\GameInput\NOTICE.txt"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
 
     <!-- 项目协议与第三方许可证声明，随编译产物分发。 -->
     <Content Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

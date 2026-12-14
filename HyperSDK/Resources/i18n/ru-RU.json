@@ -711,5 +711,6 @@
   "web.progress.downloadSpeed": "Скорость загрузки",
   "web.progress.remainingTime": "Осталось",
   "web.progress.retrievalSpeed": "Скорость извлечения ресурсов",
-  "webdata.create_game_shortcut_successful": "Ярлык добавлен."
+  "webdata.create_game_shortcut_successful": "Ярлык добавлен.",
+  "dynamic_bg.system_resources_low": "Недостаточно системных ресурсов. Фон автоматически изменен на статичный."
 }

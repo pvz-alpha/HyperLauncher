@@ -23,6 +23,7 @@ public sealed class MediaLink : ReactiveObject
     public string? IconKey => Media.ToUpperInvariant() switch
     {
         "BILIBILI" => "IconMediaBilibili",
+        "CLOUDGAME" => "IconMediaCloudGame",
         "CS" or "CS_GL" => "IconMediaCs",
         "DISCORD" => "IconMediaDiscord",
         "DOUYIN" or "TIKTOK" => "IconMediaDouyin",
@@ -32,6 +33,7 @@ public sealed class MediaLink : ReactiveObject
         "TAPTAP" => "IconMediaTaptap",
         "WECHAT" => "IconMediaWechat",
         "WEIBO" => "IconMediaWeibo",
+        "WHATSAPP" => "IconMediaWhatsApp",
         "X" => "IconMediaX",
         "XIAOHONGSHU" => "IconMediaXiaohongshu",
         "YOUTUBE" => "IconMediaYouTube",

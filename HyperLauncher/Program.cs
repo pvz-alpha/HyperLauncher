@@ -52,6 +52,7 @@ internal sealed class Program
         }
 
         Guard = guard;
+        _ = ShellWindowIdentity.TrySetProcessAppUserModelId(ShellWindowIdentity.BuildAppUserModelId(Bootstrap));
 
         try
         {

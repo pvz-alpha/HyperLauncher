@@ -698,5 +698,6 @@
   "web.progress.downloadSpeed": "ความเร็วการโหลด",
   "web.progress.remainingTime": "เหลืออีกประมาณ",
   "web.progress.retrievalSpeed": "ความเร็วในการดึงทรัพยากร",
-  "webdata.create_game_shortcut_successful": "เพิ่มสำเร็จแล้ว"
+  "webdata.create_game_shortcut_successful": "เพิ่มสำเร็จแล้ว",
+  "dynamic_bg.system_resources_low": "ตรวจพบทรัพยากรระบบไม่เพียงพอ จึงมีการสลับเป็นพื้นหลังภาพนิ่งโดยอัตโนมัติ"
 }

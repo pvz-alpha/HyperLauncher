@@ -2,7 +2,6 @@ using System.Net.Mail;
 using Avalonia.Media.Imaging;
 using HyperLauncher.Services.Content;
 using HyperLauncher.Services.Dialogs;
-using HyperLauncher.Services.Notifications;
 using HyperLauncher.ViewModels.Dialogs.Confirmations;
 using HyperLauncher.Composition;
 using HyperSDK.Abstractions;
@@ -21,7 +20,6 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     private const int CodeCooldownSeconds = 60;
 
     private readonly IAccountService _account;
-    private readonly IToastService _toasts;
     private readonly IDialogPlatform _platform;
 
     private CancellationTokenSource? _operation;
@@ -40,13 +38,11 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
         IDialogService dialogs,
         ILocalizationService localization,
         IAccountService account,
-        IToastService toasts,
         IDialogPlatform platform,
         LauncherRegion region)
         : base(dialogs, localization)
     {
         _account = account;
-        _toasts = toasts;
         _platform = platform;
         _user = account.CurrentUser;
         CanScan = region == LauncherRegion.China;
@@ -74,7 +70,6 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
             AppHost.GetForDesign<IDialogService>(),
             AppHost.GetForDesign<ILocalizationService>(),
             AppHost.GetForDesign<IAccountService>(),
-            AppHost.GetForDesign<IToastService>(),
             NullDialogPlatform.Instance,
             LauncherRegion.China)
     {
@@ -354,10 +349,7 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
 
         if (result is null) return;
         if (result.Sent)
-        {
             StartCountdown();
-            _toasts.Show("验证码已发送", ToastKind.Success);
-        }
     }
 
     private async Task SignInWithPhoneCodeAsync()
@@ -606,7 +598,6 @@ public sealed class LoginViewModel : DialogViewModelBase, IDisposable
     {
         Password = "";
         PhoneCode = "";
-        _toasts.Show("登录成功", ToastKind.Success);
         RequestClose();
     }
 

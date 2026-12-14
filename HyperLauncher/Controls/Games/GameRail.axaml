@@ -2,13 +2,17 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HyperLauncher.ViewModels.Games"
              xmlns:controls="using:HyperLauncher.Controls.Games"
-             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="88" d:DesignHeight="700"
              x:Class="HyperLauncher.Controls.Games.GameRail"
              x:DataType="vm:GameRailViewModel"
              Width="{StaticResource HlSidebarWidth}">
+
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="RailSelectedBorderBrush" Color="#BFFFFFFF" />
+    <SolidColorBrush x:Key="RailHoverBorderBrush" Color="#59FFFFFF" />
+  </UserControl.Resources>
 
   <Border Name="Root"
           x:DataType="vm:GameRailViewModel"
@@ -19,13 +23,14 @@
           CornerRadius="{StaticResource HlCornerRadiusPane}"
           ClipToBounds="True">
 
-    <Grid Name="RailLayout" Classes.motion="{Binding UseMotion}" RowDefinitions="Auto,*,Auto">
+    <Grid Name="RailLayout" Classes.motion="{Binding UseMotion}" Classes.catalog="{Binding IsAllGamesOpen}"
+          RowDefinitions="Auto,*,Auto">
 
-      <Panel Grid.Row="0" Height="76">
+      <Panel Grid.Row="0" Height="88">
         <Image Source="{StaticResource IconArtHypergryphLogo}"
-               Width="34"
+               Width="54" Height="48"
                Stretch="Uniform"
-               HorizontalAlignment="Center" />
+               HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Panel>
 
       <Panel Grid.Row="1" Name="TileSurface" ClipToBounds="True">
@@ -33,72 +38,52 @@
         <ScrollViewer Name="TileScroll"
                       VerticalScrollBarVisibility="Hidden"
                       HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl Name="Tiles" ItemsSource="{Binding Games}" Padding="0,4" VerticalAlignment="Center">
+          <ItemsControl Name="Tiles" ItemsSource="{Binding Games}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:GameTileViewModel">
 
-                <Panel Height="68" Cursor="Hand">
+                <Border Name="Tile"
+                        Classes.selected="{Binding IsSelected}"
+                        Width="60" Height="60"
+                        Cursor="Hand"
+                        ToolTip.Tip="{Binding RailTooltip}"
+                        ToolTip.Placement="Right"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="2"
+                        CornerRadius="{StaticResource HlCornerRadiusLarge}">
 
-                  <Border Width="3" Height="26"
-                          HorizontalAlignment="Left"
-                          VerticalAlignment="Center"
-                          CornerRadius="0,2,2,0"
-                          Background="{Binding Accent}">
-                    <Border.IsVisible>
-                      <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
-                        <Binding Path="IsSelected" />
-                        <Binding Path="!$parent[controls:GameRail].((vm:GameRailViewModel)DataContext).IsAllGamesOpen" />
-                      </MultiBinding>
-                    </Border.IsVisible>
-                  </Border>
-
-                  <Border Name="Tile"
-                          Width="59" Height="59"
-                          ToolTip.Tip="{Binding RailTooltip}"
-                          ToolTip.Placement="Right"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center"
-                          Background="Transparent"
-                          BorderThickness="{StaticResource HlBorderThicknessThin}"
-                          BorderBrush="Transparent"
-                          CornerRadius="{StaticResource HlCornerRadiusLarge}">
-
-                    <Panel>
-                      <Border IsVisible="{Binding ShowBookingMark}" CornerRadius="12" ClipToBounds="True">
-                        <Panel>
-                          <Rectangle Name="BookingGlow" Classes.ready="{Binding ShowBookingMark}" Width="38" Height="94"
-                                     HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Rectangle.Fill>
-                              <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-                                <GradientStop Offset="0" Color="Transparent" />
-                                <GradientStop Offset="0.333" Color="White" />
-                                <GradientStop Offset="0.667" Color="White" />
-                                <GradientStop Offset="1" Color="Transparent" />
-                              </LinearGradientBrush>
-                            </Rectangle.Fill>
-                            <Rectangle.RenderTransform>
-                              <RotateTransform />
-                            </Rectangle.RenderTransform>
-                          </Rectangle>
-                          <Border Margin="2" CornerRadius="10" Background="#36323E" />
-                        </Panel>
-                      </Border>
-                      <Border CornerRadius="{StaticResource HlCornerRadiusLarge}"
-                              Background="{DynamicResource HlOverlay10Brush}"
-                              BorderThickness="{StaticResource HlBorderThicknessThin}"
-                              BorderBrush="{Binding Accent}">
-                        <Border.IsVisible>
-                          <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
-                            <Binding Path="IsSelected" />
-                            <Binding Path="!$parent[controls:GameRail].((vm:GameRailViewModel)DataContext).IsAllGamesOpen" />
-                          </MultiBinding>
-                        </Border.IsVisible>
-                      </Border>
-
-                      <Border Width="48" Height="48"
-                              CornerRadius="{StaticResource HlCornerRadiusMedium}"
-                              ClipToBounds="True"
-                              Background="{DynamicResource HlControlBackgroundBrush}">
+                  <Panel>
+                    <Border IsVisible="{Binding ShowBookingMark}" CornerRadius="12" ClipToBounds="True">
+                      <Panel>
+                        <Rectangle Name="BookingGlow" Classes.ready="{Binding ShowBookingMark}" Width="38" Height="94"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                          <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                              <GradientStop Offset="0" Color="Transparent" />
+                              <GradientStop Offset="0.333" Color="White" />
+                              <GradientStop Offset="0.667" Color="White" />
+                              <GradientStop Offset="1" Color="Transparent" />
+                            </LinearGradientBrush>
+                          </Rectangle.Fill>
+                          <Rectangle.RenderTransform>
+                            <RotateTransform />
+                          </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <Border Margin="2" CornerRadius="10" Background="#36323E" />
+                      </Panel>
+                    </Border>
+                    <Border Width="50" Height="50" CornerRadius="8"
+                            BorderThickness="1" BorderBrush="{DynamicResource HlBorderBrush}"
+                            Background="{DynamicResource HlControlBackgroundBrush}"
+                            BoxShadow="0 2 9 0 #8C000000">
+                      <Border CornerRadius="7" ClipToBounds="True">
                         <Panel>
                           <TextBlock Text="{Binding Monogram}"
                                      IsVisible="{Binding !HasIcon}"
@@ -139,9 +124,9 @@
                           </Border>
                         </Panel>
                       </Border>
-                    </Panel>
-                  </Border>
-                </Panel>
+                    </Border>
+                  </Panel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -155,7 +140,7 @@
         </Canvas>
       </Panel>
 
-      <Panel Grid.Row="2" Height="76">
+      <Panel Grid.Row="2" Height="96">
         <Button Name="AllGamesButton"
                 Classes="rail"
                 Classes.active="{Binding IsAllGamesOpen}"
@@ -163,7 +148,7 @@
                 AutomationProperties.Name="{Binding Strings.AllGames}"
                 ToolTip.Placement="Right" ToolTip.HorizontalOffset="-8">
 
-          <Grid Name="CatalogGlyph" RowDefinitions="*,*" ColumnDefinitions="*,*" Width="18" Height="18" RowSpacing="4" ColumnSpacing="4">
+          <Grid Name="CatalogGlyph" RowDefinitions="*,*" ColumnDefinitions="*,*" Width="14" Height="14" RowSpacing="2" ColumnSpacing="2">
             <Rectangle Grid.Row="0" Grid.Column="0" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
             <Rectangle Grid.Row="0" Grid.Column="1" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
             <Rectangle Grid.Row="1" Grid.Column="0" RadiusX="1.5" RadiusY="1.5" Fill="{Binding $parent[Button].Foreground}" />
@@ -233,9 +218,14 @@
       </Style.Animations>
     </Style>
 
+    <Style Selector="Border#Tile">
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Grid#RailLayout:not(.catalog) Border#Tile.selected">
+      <Setter Property="BorderBrush" Value="{StaticResource RailSelectedBorderBrush}" />
+    </Style>
     <Style Selector="Border#Tile:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource HlBorderHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource RailHoverBorderBrush}" />
     </Style>
 
     <Style Selector="Grid#RailLayout.motion Border#Tile">
@@ -243,8 +233,7 @@
       <Setter Property="Transitions">
         <Transitions>
           <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />
-          <BrushTransition Property="Background" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
-          <BrushTransition Property="BorderBrush" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.3" />
         </Transitions>
       </Setter>
     </Style>
@@ -253,46 +242,45 @@
     </Style>
 
     <Style Selector="Button.rail">
-      <Setter Property="Width" Value="44" />
-      <Setter Property="Height" Value="44" />
+      <Setter Property="Width" Value="56" />
+      <Setter Property="Height" Value="56" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="CornerRadius" Value="{StaticResource HlCornerRadiusLarge}" />
-      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource HlTextSubtleBrush}" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="2" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="ToolTip.Tip" Value="{Binding Strings.AllGames}" />
-    </Style>
-    <Style Selector="Button.rail:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
-    </Style>
-    <Style Selector="Button.rail:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundHoverBrush}" />
     </Style>
     <Style Selector="Grid#RailLayout.motion Button.rail /template/ ContentPresenter">
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="Background" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
-          <BrushTransition Property="Foreground" Duration="{StaticResource HlDurationNormal}" Easing="{StaticResource HlEaseStandard}" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.3" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Button.rail:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource HlControlBackgroundPressedBrush}" />
-    </Style>
-
     <Style Selector="Button.rail.active">
-      <Setter Property="Foreground" Value="{DynamicResource HlTextOnLightBrush}" />
       <Setter Property="ToolTip.Tip" Value="{Binding Strings.Back}" />
     </Style>
     <Style Selector="Button.rail.active /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource HlOverlay80Brush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource RailSelectedBorderBrush}" />
+    </Style>
+    <Style Selector="Button.rail:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{StaticResource RailHoverBorderBrush}" />
+    </Style>
+    <Style Selector="Button.rail:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HlOverlay08Brush}" />
+    </Style>
+    <Style Selector="Grid#CatalogGlyph">
+      <Setter Property="RenderTransform" Value="scaleX(1.4)" />
     </Style>
     <Style Selector="Grid#RailLayout.motion Grid#CatalogGlyph">
-      <Setter Property="RenderTransform" Value="rotate(0deg)" />
       <Setter Property="Transitions">
         <Transitions>
           <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.42,0,0.58,1" />

@@ -755,6 +755,10 @@
   "settings.general.auto_update_launcher": "自动更新启动器",
   "settings.general.clear_cache": "清理缓存",
   "settings.launcher_info": "关于",
+  "settings.page_display": "页面展示",
+  "settings.page_display.background_setting": "背景设置",
+  "settings.page_display.dynamic_background": "启动动态背景",
+  "settings.page_display.dynamic_background_hint": "开启后展示动态背景，若设备出现卡顿可关闭。",
   "settings.run_at_login_failed": "更改开机启动设置失败，请检查系统权限。",
   "settings.saved": "设置已保存",
   "settings.tab.about": "关于",
@@ -946,5 +950,6 @@
   "web.progress.downloadSpeed": "下载速度",
   "web.progress.remainingTime": "预计剩余时间",
   "web.progress.retrievalSpeed": "资源读取速度",
-  "webdata.create_game_shortcut_successful": "添加成功"
+  "webdata.create_game_shortcut_successful": "添加成功",
+  "dynamic_bg.system_resources_low": "检测到系统资源紧张，已自动切换为静态背景"
 }

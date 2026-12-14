@@ -701,5 +701,6 @@
   "web.progress.downloadSpeed": "Download-Geschwindigkeit",
   "web.progress.remainingTime": "Geschätzte Restdauer",
   "web.progress.retrievalSpeed": "Ressourcenabrufgeschwindigkeit",
-  "webdata.create_game_shortcut_successful": "Erfolgreich hinzugefügt."
+  "webdata.create_game_shortcut_successful": "Erfolgreich hinzugefügt.",
+  "dynamic_bg.system_resources_low": "Wegen unzureichender Systemressourcen wurde automatisch zum statischen Hintergrund gewechselt."
 }

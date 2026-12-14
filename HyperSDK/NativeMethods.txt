@@ -69,8 +69,13 @@ CoUninitialize
 CoTaskMemFree
 SHGetKnownFolderPath
 SHChangeNotify
+SHGetPropertyStoreForWindow
+SetCurrentProcessExplicitAppUserModelID
+PropVariantClear
 FOLDERID_Desktop
 FOLDERID_PublicDesktop
+FOLDERID_Programs
+FOLDERID_CommonPrograms
 SHOW_WINDOW_CMD
 WinVerifyTrust
 WINTRUST_ACTION_GENERIC_VERIFY_V2
@@ -80,3 +85,10 @@ WINTRUST_DATA
 WINTRUST_FILE_INFO
 CertGetNameString
 CERT_NAME_SIMPLE_DISPLAY_TYPE
+
+GetProcessTimes
+GetProcessMemoryInfo
+GetProcessIoCounters
+PROCESS_MEMORY_COUNTERS_EX
+IO_COUNTERS
+GetExitCodeProcess

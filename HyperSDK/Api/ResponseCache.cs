@@ -37,8 +37,16 @@ public static class ResponseCacheKeys
 
         return IsOfficialMainPageSet(kinds)
             ? MainContent(request)
-            : $"{MainContent(request)}+{string.Join(',', kinds.Order().Select(ProxyKindNames.ToWire))}";
+            : $"{MainContent(request)}+{string.Join(',', kinds.Order().Select(CacheKindName))}";
     }
+
+    // 新旧轮播和公告响应都可读取，保留旧缓存键以支持离线升级。
+    private static string CacheKindName(ProxyKind kind) => kind switch
+    {
+        ProxyKind.Banner => ProxyKindNames.Banner,
+        ProxyKind.Announcement => ProxyKindNames.Announcement,
+        _ => ProxyKindNames.ToWire(kind),
+    };
 
     private static bool IsOfficialMainPageSet(IReadOnlyList<ProxyKind> kinds)
     {
@@ -59,6 +67,9 @@ public static class ResponseCacheKeys
         ArgumentNullException.ThrowIfNull(request);
         return $"game_image_list+{string.Join(',', appCodes)}+{request.Language}+{request.SubChannel}";
     }
+
+    internal static string GameIconList(IEnumerable<string> appCodes, ProxyCommonRequest request) =>
+        $"game_icon_list+{string.Join(',', appCodes)}+{request.Language}+{request.Channel}+{request.SubChannel}";
 }
 
 public sealed class MemoryResponseCache(TimeProvider? timeProvider = null) : IResponseCache

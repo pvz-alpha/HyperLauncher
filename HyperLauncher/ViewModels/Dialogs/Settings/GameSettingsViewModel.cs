@@ -416,7 +416,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
     private async Task ChangeInstallPathAsync()
     {
         var installed = _registry.Find(_appCode);
-        if (installed is null || KnownGames.ByAppCode(_appCode) is not { } game || !CanRelinkInstall()) return;
+        if (installed is null || KnownGames.ByAppCode(_appCode) is not { } game ||
+            !await EnsureCanRelinkInstallAsync().ConfigureAwait(true)) return;
 
         var picked = await _platform
             .PickFolderAsync(S["gameresource.select_installation_path"], InstallPath)
@@ -448,7 +449,8 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
             return;
         }
 
-        if (!CanRelinkInstall() || !string.Equals(_registry.Find(_appCode)?.InstallPath, installed.InstallPath,
+        if (!await EnsureCanRelinkInstallAsync().ConfigureAwait(true) ||
+            !string.Equals(_registry.Find(_appCode)?.InstallPath, installed.InstallPath,
                 StringComparison.OrdinalIgnoreCase)) return;
 
         await _settings.UpdateGameAsync(_appCode, current => current with
@@ -460,10 +462,11 @@ public sealed class GameSettingsViewModel : DialogViewModelBase
         await _registry.RefreshAsync().ConfigureAwait(true);
     }
 
-    private bool CanRelinkInstall()
+    private async Task<bool> EnsureCanRelinkInstallAsync()
     {
         if (!_channelOperationActive && !_actions.IsBusyFor(_appCode) && !_preDownload.IsBusyFor(_appCode)) return true;
-        _toasts.Show(S["gameresource.finish_tasks_before_relinking"], ToastKind.Warning);
+        await Dialogs.ConfirmAsync(new ConfirmRequest(S["gameresource.prompt"],
+            S["gameresource.finish_tasks_before_relinking"], S["gameresource.ok"], ShowCancel: false));
         return false;
     }
 

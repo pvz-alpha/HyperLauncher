@@ -10,9 +10,12 @@ public enum ToastKind
 
 public sealed record Toast(string Message, ToastKind Kind = ToastKind.Info, TimeSpan? Duration = null)
 {
+    /// <summary>官方 CToastWnd / CFadeWnd 默认停留时长（2000ms）。</summary>
+    public static readonly TimeSpan DefaultDuration = TimeSpan.FromMilliseconds(2000);
+
     public Guid Id { get; } = Guid.NewGuid();
 
-    public TimeSpan Lifetime => Duration ?? TimeSpan.FromSeconds(Kind == ToastKind.Error ? 6 : 3);
+    public TimeSpan Lifetime => Duration is { Ticks: > 0 } value ? value : DefaultDuration;
 }
 
 /// <summary>发布短时提示消息。</summary>

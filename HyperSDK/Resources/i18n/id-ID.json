@@ -698,5 +698,6 @@
   "web.progress.downloadSpeed": "Kecepatan unduhan",
   "web.progress.remainingTime": "Estimasi sisa waktu",
   "web.progress.retrievalSpeed": "Kecepatan pengambilan sumber daya",
-  "webdata.create_game_shortcut_successful": "Berhasil ditambahkan."
+  "webdata.create_game_shortcut_successful": "Berhasil ditambahkan.",
+  "dynamic_bg.system_resources_low": "Sumber daya sistem tidak mencukupi, otomatis beralih ke latar belakang statis"
 }

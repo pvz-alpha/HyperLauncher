@@ -65,6 +65,12 @@ public static class AppHost
         services.AddSingleton<IMicrocodeService, MicrocodeService>();
         services.AddSingleton<IShortcutService, ShortcutService>();
         services.AddSingleton<IRunAtLoginService, WindowsRunAtLoginService>();
+        services.AddSingleton<NativeGameIconService>(sp => new NativeGameIconService(
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<BootstrapContext>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<ITelemetry>()));
+        services.AddSingleton<INativeGameIconService>(sp => sp.GetRequiredService<NativeGameIconService>());
 
         services.AddSingleton<ISettingsService>(sp => new SettingsService(
             sp.GetRequiredService<BootstrapContext>(), importOfficialOnFirstRun: true));
@@ -95,6 +101,15 @@ public static class AppHost
             sp.GetRequiredService<HttpClient>(),
             LauncherApiOptions.ForRegion(LauncherRegion.Global) with { DeviceId = bootstrap.DeviceId },
             sp.GetRequiredService<IResponseCache>()));
+
+        services.AddSingleton<IVideoDegradationPolicyService>(sp => new VideoDegradationPolicyService(
+            sp.GetRequiredService<BootstrapContext>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<LauncherApiClient>(),
+            sp.GetRequiredKeyedService<LauncherApiClient>(LauncherRegion.Global),
+            sp.GetRequiredService<ITelemetry>()));
+        services.AddSingleton<IProcessPerformanceMonitor>(sp => new ProcessPerformanceMonitor(
+            sp.GetRequiredService<ITelemetry>()));
 
         services.AddSingleton<ITokenStore, TokenStore>();
         services.AddKeyedSingleton(nameof(AccountService), (_, _) =>

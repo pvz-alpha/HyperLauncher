@@ -36,7 +36,8 @@ internal sealed class GuiMcpSettingsTools(
             "close_to_tray":{"type":"boolean","description":"Minimize to system tray when closing the launcher window (true) or exit (false)."},
             "immersion_mode":{"type":"boolean","description":"Persistent default immersion mode preference for game home pages."},
             "reduce_motion":{"type":"boolean","description":"Reduce non-essential launcher motion while preserving fades and wallpaper video."},
-            "dynamic_wallpaper":{"type":"boolean","description":"Use animated video wallpaper when available (true) or static wallpaper (false)."},
+            "dynamic_background_enabled":{"type":"boolean","description":"Global toggle allowing dynamic video backgrounds (true) or forcing static backgrounds and static hotspots across games (false)."},
+            "dynamic_wallpaper":{"type":"boolean","description":"Home page wallpaper preference when dynamic backgrounds are enabled: animated video (true) or static image (false)."},
             "audit_mode":{"type":"boolean","description":"Enable publisher switching and channel management features."},
             "dev_mode":{"type":"boolean","description":"Development settings (such as DLL injection) are visible and editable when audit_mode is also true."}
           },
@@ -86,14 +87,14 @@ internal sealed class GuiMcpSettingsTools(
     public IReadOnlyList<McpServerTool> Create() =>
     [
         SettingsMcpTools.CreateTool("get_launcher_settings",
-            "Get persistent launcher settings, including active language, available language tags, active publisher ('hypergryph' or 'gryphline'), download concurrency and speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, audit_mode, and dev_mode.",
+            "Get persistent launcher settings, including active language, available language tags, active publisher ('hypergryph' or 'gryphline'), download concurrency and speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_background_enabled, dynamic_wallpaper, audit_mode, and dev_mode.",
             JsonMcpTool.EmptyInput, readOnly: true,
             (arguments, _) => ValueTask.FromResult(arguments is { Count: > 0 }
                 ? JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.")
                 : ReadLauncherSettings()),
             GuiMcpDispatch.InvokeAsync),
         SettingsMcpTools.CreateTool("set_launcher_settings",
-            "Change one or more persistent launcher preferences (language, publisher, download concurrency/speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, audit_mode, dev_mode). Changing publisher requires audit_mode=true (can be enabled in the same call). Returns the updated launcher settings.",
+            "Change one or more persistent launcher preferences (language, publisher, download concurrency/speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_background_enabled, dynamic_wallpaper, audit_mode, dev_mode). Changing publisher requires audit_mode=true (can be enabled in the same call). Returns the updated launcher settings.",
             SetLauncherSchema, readOnly: false,
             SetLauncherSettingsAsync,
             GuiMcpDispatch.InvokeAsync),
@@ -129,6 +130,7 @@ internal sealed class GuiMcpSettingsTools(
             preferences.CloseToTray,
             preferences.ImmersionMode,
             preferences.ReduceMotion,
+            preferences.DynamicBackgroundEnabled,
             preferences.DynamicWallpaper);
         return JsonMcpTool.Result(payload, GuiMcpSettingsJsonContext.Default.McpLauncherSettings);
     }
@@ -456,6 +458,7 @@ internal sealed record McpLauncherSettings(
     bool CloseToTray,
     bool ImmersionMode,
     bool ReduceMotion,
+    bool DynamicBackgroundEnabled,
     bool DynamicWallpaper);
 
 internal sealed record McpInjectionDll(string Id, string Name);

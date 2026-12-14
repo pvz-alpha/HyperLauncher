@@ -1,10 +1,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:HyperLauncher.Controls.Home"
+             xmlns:rendering="using:HyperLauncher.Controls.Rendering"
              xmlns:vm="using:HyperLauncher.ViewModels.Home"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="146"
+             mc:Ignorable="d" d:DesignWidth="340" d:DesignHeight="146"
              x:Class="HyperLauncher.Controls.Home.NoticePanel"
              x:DataType="vm:NoticePanelViewModel"
              x:CompileBindings="True"
@@ -23,7 +24,7 @@
 
     <ControlTheme x:Key="HlNoticeScrollThumb" TargetType="Thumb">
       <Setter Property="Background" Value="{DynamicResource HlScrollBarThumbBrush}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource HlScrollBarThumbCornerRadius}" />
+      <Setter Property="CornerRadius" Value="3" />
       <Setter Property="Template">
         <ControlTemplate>
           <Border Background="{TemplateBinding Background}"
@@ -41,27 +42,32 @@
     <ControlTheme x:Key="HlNoticeScrollBar" TargetType="ScrollBar">
       <Setter Property="Width" Value="{DynamicResource HlScrollBarWidth}" />
       <Setter Property="MinWidth" Value="{DynamicResource HlScrollBarWidth}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
       <Setter Property="Background" Value="{DynamicResource HlScrollBarTrackBrush}" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Track Minimum="{TemplateBinding Minimum}"
-                 Maximum="{TemplateBinding Maximum}"
-                 Value="{TemplateBinding Value, Mode=TwoWay}"
-                 ViewportSize="{TemplateBinding ViewportSize}"
-                 Orientation="{TemplateBinding Orientation}"
-                 IsDirectionReversed="True">
-            <Track.DecreaseButton>
-              <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
-            </Track.DecreaseButton>
-            <Track.IncreaseButton>
-              <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
-            </Track.IncreaseButton>
-            <Track.Thumb>
-              <Thumb Width="{DynamicResource HlScrollBarWidth}"
-                     MinHeight="{DynamicResource HlScrollBarWidth}"
-                     Theme="{StaticResource HlNoticeScrollThumb}" />
-            </Track.Thumb>
-          </Track>
+          <Border Background="{TemplateBinding Background}"
+                  Margin="0,10,0,10">
+            <Track Minimum="{TemplateBinding Minimum}"
+                   Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}"
+                   ViewportSize="{TemplateBinding ViewportSize}"
+                   Orientation="{TemplateBinding Orientation}"
+                   IsDirectionReversed="True">
+              <Track.DecreaseButton>
+                <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
+              </Track.DecreaseButton>
+              <Track.IncreaseButton>
+                <RepeatButton Theme="{StaticResource HlNoticeScrollPageButton}" />
+              </Track.IncreaseButton>
+              <Track.Thumb>
+                <Thumb Width="{DynamicResource HlScrollBarWidth}"
+                       MinHeight="15"
+                       Theme="{StaticResource HlNoticeScrollThumb}" />
+              </Track.Thumb>
+            </Track>
+          </Border>
         </ControlTemplate>
       </Setter>
     </ControlTheme>
@@ -86,12 +92,12 @@
       <Setter Property="Foreground" Value="{DynamicResource HlTextDisabledBrush}" />
       <Setter Property="Transitions">
         <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+          <BrushTransition Property="Foreground" Duration="0:0:0.3" Easing="0.25,0.1,0.25,1" />
         </Transitions>
       </Setter>
     </Style>
     <Style Selector="Button.hl-notice-tab:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource HlTextSecondaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.hl-notice-tab.selected">
       <Setter Property="Foreground" Value="{DynamicResource HlTextPrimaryBrush}" />
@@ -99,7 +105,7 @@
 
     <Style Selector="Border.hl-notice-underline">
       <Setter Property="Height" Value="3" />
-      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="CornerRadius" Value="0" />
       <Setter Property="Background" Value="{DynamicResource HlAccentEndfieldBrush}" />
     </Style>
     <Style Selector="controls|NoticePanel:endfield Border.hl-notice-underline">
@@ -126,16 +132,18 @@
     </Style>
 
     <Style Selector="Button.hl-notice-row">
+      <Setter Property="Height" Value="30" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Padding" Value="{DynamicResource HlListRowPadding}" />
       <Setter Property="CornerRadius" Value="{DynamicResource HlCornerRadiusSmall}" />
       <Setter Property="Transitions">
         <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.15" />
+          <BrushTransition Property="Background" Duration="0:0:0.3" Easing="0.4,0,0.2,1" />
         </Transitions>
       </Setter>
     </Style>
@@ -155,6 +163,10 @@
   <Border ClipToBounds="True">
 
     <Panel>
+      <rendering:BackdropBlur Name="PanelBackdrop"
+                              BlurRadius="4"
+                              CornerRadius="0,16,16,0"
+                              IsHitTestVisible="False" />
 
       <TextBlock IsVisible="{Binding IsEmpty}"
                  Theme="{StaticResource HlTextCaption}"
@@ -170,7 +182,7 @@
           <Panel Name="TabStripHost" ClipToBounds="True">
             <ItemsControl Name="TabStrip"
                           ItemsSource="{Binding Tabs}"
-                          Margin="9,0,0,0"
+                          Margin="9,0,9,0"
                           IsVisible="{Binding ShowTabStrip}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -210,8 +222,8 @@
                     IsVisible="{Binding ShowTabStrip}">
               <Border.Transitions>
                 <Transitions>
-                  <DoubleTransition Property="Width" Duration="0:0:0.3" />
-                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" />
+                  <DoubleTransition Property="Width" Duration="0:0:0.3" Easing="0.4,0,0.2,1" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.4,0,0.2,1" />
                 </Transitions>
               </Border.Transitions>
             </Border>
@@ -221,11 +233,17 @@
         <Panel Grid.Row="1"
                Background="{DynamicResource HlPanelBrush}">
           <ScrollViewer Name="NoticeScroll"
-                        Margin="10,0,10,8"
+                        Margin="6,8,6,8"
+                        Background="Transparent"
+                        AllowAutoHide="False"
+                        IsScrollChainingEnabled="False"
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto"
                         ScrollChanged="OnScrollChanged">
-            <ItemsControl Name="NoticeItems" ItemsSource="{Binding Items}" Margin="0,0,6,0">
+            <ItemsControl Name="NoticeItems"
+                          ItemsSource="{Binding Items}"
+                          Margin="4,0,4,0"
+                          ContainerPrepared="OnNoticeContainerPrepared">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:NoticeItem">
                   <Button Classes="hl-notice-row"
@@ -233,39 +251,46 @@
                           Cursor="Hand"
                           CommandParameter="{Binding}"
                           Command="{Binding $parent[ItemsControl].((vm:NoticePanelViewModel)DataContext).OpenItem}">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
 
                       <Border Grid.Column="0"
                               Classes="hl-notice-pin"
-                              Width="{StaticResource HlIconSizeXSmall}"
-                              Height="{StaticResource HlIconSizeXSmall}"
+                              Width="{StaticResource HlIconSizeSmall}"
+                              Height="{StaticResource HlIconSizeSmall}"
                               CornerRadius="{StaticResource HlCornerRadiusXSmall}"
+                              Margin="0,0,6,0"
                               VerticalAlignment="Center"
                               IsVisible="{Binding IsPinned}">
-                        <Viewbox Stretch="Uniform">
-                          <Canvas Width="14" Height="14">
-                            <Path Width="14"
-                                  Height="14"
-                                  Data="{StaticResource IconAnnouncementPinGlyph}"
-                                  Stretch="None"
-                                  Stroke="{DynamicResource HlOnAccentBrush}"
-                                  StrokeThickness="1.5"
-                                  StrokeLineCap="Flat"
-                                  StrokeJoin="Miter" />
-                          </Canvas>
-                        </Viewbox>
+                        <Canvas Width="14" Height="14">
+                          <Path Width="14"
+                                Height="14"
+                                Data="{StaticResource IconAnnouncementPinGlyph}"
+                                Stretch="None"
+                                Stroke="#FF000000"
+                                StrokeThickness="1.5"
+                                StrokeLineCap="Flat"
+                                StrokeJoin="Miter" />
+                        </Canvas>
                       </Border>
 
                       <TextBlock Grid.Column="1"
                                  Theme="{StaticResource HlTextLabel}"
+                                 Height="18"
                                  VerticalAlignment="Center"
                                  Foreground="{DynamicResource HlTextSecondaryBrush}"
                                  TextTrimming="CharacterEllipsis"
+                                 ToolTip.Placement="Top"
+                                 PointerEntered="OnTitlePointerEntered"
+                                 PointerExited="OnTitlePointerExited"
                                  Text="{Binding Title}" />
 
                       <TextBlock Grid.Column="2"
-                                 Theme="{StaticResource HlTextLabel}"
+                                 FontFamily="{DynamicResource HlFontFamily}"
+                                 FontSize="{StaticResource HlFontSizeCaption}"
+                                 LineHeight="{StaticResource HlLineHeightLabel}"
+                                 FontWeight="SemiLight"
                                  VerticalAlignment="Center"
+                                 Margin="6,0,0,0"
                                  MinWidth="75"
                                  TextAlignment="Right"
                                  Foreground="{DynamicResource HlTextDisabledBrush}"
@@ -276,12 +301,6 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-
-          <Border Name="BottomFade"
-                  Height="28"
-                  VerticalAlignment="Bottom"
-                  Background="{StaticResource HlBottomScrimGradient}"
-                  IsHitTestVisible="False" />
         </Panel>
       </Grid>
     </Panel>

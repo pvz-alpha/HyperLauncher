@@ -144,7 +144,7 @@
   <x:Double x:Key="HlMediaRailWidth">56</x:Double>
   <x:Double x:Key="HlBannerBlockWidth">260</x:Double>
   <x:Double x:Key="HlBannerBlockHeight">146</x:Double>
-  <x:Double x:Key="HlAnnouncementPanelWidth">420</x:Double>
+  <x:Double x:Key="HlAnnouncementPanelWidth">340</x:Double>
   <x:Double x:Key="HlAnnouncementPanelHeight">146</x:Double>
   <x:Double x:Key="HlDownloadCardWidth">320</x:Double>
   <x:Double x:Key="HlGameTileImageSize">48</x:Double>

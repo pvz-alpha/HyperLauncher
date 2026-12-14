@@ -33,6 +33,8 @@ public sealed partial class GameInstaller
 
     internal Action<InstallFaultPoint, string?>? FaultHook { get; set; }
 
+    internal IOfficialConfigFileOps? OfficialConfigFileOps { get; set; }
+
     public async Task<InstallResult> InstallAsync(
         InstallRequest request, IProgress<InstallProgress>? progress = null, CancellationToken ct = default)
     {

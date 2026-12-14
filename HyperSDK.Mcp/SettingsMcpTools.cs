@@ -28,7 +28,8 @@ public sealed class SettingsMcpTools(
             "close_to_tray":{"type":"boolean","description":"Minimize to system tray when closing the launcher window (true) or exit (false)."},
             "immersion_mode":{"type":"boolean","description":"Persistent default immersion mode preference for game home pages."},
             "reduce_motion":{"type":"boolean","description":"Reduce non-essential launcher motion while preserving fades and wallpaper video."},
-            "dynamic_wallpaper":{"type":"boolean","description":"Use animated video wallpaper when available (true) or static wallpaper (false)."},
+            "dynamic_background_enabled":{"type":"boolean","description":"Global toggle allowing dynamic video backgrounds (true) or forcing static backgrounds and static hotspots across games (false)."},
+            "dynamic_wallpaper":{"type":"boolean","description":"Home page wallpaper preference when dynamic backgrounds are enabled: animated video (true) or static image (false)."},
             "audit_mode":{"type":"boolean","description":"Enable publisher switching and channel management features."}
           },
           "minProperties":1,"additionalProperties":false
@@ -55,14 +56,14 @@ public sealed class SettingsMcpTools(
     public IReadOnlyList<McpServerTool> Create(McpToolDispatch? dispatch = null) =>
     [
         CreateTool("get_launcher_settings",
-            "Get persistent launcher settings, including active language, available language tags, active publisher ('hypergryph' or 'gryphline'), download concurrency and speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, and audit_mode.",
+            "Get persistent launcher settings, including active language, available language tags, active publisher ('hypergryph' or 'gryphline'), download concurrency and speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_background_enabled, dynamic_wallpaper, and audit_mode.",
             JsonMcpTool.EmptyInput, readOnly: true,
             (arguments, _) => ValueTask.FromResult(arguments is { Count: > 0 }
                 ? JsonMcpTool.Error("invalid_arguments", "This tool takes no arguments.")
                 : LauncherResult()),
             dispatch),
         CreateTool("set_launcher_settings",
-            "Change one or more persistent launcher preferences (language, publisher, download concurrency/speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_wallpaper, audit_mode). Changing publisher requires audit_mode=true (can be enabled in the same call). Returns the updated launcher settings.",
+            "Change one or more persistent launcher preferences (language, publisher, download concurrency/speed limit, close_to_tray, immersion_mode, reduce_motion, dynamic_background_enabled, dynamic_wallpaper, audit_mode). Changing publisher requires audit_mode=true (can be enabled in the same call). Returns the updated launcher settings.",
             SetLauncherSchema, readOnly: false,
             SetLauncherAsync,
             dispatch),
@@ -89,6 +90,7 @@ public sealed class SettingsMcpTools(
             current.CloseToTray,
             current.ImmersionMode,
             current.ReduceMotion,
+            current.DynamicBackgroundEnabled,
             current.DynamicWallpaper);
 
     public static McpGamePreferences ReadGame(GameSettings current)
@@ -174,6 +176,12 @@ public sealed class SettingsMcpTools(
                 CloseToTrayPreference = patch.CloseToTray ?? current.CloseToTrayPreference,
                 ImmersionMode = patch.ImmersionMode ?? current.ImmersionMode,
                 ReduceMotion = patch.ReduceMotion ?? current.ReduceMotion,
+                DynamicBackgroundStartupState = patch.DynamicBackgroundEnabled switch
+                {
+                    true => DynamicBackgroundStartupState.Opened,
+                    false => DynamicBackgroundStartupState.Closed,
+                    null => current.DynamicBackgroundStartupState,
+                },
                 DynamicWallpaper = patch.DynamicWallpaper ?? current.DynamicWallpaper,
             };
             // 界面专用字段与通用字段一并发布，设置订阅方只收到一次完整变更。
@@ -275,6 +283,7 @@ public sealed class SettingsMcpTools(
         internal bool? CloseToTray { get; private set; }
         internal bool? ImmersionMode { get; private set; }
         internal bool? ReduceMotion { get; private set; }
+        internal bool? DynamicBackgroundEnabled { get; private set; }
         internal bool? DynamicWallpaper { get; private set; }
 
         public bool TryRead(string key, JsonElement value, ILocalizationService localization)
@@ -305,6 +314,9 @@ public sealed class SettingsMcpTools(
                     break;
                 case "reduce_motion" when isBoolean:
                     ReduceMotion = value.GetBoolean();
+                    break;
+                case "dynamic_background_enabled" when isBoolean:
+                    DynamicBackgroundEnabled = value.GetBoolean();
                     break;
                 case "dynamic_wallpaper" when isBoolean:
                     DynamicWallpaper = value.GetBoolean();
@@ -379,6 +391,7 @@ public sealed record McpLauncherPreferences(
     bool CloseToTray,
     bool ImmersionMode,
     bool ReduceMotion,
+    bool DynamicBackgroundEnabled,
     bool DynamicWallpaper);
 
 public sealed record McpGamePreferences(

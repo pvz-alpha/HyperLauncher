@@ -60,6 +60,41 @@ internal sealed record NativeProxyRequest
     [JsonPropertyName("batch_get_uninstall_config_req")] public UninstallSurveyRequest? UninstallSurvey { get; init; }
 
     [JsonPropertyName("get_protocol_req")] public ProtocolVersionRequest? Protocol { get; init; }
+
+    [JsonPropertyName("get_game_icon_req")] public NativeGameIconRequest? GameIcon { get; init; }
+
+    [JsonPropertyName("get_launcher_setting_req")] public GetLauncherSettingRequest? LauncherSetting { get; init; }
+}
+
+internal sealed record GetLauncherSettingRequest(
+    [property: JsonPropertyName("appcode")] string AppCode,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("sub_channel")] string SubChannel,
+    [property: JsonPropertyName("version")] string Version,
+    [property: JsonPropertyName("target_app")] string TargetApp);
+
+internal sealed record NativeGameIconRequest(
+    [property: JsonPropertyName("params")] IReadOnlyDictionary<string, NativeGameIconParams> Params);
+
+internal sealed record NativeGameIconParams
+{
+    [JsonPropertyName("appcode")] public string AppCode { get; init; } = "";
+
+    [JsonPropertyName("channel")] public string Channel { get; init; } = "1";
+
+    [JsonPropertyName("version")] public string Version { get; init; } = "";
+
+    [JsonPropertyName("platform")] public string Platform { get; init; } = "Windows";
+
+    [JsonPropertyName("sub_channel")] public string SubChannel { get; init; } = "1";
+
+    [JsonPropertyName("source")] public string Source { get; init; } = "";
+
+    [JsonPropertyName("launcher_appcode")] public string LauncherAppCode { get; init; } = "";
+
+    [JsonPropertyName("launcher_sub_channel")] public string LauncherSubChannel { get; init; } = "1";
+
+    [JsonPropertyName("patch_encrypt")] public bool PatchEncrypt { get; init; }
 }
 
 internal sealed record ProtocolVersionRequest(
@@ -139,7 +174,41 @@ public sealed record NativeProxyResponse
     [JsonPropertyName("batch_get_latest_game_rsp")] public StoppedGamesResponse? StoppedGames { get; init; }
 
     [JsonPropertyName("batch_get_launcher_action_rsp")] public LauncherActionsResponse? LauncherActions { get; init; }
+
+    [JsonPropertyName("get_game_icon_rsp")] public NativeGameIconResponse? GameIcon { get; init; }
+
+    [JsonPropertyName("get_launcher_setting_rsp")] public GetLauncherSettingResponse? LauncherSetting { get; init; }
 }
+
+public sealed record GetLauncherSettingResponse(
+    [property: JsonPropertyName("video_degradation_policy")] VideoDegradationPolicyDto? VideoDegradationPolicy);
+
+public sealed record VideoDegradationPolicyDto(
+    [property: JsonPropertyName("open_auto")] bool OpenAuto,
+    [property: JsonPropertyName("cpu_config")] string? CpuConfig,
+    [property: JsonPropertyName("gpu_config")] string? GpuConfig);
+
+internal sealed record VideoDegradationRuleConfig
+{
+    [JsonPropertyName("blacklistModels")] public IReadOnlyList<string?>? BlacklistModels { get; init; }
+
+    [JsonPropertyName("rules")] public IReadOnlyList<VideoDegradationRuleEntry?>? Rules { get; init; }
+}
+
+internal sealed record VideoDegradationRuleEntry
+{
+    [JsonPropertyName("vendor")] public string? Vendor { get; init; }
+
+    [JsonPropertyName("series")] public string? Series { get; init; }
+
+    [JsonPropertyName("maxGeneration")] public int? MaxGeneration { get; init; }
+}
+
+public sealed record NativeGameIconResponse(
+    [property: JsonPropertyName("result")] IReadOnlyDictionary<string, NativeGameIconEntry>? Result);
+
+public sealed record NativeGameIconEntry(
+    [property: JsonPropertyName("icon")] string? Icon);
 
 public sealed record UninstallSurveyResponse(
     IReadOnlyDictionary<string, UninstallSurvey>? Result);

@@ -128,6 +128,36 @@ public sealed class ContentService : IContentService, IDisposable
         }
     }
 
+    public async Task<IReadOnlyDictionary<string, Uri>?> LoadGameIconsAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var publisher = Publisher;
+            var wireIds = appCodes.Select(code => KnownGames.PublisherAppCode(code, publisher)).OfType<string>().ToArray();
+            var entries = await ApiFor(publisher).GetGameIconsAsync(wireIds, language, cacheMode, cancellationToken)
+                .ConfigureAwait(false);
+            if (entries is null) return null;
+
+            var icons = new Dictionary<string, Uri>(StringComparer.Ordinal);
+            foreach (var wireId in wireIds)
+            {
+                var url = LauncherImageSet.ToUri(entries.GetValueOrDefault(wireId)?.WebIcon);
+                if (url?.Scheme is "http" or "https")
+                    icons[KnownGames.ByAppCode(wireId)?.AppCode ?? wireId] = url;
+            }
+            return icons;
+        }
+        catch (LauncherApiException ex)
+        {
+            Trace.WriteLine($"[content] game rail icons unavailable ({Describe(ex)}).");
+            return null;
+        }
+    }
+
     public async Task<GetKanbanResponse?> LoadDashboardAsync(
         string appCode,
         GameAccount? account = null,

@@ -670,6 +670,10 @@
   "settings.common.startup_setting": "開始設定",
   "settings.common.storage_setting": "ストレージ",
   "settings.common_setting": "ランチャーの設定",
+  "settings.page_display": "ページ表示",
+  "settings.page_display.background_setting": "背景設定",
+  "settings.page_display.dynamic_background": "動的背景を有効にする",
+  "settings.page_display.dynamic_background_hint": "有効にすると動的背景が表示されます。動作が重い場合はオフにしてください。",
   "settings.dialog.setting": "設定",
   "settings.download.browse": "参照…",
   "settings.download.install_root": "ゲームのインストールパス",
@@ -865,5 +869,6 @@
   "web.progress.downloadSpeed": "ダウンロード速度",
   "web.progress.remainingTime": "残り時間",
   "web.progress.retrievalSpeed": "リソースの読み取り速度",
-  "webdata.create_game_shortcut_successful": "ショートカットを作成しました"
+  "webdata.create_game_shortcut_successful": "ショートカットを作成しました",
+  "dynamic_bg.system_resources_low": "システムリソースが不足しているため、背景を自動的に静止画に切り替えました。"
 }

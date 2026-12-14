@@ -101,6 +101,36 @@ public sealed class LauncherApiClient
         return result?.ProxyResponses?.FirstOrDefault(static response => response.Kind == kind)?.Protocol?.Protocol?.Version;
     }
 
+    public async Task<VideoDegradationPolicyDto?> GetLauncherSettingAsync(
+        string appCode,
+        string channel,
+        string subChannel,
+        string version,
+        string targetApp = "",
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appCode);
+        const string kind = "get_launcher_setting";
+
+        var envelope = await SendNativeBatchAsync(new NativeProxyEnvelope
+        {
+            ProxyRequests =
+            [
+                new NativeProxyRequest
+                {
+                    Kind = kind,
+                    LauncherSetting = new(appCode, channel, subChannel, version, targetApp),
+                },
+            ],
+        }, cancellationToken).ConfigureAwait(false);
+
+        var policy = envelope?.ProxyResponses
+            ?.FirstOrDefault(static response => response.Kind == kind)
+            ?.LauncherSetting?.VideoDegradationPolicy;
+
+        return policy is { CpuConfig: not null, GpuConfig: not null } ? policy : null;
+    }
+
     public Task<MainContent> GetMainContentAsync(
         string appCode, string language, CacheMode cacheMode, CancellationToken cancellationToken = default) =>
         GetContentAsync(Options.CommonRequest(appCode) with { Language = language },
@@ -203,6 +233,35 @@ public sealed class LauncherApiClient
     public async Task<GetSidebarResponse?> GetSidebarAsync(string appCode, CacheMode cacheMode = CacheMode.Default, CancellationToken cancellationToken = default) =>
         (await GetContentAsync(appCode, [ProxyKind.Sidebar], cacheMode, cancellationToken).ConfigureAwait(false)).Sidebar;
 
+    public async Task<IReadOnlyDictionary<string, GameIconEntry>?> GetGameIconsAsync(
+        IReadOnlyList<string> appCodes,
+        string language,
+        CacheMode cacheMode,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(appCodes);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        if (appCodes.Count == 0) return new Dictionary<string, GameIconEntry>();
+
+        var common = Options.CommonRequest(appCodes[0]) with { Language = language };
+        var entries = new SortedDictionary<string, GameIconRequestParams>(StringComparer.Ordinal);
+        foreach (var code in appCodes)
+            entries[code] = new(code, common.Language, common.Channel, common.SubChannel, common.Platform);
+
+        var request = new BatchProxyRequest
+        {
+            ProxyRequests =
+            [
+                new ProxyRequest { Kind = ProxyKindNames.GameIcon, GameIconRequest = new(entries) },
+            ],
+        };
+        var key = ResponseCacheKeys.GameIconList(entries.Keys, common);
+        var batch = await SendCachedBatchAsync(request, key, cacheMode, cancellationToken, includeIdentity: false,
+            validate: static response => response.Find(ProxyKindNames.GameIcon)?.GameIcon?.Result is not null)
+            .ConfigureAwait(false);
+        return batch?.Response.Find(ProxyKindNames.GameIcon)?.GameIcon?.Result;
+    }
+
     public async Task<GetSingleEntResponse?> GetSingleEntAsync(string appCode, CacheMode cacheMode = CacheMode.Default, CancellationToken cancellationToken = default) =>
         (await GetContentAsync(appCode, [ProxyKind.SingleEnt], cacheMode, cancellationToken).ConfigureAwait(false)).SingleEnt;
 
@@ -293,12 +352,13 @@ public sealed class LauncherApiClient
         string cacheKey,
         CacheMode cacheMode,
         CancellationToken cancellationToken,
-        bool includeIdentity = true)
+        bool includeIdentity = true,
+        Func<BatchProxyResponse, bool>? validate = null)
     {
         if (cacheMode is CacheMode.Default or CacheMode.CacheOnly)
         {
             var cached = await TryReadBatchCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
-            if (cached is not null) return (cached, true);
+            if (cached is not null && validate?.Invoke(cached) is not false) return (cached, true);
             if (cacheMode is CacheMode.CacheOnly) return null;
         }
 
@@ -308,11 +368,13 @@ public sealed class LauncherApiClient
         {
             json = await PostBatchAsync(request, cancellationToken, includeIdentity).ConfigureAwait(false);
             response = ParseBatch(json);
+            if (validate?.Invoke(response) is false)
+                throw LauncherApiException.InvalidResponse(BatchProxyPath, new JsonException("Missing batch item result."));
         }
         catch (LauncherApiException) when (cacheMode is CacheMode.Refresh)
         {
             var stale = await TryReadBatchCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
-            if (stale is null) throw;
+            if (stale is null || validate?.Invoke(stale) is false) throw;
             return (stale, true);
         }
 

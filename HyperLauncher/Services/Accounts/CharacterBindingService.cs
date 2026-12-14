@@ -24,13 +24,9 @@ public sealed class CharacterBindingService(
 
         var accounts = await content.LoadGameAccountsAsync(appCode);
         if (!IsCurrent()) return;
-        if (accounts is null)
-        {
-            toasts.Show(localization["dashboard.load_failed"], ToastKind.Warning);
-            return;
-        }
 
-        var roles = accounts.Where(role => !string.IsNullOrWhiteSpace(role.Uid))
+        // 对齐官方 Web 0.2.16 (new-index.js:26970)：拉取角色列表失败视为空列表，不弹 Toast，由无角色弹窗提示。
+        var roles = (accounts ?? []).Where(role => !string.IsNullOrWhiteSpace(role.Uid))
             .DistinctBy(role => (role.Uid, role.RoleId)).ToArray();
         if (roles.Length == 0)
         {
